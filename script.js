@@ -1,4 +1,7 @@
-// 初期処理とglobal変数群
+// ==========================================
+// MARK: グローバル状態・定数・環境設定
+// ==========================================
+
 const allParties = Array.from({ length: 10 }, () => Array.from({ length: 5 }, () => ({})));
 const parties = [];
 
@@ -32,7 +35,7 @@ let isProcessingDeathAction = false;
 const imageCache = {};
 // 各モンスターのバフ表示を管理するオブジェクト
 let buffDisplayTimers = {};
-//あとはmonster dataとskill dataと装備data および各種特性関数
+// あとはmonster dataとskill dataと装備data および各種特性関数
 
 // アクティブなsleep関数のresolve関数を格納する配列
 let sleepResolvers = [];
@@ -43,18 +46,588 @@ let waitMultiplier = 1;
 // preloadしたかどうかのフラグ
 let hasPreloadedImages = false;
 
+let YTplayer;
+// iframe要素への参照を保持
+let iframe;
+
+// マスタデータ
 const STAT_KEYS = ["HP", "MP", "atk", "def", "spd", "int"];
 const SEED_KEYS = ["atk", "def", "spd", "int"];
 const ALL_ELEMENTS = ["fire", "ice", "thunder", "wind", "io", "light", "dark"];
 
+const ELEMENTS = [
+  { id: "fire", name: "メラ" },
+  { id: "ice", name: "ヒャド" },
+  { id: "thunder", name: "ギラ" },
+  { id: "wind", name: "バギ" },
+  { id: "io", name: "イオ" },
+  { id: "light", name: "デイン" },
+  { id: "dark", name: "ドルマ" },
+];
+
+const DEATH_DAMAGE_SKILLS = ["起爆装置", "トラウマトラップ爆発"];
+
+const ABNORMALITY_MESSAGES = {
+  stoned: "鉄のようになり みがまえている！",
+  paralyzed: "からだがしびれて動けない！",
+  asleep: "ねむっている！",
+  confused: "こんらんしている！",
+  fear: "動きを ふうじられている！",
+  tempted: "動きを ふうじられている！",
+  sealed: "動きを ふうじられている！",
+  boogieCurseSubstituting: "動きを ふうじられている！",
+};
+
+const abnormalityBuffNameList = {
+  // powerChargeなど
+  // damageLimit: `被ダメージ上限値${buffData.strength}`
+  // statusLock: "状態変化を封じる",
+  // familybuff
+  // dodgeBuff
+
+  spellSeal: "呪文封じ",
+  breathSeal: "息封じ",
+  slashSeal: "斬撃封じ",
+  martialSeal: "体技封じ",
+  fear: "行動停止",
+  tempted: "みりょう",
+  sealed: "封印",
+  asleep: "眠り",
+  confused: "混乱",
+  paralyzed: "マヒ",
+  stoned: "石化",
+  dazzle: "マヌーサ",
+  poisoned: "毒",
+  dotDamage: "継続ダメージ",
+  dotMPDamage: "継続MPダメージ",
+  HPabsorption: "HP吸収",
+  MPabsorption: "MP吸収",
+  healBlock: "回復封じ",
+  reviveBlock: "蘇生封じ",
+  zombifyBlock: "執念封じ",
+  murakumo: "息被ダメージ上昇",
+  manaReduction: "呪文ダメージ50%減少", // 浸食 闇討ち 宵 深淵の儀式
+  powerWeaken: "攻撃ダメージ50%減少", // 浸食 邪悪な灯火
+
+  autoRevive: "自動復活",
+  sacredBarrier: "状態異常無効",
+  confusionBarrier: "混乱無効",
+  mindBarrier: "行動停止無効",
+
+  spellEvasion: "呪文無効",
+  slashEvasion: "斬撃無効",
+  martialEvasion: "体技無効",
+  breathEvasion: "息無効",
+  ritualEvasion: "儀式無効",
+  danceEvasion: "踊り無効",
+  spellReflection: "呪文反射",
+  slashReflection: "斬撃反射",
+  martialReflection: "体技反射",
+  breathReflection: "息反射",
+  ritualReflection: "儀式反射",
+  danceReflection: "踊り反射",
+
+  continuousHealing: "HP継続回復",
+  continuousMPHealing: "MP継続回復",
+};
+
+const gameRuleData = [
+  {
+    name: "毎ターン特技シャッフル",
+    executeAfterAbilities: true, // supportやattackによる変身後に実行
+    act: function () {
+      for (const party of parties) {
+        for (const monster of party) {
+          const availableSkills = getAvailableSkillsForOthers();
+          const selectedSkills = new Set(); // 重複を許さない集合
+          // 4つ選ばれるまで繰り返す
+          while (selectedSkills.size < 4) {
+            const randomIndex = Math.floor(Math.random() * availableSkills.length);
+            selectedSkills.add(availableSkills[randomIndex].name);
+          }
+          monster.skill = Array.from(selectedSkills);
+        }
+      }
+    },
+  },
+  {
+    name: "つねに反射封じの霧",
+    turn: 1,
+    act: function () {
+      insertAll({ disableReflection: { keepOnDeath: true } });
+    },
+  },
+  {
+    name: "黒い霧(マホトーン)",
+    turn: 1,
+    act: function () {
+      insertAll({ spellSeal: { keepOnDeath: true, unDispellableByRadiantWave: true } });
+    },
+  },
+  {
+    name: "白い霧(体技封じ)",
+    turn: 1,
+    act: function () {
+      insertAll({ martialSeal: { keepOnDeath: true, unDispellableByRadiantWave: true } });
+    },
+  },
+  {
+    name: "赤い霧(斬撃封じ)",
+    turn: 1,
+    act: function () {
+      insertAll({ slashSeal: { keepOnDeath: true, unDispellableByRadiantWave: true } });
+    },
+  },
+  {
+    name: "息封じの霧",
+    turn: 1,
+    act: function () {
+      insertAll({ breathSeal: { keepOnDeath: true, unDispellableByRadiantWave: true } });
+    },
+  },
+  {
+    name: "踊り封じの霧",
+    turn: 1,
+    act: function () {
+      insertAll({ danceSeal: { keepOnDeath: true, unDispellableByRadiantWave: true } });
+    },
+  },
+  {
+    name: "つねにとくぎ30%無効",
+    turn: 1,
+    act: function () {
+      insertAll({ skillEvasion: { keepOnDeath: true, strength: 0.3 } });
+    },
+  },
+  {
+    name: "いきなりマ素深度1",
+    turn: 1,
+    act: function () {
+      insertAll({ maso: { keepOnDeath: true, strength: 1 } });
+    },
+  },
+  {
+    name: "いきなりちからため",
+    turn: 1,
+    act: function () {
+      insertAll({ powerCharge: { strength: 2, duration: 2, durationPolicy: "actionBased" } });
+    },
+  },
+  {
+    name: "いきなり魔力覚醒",
+    turn: 1,
+    act: function () {
+      insertAll({ manaBoost: { strength: 2, duration: 2, durationPolicy: "actionBased" } });
+    },
+  },
+  {
+    name: "いきなり息をすいこむ",
+    turn: 1,
+    act: function () {
+      insertAll({ breathCharge: { strength: 2, duration: 2, durationPolicy: "actionBased" } });
+    },
+  },
+  {
+    name: "いきなり全属性シールド800",
+    turn: 1,
+    act: function () {
+      insertAll({ elementalShield: { targetElement: "all", remain: 800, unDispellable: true, iconSrc: "elementalShieldAll" } });
+    },
+  },
+  {
+    name: "いきなり1ターン無属性無効",
+    turn: 1,
+    act: function () {
+      insertAll({ nonElementalResistance: { unDispellable: true, duration: 1, durationPolicy: "roundLimited" } });
+    },
+  },
+  {
+    name: "いきなり3ターン無属性50%軽減",
+    turn: 1,
+    act: function () {
+      insertAll({ nonElementalReduction: { unDispellable: true, strength: 0.5, duration: 3, durationPolicy: "roundLimited" } });
+    },
+  },
+  {
+    name: "いきなり1ターンさくせん行動",
+    turn: 1,
+    act: function () {
+      insertAll({ aiPursuitCommand: { unDispellable: true, durationPolicy: "roundLimited", duration: 1 } });
+    },
+  },
+  {
+    name: "いきなり1ターン一族のうらみ(バグ可能性あり)",
+    turn: 1,
+    act: function () {
+      insertAll({ zombification: { keepOnDeath: true, durationPolicy: "roundLimited", duration: 1, iconSrc: "deathAbility" } });
+    },
+  },
+];
+
+// ==========================================
+// MARK: 判定ヘルパー
+// ==========================================
+
+function getRandomIntInclusive(min, max) {
+  min = Math.ceil(min);
+  max = Math.floor(max);
+  return Math.floor(Math.random() * (max - min + 1) + min); // The maximum is inclusive and the minimum is inclusive
+}
+
+// 系統・種別カウント・状態判定
+function isDead(monster) {
+  return Boolean(monster.flags?.isDead);
+}
+
+function hasAbnormality(monster) {
+  for (const key in ABNORMALITY_MESSAGES) {
+    if (monster.buffs[key]) return ABNORMALITY_MESSAGES[key];
+  }
+  return false;
+}
+
+function isBreakMonster(monster) {
+  return Boolean(monster.subRace?.includes("ブレイク"));
+}
+
+function countBreakMonster(party) {
+  return party.filter(isBreakMonster).length;
+}
+
+// 自分を含めた数 requiredCountが0以下の場合はtrue
+function hasEnoughMonstersOfType(party, targetRace, requiredCount) {
+  return requiredCount <= 0 || party.filter((m) => m?.race?.includes(targetRace)).length >= requiredCount;
+}
+
+// 自分を含め味方内の対象系統数をカウント
+function countSameRaceMonsters(skillUser, targetRaceArg = null) {
+  const targetRace = targetRaceArg || skillUser.race[0];
+  return skillUser.allies.filter((m) => m?.race?.includes(targetRace)).length;
+}
+
+function isRubisTarget(monster) {
+  const raceName = monster.race[0];
+  if (monster.name === "名もなき闇の王") {
+    return "hazama";
+  } else if (raceName === "超魔王" || raceName === "超伝説") {
+    return false;
+  } else {
+    return raceName;
+  }
+}
+
+function countRubisTarget(party) {
+  let raceSet = new Set();
+  for (const teamMonster of party) {
+    // 存在確認
+    if (Object.keys(teamMonster).length !== 0) {
+      const race = isRubisTarget(teamMonster);
+      if (race) {
+        raceSet.add(race);
+      }
+    }
+  }
+  return raceSet.size;
+}
+
+// 特技・スキル性質判定
+function isDamageExistingSkill(skillInfo) {
+  let currentSkill = skillInfo;
+  while (currentSkill) {
+    if (currentSkill.scalingStat !== "none") {
+      return true;
+    }
+    // 次のスキルがあればループを継続
+    if (!currentSkill.followingSkill) break;
+    currentSkill = findSkillByName(currentSkill.followingSkill);
+  }
+  return false;
+}
+
+function hasWaveEffect(skillInfo) {
+  let currentSkill = skillInfo;
+  while (currentSkill) {
+    if (currentSkill.waveEffect) {
+      return true;
+    }
+    // 次のスキルがあればループを継続
+    if (!currentSkill.followingSkill) break;
+    currentSkill = findSkillByName(currentSkill.followingSkill);
+  }
+  return false;
+}
+
+function isNoDamageWaveSkill(skillInfo) {
+  return skillInfo.scalingStat === "none" && skillInfo.waveEffect;
+}
+
+// みかわし処理対象か判定 賢さ物理以外のratio持ちは全て対象になっている それ以外に固定斬撃全て みかわし可能踊りも対象
+function isAvertableSkill(executingSkill) {
+  return (
+    ["atk", "def", "spd"].includes(executingSkill.scalingStat) ||
+    ["キャンセルステップ", "ステテコダンス", "スイートステップ", "魅惑のワルツ"].includes(executingSkill.name) ||
+    (executingSkill.scalingStat === "fix" && executingSkill.type === "slash")
+  );
+}
+
+// followingを遡らず単一の特技について判定 反射条件: 反射持ちかつ、波動系含む反射無視ではないならば
+function isSkillReflected(executingSkill, skillTarget) {
+  return (
+    !skillTarget.buffs.disableReflection &&
+    executingSkill.targetTeam === "enemy" &&
+    !executingSkill.ignoreReflection &&
+    !isNoDamageWaveSkill(executingSkill) &&
+    (skillTarget.buffs[executingSkill.type + "Reflection"] || (skillTarget.buffs.slashReflection && skillTarget.buffs.slashReflection.isKanta && executingSkill.type === "notskill"))
+  );
+}
+
+// 連鎖的に判定 反射表示するかどうかに利用
+function isSomeFollowingSkillReflected(skillInfo, skillTarget) {
+  if (isSkillReflected(skillInfo, skillTarget)) return true;
+
+  let nextSkill = skillInfo.followingSkill;
+  while (nextSkill) {
+    const nextSkillInfo = findSkillByName(nextSkill);
+    if (!nextSkillInfo) break; // スキルが見つからない場合はループを終了
+
+    if (isSkillReflected(nextSkillInfo, skillTarget)) {
+      return true;
+    } else {
+      nextSkill = nextSkillInfo.followingSkill;
+    }
+  }
+  return false;
+}
+
+function getSkillTypeName(skillType) {
+  return {
+    spell: "呪文",
+    slash: "斬撃",
+    martial: "体技",
+    breath: "息",
+    ritual: "儀式",
+    dance: "踊り",
+  }[skillType];
+}
+
+function getAvailableSkillsForOthers() {
+  // MP0ではないがランダム付与の対象としない特殊skill additionalVersionも注意
+  const unavailableSkillsForOthers = [
+    "神楽の術下位",
+    "ツイスター下位",
+    "キングストーム下位",
+    "ネクロゴンドの衝撃下位",
+    "火竜変化呪文先制",
+    "教祖のはどう",
+    "光速イオナスペル",
+    "究極の構え",
+    "究極の絶技",
+    "真・天雷の舞い",
+    "真・轟雷滅殺剣",
+    "魂喰らい",
+  ];
+  // MP0でも付与して良いもの
+  const availableMP0skills = [
+    "ひかりのたま",
+    "苦悶の魔弾",
+    "メラゾブレス",
+    "暴れまわる",
+    "うちくだく",
+    "鬼眼砲",
+    "正体をあらわす",
+    "紅蓮剣",
+    "呪いの爆炎",
+    "虚脱のいかずち",
+    "葬送の吐息",
+    "夢幻のさばき",
+  ];
+
+  const availableSkills = skill.filter((skill) => !unavailableSkillsForOthers.includes(skill.name) && (skill.MPcost !== 0 || availableMP0skills.includes(skill.name)));
+  return availableSkills;
+}
+
+// MPcostを返す スキル選択時と実行時
+function calculateMPcost(skillUser, executingSkill) {
+  if (executingSkill.MPcostRatio) {
+    return Math.floor(skillUser.currentStatus.MP * executingSkill.MPcostRatio); // 現在MPに対する割合 切り捨て
+  }
+  let calcMPcost = executingSkill.MPcost;
+  // メタル
+  if (skillUser.buffs.mpCostMultiplier) {
+    calcMPcost = Math.ceil(calcMPcost * skillUser.buffs.mpCostMultiplier.strength);
+  }
+  // 超伝説
+  if (skillUser.race.includes("超伝説") && !skillUser.buffs.tagTransformation) {
+    calcMPcost = Math.ceil(calcMPcost * 1.2);
+  }
+  // コツの半減 todo: メゾラにギラコツのMP半減乗ってない
+  if (
+    (skillUser.buffs.breathEnhancement && executingSkill.type === "breath") ||
+    (skillUser.buffs.elementEnhancement && executingSkill.type === "spell" && skillUser.buffs.elementEnhancement.element === executingSkill.element) ||
+    (skillUser.buffs.healEnhancement && (executingSkill.targetType === "dead" || executingSkill.isHealSkill))
+  ) {
+    calcMPcost = Math.floor(calcMPcost * 0.5);
+  }
+  return calcMPcost;
+}
+
+function hasEnoughMpForSkill(skillUser, executingSkill) {
+  const mpCost = calculateMPcost(skillUser, executingSkill);
+  if (skillUser.currentStatus.MP >= mpCost && !(executingSkill.MPcostRatio && skillUser.currentStatus.MP === 0)) {
+    return true;
+  } else {
+    return false;
+  }
+}
+
+// 基本的に封じは有効: AI後追加skill 自動発動skillの一部(はどうほう) 反撃系全て 竜の心臓 涼風(どちらかでも封じ状態ならば両方ミス)
+// 封じ有効なもののうち、一部はskillではなくabilityのunavailableIfで指定: しのルーレット 極天地(どちらかでも封じ状態ならば両方ミス)
+// 封じ無視 引数指定: 自動発動skillの一部(真いては 防衛指令 アスゼロ? 堕天使? ブレイクシステム? 原始の嵐?) 一応死亡時(起爆装置 トラウマ 邪悪な残り火?) オーブのチカラ
+// 封じ無視 skipSkillSealCheckに直接指定: AI後追加skill(教団の光) 勇者の家庭教師
+function isSkillSealed(skillUser, executingSkill, displaySealedMessage = false) {
+  let currentSkill = executingSkill;
+  while (currentSkill) {
+    if (skillUser.buffs[`${currentSkill.type}Seal`] && !currentSkill.skipSkillSealCheck) {
+      if (displaySealedMessage) {
+        const arg = `${getSkillTypeName(currentSkill.type)}はふうじこめられている！`;
+        console.log(arg);
+        displayMessage(arg);
+      }
+      return true;
+    }
+    if (currentSkill.followingSkill) {
+      currentSkill = findSkillByName(currentSkill.followingSkill);
+    } else {
+      break;
+    }
+  }
+  return false;
+}
+
+function cannotUseSkill(skillUser, skillInfo) {
+  return (
+    skillUser.flags.unavailableSkills.includes(skillInfo.name) ||
+    isSkillSealed(skillUser, skillInfo) ||
+    !hasEnoughMpForSkill(skillUser, skillInfo) ||
+    Boolean(skillInfo.substituteParams && (skillUser.flags.isSubstituting || skillUser.flags.hasSubstitute || skillUser.buffs.substituteSeal))
+  );
+}
+
+function getNormalAttackName(skillUser) {
+  let NormalAttackName = "通常攻撃";
+  // 上から優先的に処理して当てはまったらその時点で確定
+  if (skillUser.gear?.name === "心砕きのヤリ") {
+    NormalAttackName = "心砕き攻撃";
+  } else if (skillUser.gear?.name === "昇天のヤリ") {
+    NormalAttackName = "昇天槍攻撃";
+  } else if (skillUser.gear?.name === "系統爪ザキ" || skillUser.gear?.name === "系統爪ザキ&防御力20%") {
+    NormalAttackName = "通常攻撃ザキ攻撃";
+  } else if (skillUser.gear?.name === "キラーピアス" || skillUser.gear?.name === "源氏の小手") {
+    NormalAttackName = "はやぶさ攻撃弱";
+  } else if (skillUser.gear?.name === "おうごんのツメ") {
+    NormalAttackName = "おうごんのツメ攻撃";
+  } else if (skillUser.gear?.name === "ハザードネイル") {
+    NormalAttackName = "ハザードネイル攻撃";
+  } else if (skillUser.gear?.name === "ファルコンクロー") {
+    NormalAttackName = "ファルコンクロー攻撃";
+  } else if (skillUser.gear?.name === "メガトンハンマー") {
+    NormalAttackName = "通常攻撃アイアンヒット";
+  } else if (skillUser.buffs.alwaysCrit) {
+    NormalAttackName = "会心通常攻撃";
+  } else if (skillUser.buffs.speedBasedAttack) {
+    NormalAttackName = "魔獣の追撃";
+  } else if (skillUser.race.includes("ゾンビ") && skillUser.allies.some((monster) => monster.name === "スカルスパイダー")) {
+    NormalAttackName = "一族のけがれ攻撃";
+  } else if (skillUser.flags.orugoDeleteUnbreakableAttack) {
+    NormalAttackName = "通常攻撃時くじけぬ心を解除";
+  } else if (skillUser.name === "守護神ゴーレム") {
+    NormalAttackName = "防御力依存攻撃";
+  } else if (skillUser.name === "ファイナルウェポン") {
+    NormalAttackName = "アサルトシステム";
+  } else if (skillUser.name === "凶帝王エスターク") {
+    NormalAttackName = "イオ系攻撃";
+  } else if (skillUser.name === "魔界の神バーン" && skillUser.buffs.vearnBarrier) {
+    NormalAttackName = "絶大な力";
+  } else if (skillUser.flags.abanTransformed && skillUser.name === "大勇者と超魔の武人") {
+    NormalAttackName = "アバン通常攻撃息";
+  } else if (skillUser.name === "新生転生マジェス・ドレアム") {
+    NormalAttackName = "悪夢の追撃";
+  }
+  return NormalAttackName;
+}
+
+// isDeadもZombieも持たないランダムな味方を返す
+function getRandomLivingPartyMember(skillUser) {
+  const livingMembers = skillUser.allies.filter((member) => !member.flags.isDead && !member.flags.isZombie);
+
+  if (livingMembers.length === 0) {
+    return null; // 生きているメンバーがいない場合はnullを返す
+  }
+
+  const randomIndex = Math.floor(Math.random() * livingMembers.length);
+  return livingMembers[randomIndex];
+}
+
+// 使用不可の場合true
+function isSkillUnavailableForAI(skillName) {
+  const skillInfo = findSkillByName(skillName);
+  const unavailableSkillsOnAI = [
+    "エンドブレス",
+    "ツイスター",
+    "ツイスター下位",
+    "神楽の術",
+    "神楽の術下位",
+    "閃く短刀",
+    "キングストーム",
+    "キングストーム下位",
+    "ミナデイン",
+    "ダークミナデイン",
+    "グランドショット",
+    "ビッグバンバースト",
+    "会心斬",
+    "真・獣王会心撃",
+    "けがれの封印",
+    "苦悶の魔弾",
+    "メドローア",
+    "禁呪マダンテ",
+    "クロスマダンテ",
+    "圧縮マダンテ",
+    "呪いのベホマズン",
+    "死神の大鎌",
+    "凶帝王の双閃",
+    "バイオスタンプ",
+    "覇者の竜牙",
+    "第三の瞳",
+    "ギガ・マホトラ",
+    "ギガ・マホヘル",
+    "究極の絶技",
+    "いやしの雨",
+    "きょうふのはもん",
+    "超はどうほう",
+    "リザオラル", // isHealSkillを指定しているため、いのちだいじに使用特技に対象に選ばれることを仮防止
+  ];
+  const availableFollowingSkillsOnAI = ["必殺の双撃", "無双のつるぎ", "いてつくマヒャド"];
+  return (
+    unavailableSkillsOnAI.includes(skillName) ||
+    isNoDamageWaveSkill(skillInfo) ||
+    skillInfo.order !== undefined ||
+    skillInfo.isOneTimeUse ||
+    (skillInfo.followingSkill && !availableFollowingSkillsOnAI.includes(skillName))
+  );
+}
+
+// ==========================================
+// MARK: パーティ編成
+// ==========================================
+
 function switchParty() {
   // selectingPartyNumを選択値に更新して、パテ切り替え
-  //switchPartyに変更
+  // switchPartyに変更
   selectingPartyNum = Number(document.getElementById("switchParty").value);
   selectingParty = allParties[selectingPartyNum];
 
-  //頭モンスターを選択状態に
-  //これで、icon2種、ステ、種増分、種選択、特技の表示更新も兼ねる
+  // 頭モンスターを選択状態に
+  // これで、icon2種、ステ、種増分、種選択、特技の表示更新も兼ねる
   switchTab(0);
 
   // selectingPartyの中身からアイコンを展開
@@ -88,6 +661,740 @@ function updatePartySelectOptions(selectElement, startValue, endValue, labelOffs
   }
   selectElement.appendChild(fragment);
 }
+
+// タブ処理
+
+// tab選択時の詳細や表示中の切り替えだけ
+function addTabClass(targetTabNum) {
+  const tabButtons = document.querySelectorAll(".eachTab");
+  const targetTabButton = document.getElementById(`tab${targetTabNum}`);
+  tabButtons.forEach((tabButton) => {
+    tabButton.classList.remove("selectedTab");
+    tabButton.textContent = "詳細";
+  });
+  targetTabButton.classList.add("selectedTab");
+  targetTabButton.textContent = "表示中";
+}
+
+document.querySelectorAll(".eachTab").forEach((button, index) => {
+  button.addEventListener("click", () => {
+    switchTab(index);
+  });
+});
+
+// global: currentTabを使用
+function switchTab(tabNumber) {
+  // 性能詳細の表示初期化
+  document.getElementById("monsterDescriptionButton").style.display = "none";
+  // tab button押した時または新規モンスター選択時に起動、currentTab更新、引数tabNum番目のモンスター情報を取り出して下に表示(ステ、特技、種)
+  // tabの中身が存在するとき
+  if (Object.keys(selectingParty[tabNumber]).length !== 0) {
+    currentTab = tabNumber;
+    adjustStatusAndSkillDisplay();
+    // タブ自体の詳細/表示中を切り替え
+    addTabClass(tabNumber);
+    disableSeedSelect(false);
+    // 性能詳細の表示制御
+    if (["新生イブール", "強新生アウルート", "新生転生マジェス・ドレアム", "殺りくの神ダークドレアム"].includes(selectingParty[currentTab].name)) {
+      document.getElementById("monsterDescriptionButton").style.display = "inline";
+    }
+  } else if (tabNumber === 0) {
+    // 中身が空かつ0は例外的に空tab選択可能にして、初期表示
+    currentTab = tabNumber;
+    // タブ自体の詳細/表示中を切り替え
+    addTabClass(tabNumber);
+    // 各種表示reset
+    // skill表示を空に
+    for (let i = 0; i < 4; i++) {
+      document.getElementById(`skill${i}`).value = "";
+    }
+    document.querySelectorAll(".skillEnabledCheckBox").forEach((checkbox) => {
+      checkbox.disabled = true;
+      checkbox.checked = false;
+    });
+    // 種表示reset（SEED_KEYSを使用）
+    SEED_KEYS.forEach((key) => {
+      document.getElementById(`selectSeed${key}`).value = 0;
+    });
+    // 増分表示・表示値reset
+    STAT_KEYS.forEach((stat) => {
+      document.getElementById(`statusInfoSeedIncrement${stat}`).textContent = "(+0)";
+      document.getElementById(`statusInfoDisplayStatus${stat}`).textContent = "0";
+    });
+    // 素早さ予測値reset
+    document.getElementById("predictedSpeed").textContent = "";
+    document.getElementById("changeDefaultAiType").value = "ガンガンいこうぜ";
+    // ウェイトresetは関数 空ではないpartyでswitchTab(0)した場合に0表示にならないよう
+    calculateWeight();
+    // 装備増分表示reset adjustStatusAndSkillDisplayを実行しない分ここで
+    displayGearIncrement();
+    // 種選択無効化
+    disableSeedSelect(true);
+  }
+}
+
+async function selectAllPartyMembers(monsters) {
+  for (let i = 0; i < monsters.length; i++) {
+    selectingMonsterNum = i;
+    selectMonster(monsters[selectingMonsterNum]);
+  }
+  switchTab(0);
+}
+
+// monster選択部分
+// 枠をクリック時、ウィンドウを開き、どの枠を選択中か取得、selectingMonsterIcon(partyIcon0-4)、selectingMonsterNum(0-4)
+// global: selectingMonsterNumを使用
+document.querySelectorAll(".partyIcon").forEach((icon) => {
+  icon.addEventListener("click", function () {
+    document.body.classList.add("noScroll");
+    document.getElementById("selectMonsterOverlay").style.visibility = "visible";
+    document.getElementById("selectMonsterPopupWindow").style.opacity = "1";
+    // どの要素をクリックして選択中か格納
+    const selectingMonsterIcon = icon.id;
+    // 要素idから選択中のモンスターの数値を生成
+    selectingMonsterNum = Number(selectingMonsterIcon.replace(/(party|Icon)/g, ""));
+  });
+});
+
+// まわりクリックで閉じる
+document.getElementById("selectMonsterOverlay").addEventListener("click", function () {
+  // ここselectMonsterBg_grayではなくselectMonsterOverlayにすると、ウィンドウ白部分をタップでウィンドウ閉じるように
+  document.body.classList.remove("noScroll");
+  document.getElementById("selectMonsterOverlay").style.visibility = "hidden";
+  document.getElementById("selectMonsterPopupWindow").style.opacity = "0";
+});
+
+// window内の各画像クリックで、選択処理を起動
+document.querySelectorAll(".monsterListIcon").forEach((img) => {
+  img.addEventListener("click", () => {
+    const imgSrc = img.getAttribute("src");
+    const selectedMonsterName = imgSrc.replace("images/icons/", "").replace(".jpeg", "");
+    selectMonster(selectedMonsterName);
+  });
+});
+
+// ポップアップ内各画像クリックで、そのモンスターを代入してウィンドウを閉じる
+function selectMonster(monsterName) {
+  // 選択中partyの該当monsterに引数monsterNameとidが等しいmonsterのデータの配列を丸ごと代入
+  selectingParty[selectingMonsterNum] = structuredClone(monsters.find((monster) => monster.id === monsterName));
+  // 新規生成したselectingMonster内に、initialからdefaultを作成、以下defaultを操作する
+  selectingParty[selectingMonsterNum].defaultSkill = [...selectingParty[selectingMonsterNum].initialSkill];
+  // disabledSkillsByPlayer配列を生成
+  selectingParty[selectingMonsterNum].disabledSkillsByPlayer = [...(selectingParty[selectingMonsterNum].initialAIDisabledSkills || [])];
+  // 表示更新
+  updatePartyIcon(selectingMonsterNum);
+
+  // 格納後、新規モンスターの詳細を表示するため、selectingMonsterNumのtabに表示を切り替える
+  switchTab(selectingMonsterNum);
+
+  // ポップアップウィンドウを閉じる
+  document.body.classList.remove("noScroll");
+  document.getElementById("selectMonsterOverlay").style.visibility = "hidden";
+  document.getElementById("selectMonsterPopupWindow").style.opacity = "0";
+
+  // 初期表示状態で種選択が無効化されている場合に解除
+  disableSeedSelect(false);
+
+  // デフォ装備選択
+  if (selectingParty[selectingMonsterNum].defaultGear) {
+    selectGear(selectingParty[selectingMonsterNum].defaultGear, selectingMonsterNum);
+  }
+}
+
+// 装備選択部分
+// 装備枠クリック時、ウィンドウを開き、どの装備枠を選択中か取得
+// global: selectingGearNumを使用
+document.querySelectorAll(".partyGear").forEach((icon) => {
+  icon.addEventListener("click", function () {
+    // どの装備をクリックして選択中か格納
+    const selectingGear = icon.id;
+    // 要素idから選択中の装備の数値を生成
+    selectingGearNum = Number(selectingGear.replace(/(party|Gear)/g, ""));
+    // モンスターが空のときはreturn
+    if (Object.keys(selectingParty[selectingGearNum]).length === 0) return;
+    document.body.classList.add("noScroll");
+    document.getElementById("selectGearOverlay").style.visibility = "visible";
+    document.getElementById("selectGearPopupWindow").style.opacity = "1";
+  });
+});
+
+// まわりクリックで閉じる
+document.getElementById("selectGearOverlay").addEventListener("click", function () {
+  // ここselectGearBg_grayではなくselectGearOverlayにすると、ウィンドウ白部分をタップでウィンドウ閉じる
+  document.body.classList.remove("noScroll");
+  document.getElementById("selectGearOverlay").style.visibility = "hidden";
+  document.getElementById("selectGearPopupWindow").style.opacity = "0";
+});
+
+// window内の各画像クリックで、選択処理を起動
+document.querySelectorAll(".gearList").forEach((img) => {
+  img.addEventListener("click", () => {
+    const imgSrc = img.getAttribute("src");
+    const selectedGearName = imgSrc.replace("images/gear/", "").replace(".jpeg", "");
+    selectGear(selectedGearName);
+  });
+});
+
+// ポップアップ内各画像クリックで、その装備を代入してウィンドウを閉じる
+function selectGear(gearName, newSelectingGearNum = null) {
+  // 引数存在時は更新
+  if (newSelectingGearNum !== null) {
+    selectingGearNum = newSelectingGearNum;
+  }
+  // 表示値計算などはcurrentTabを元に情報を取得するため、タブ遷移しておく
+  switchTab(selectingGearNum);
+  // 選択中partyの該当monsterの装備を変更
+  const foundGear = gear.find((gear) => gear.id === gearName);
+  selectingParty[selectingGearNum].gear = { ...foundGear };
+  // 表示更新
+  updatePartyIcon(selectingGearNum);
+
+  // currentTabや種も不変のため、display再計算と表示変更のみ
+  calcAndAdjustDisplayStatus();
+  // 装備増分表示はreset
+  displayGearIncrement();
+
+  // ポップアップウィンドウを閉じる
+  document.body.classList.remove("noScroll");
+  document.getElementById("selectGearOverlay").style.visibility = "hidden";
+  document.getElementById("selectGearPopupWindow").style.opacity = "0";
+}
+
+// 体重計
+function calculateWeight() {
+  let weightSum = 0;
+  for (const monster of selectingParty.filter((element) => Object.keys(element).length !== 0)) {
+    weightSum += monster.weight;
+    const gearData = monster.gear;
+    if (gearData && !gearData.noWeightMonsters?.includes(monster.name) && !(gearData.noWeightSubRace && monster.subRace.includes(gearData.noWeightSubRace))) {
+      weightSum += gearData.weight;
+    }
+  }
+  document.getElementById("weightSum").textContent = `w${weightSum}`;
+}
+
+// switchTabでタブ遷移時や新規モンス選択時起動、currentTabのステータス、特技、種select、種増分表示更新
+function adjustStatusAndSkillDisplay() {
+  // 丸ごと放り込まれているor操作済みのため、ただ引っ張ってくれば良い
+  // 所持特技名表示変更
+  addSkillOptions();
+  // 種表示変更
+  SEED_KEYS.forEach((key) => {
+    document.getElementById(`selectSeed${key}`).value = selectingParty[currentTab].seed[key];
+  });
+  displayGearIncrement();
+  changeSeedSelect();
+  document.getElementById("changeDefaultAiType").value = selectingParty[currentTab].defaultAiType || "ガンガンいこうぜ";
+}
+
+function addSkillOptions() {
+  const monster = selectingParty[currentTab];
+  const initialSkills = monster.initialSkill;
+  const anotherSkills = monster.anotherSkills;
+  const familySkills = {
+    ドラゴン: ["テンペストブレス", "ほとばしる暗闇", "竜の呪文見切り"],
+    ゾンビ: ["ヴェレマータ", "防壁反転"],
+    悪魔: ["イオナルーン", "冷酷な氷撃"],
+    スライム: ["アイアンゲイザー", "ふしぎなとばり"],
+    魔獣: ["ラピッドショット", "聖なる息吹"],
+    自然: ["やすらぎの光", "天光の裁き"],
+    物質: ["れっぱの息吹", "氷撃波", "リベンジアーツ"],
+  }[monster.race[0]];
+  const familySkillsAvailableForRankS = {
+    // ドラゴン: [],
+    ゾンビ: ["ポイズンバースト", "ザラキーマ"],
+    悪魔: ["ギラマータ"],
+    // スライム: [],
+    魔獣: ["一刀両断"],
+    // 自然: [],
+    物質: ["プロト・スターフレア", "ピオラ"],
+  }[monster.race[0]];
+  const superSkills = [
+    "メゾラゴン",
+    "メラゾロス",
+    "バギラ",
+    "昇天斬り",
+    "おぞましいおたけび",
+    "天の裁き",
+    "ダイヤモンドダスト",
+    "スパークふんしゃ",
+    "体技封じの息",
+    "キャンセルステップ",
+    "体砕きの斬舞",
+    "ミラクルムーン",
+    "ダメージバリア",
+    "防刃の守り",
+    "精霊の守り・強",
+    "タップダンス",
+    "マインドバリア",
+    "メラシールド",
+    "ピオリム",
+    "バイシオン",
+    "バイキルト",
+    "インテラ",
+    "スクルト",
+    "マジックバリア",
+    "フバーハ",
+    "ベホマラー",
+    "ベホマ",
+    "ザオリク",
+    "ザオラル",
+    "リザオラル",
+    "光のはどう",
+    "斬撃よそく",
+    "体技よそく",
+    "踊りよそく",
+    "マホカンタ",
+    "おいかぜ",
+    "イオナズン",
+    "ジゴデイン",
+    "サイコキャノン",
+    "パンプキンタイフーン",
+    "しゃくねつ",
+    "ボイドブレス",
+    "パニッシュメント",
+    "ジゴスパーク",
+    "スパークショット",
+    "聖魔拳",
+    "聖魔斬",
+    "閃光斬",
+    "ギガブレイク",
+    "炸裂斬",
+    "獄炎斬り",
+    "氷獄斬り",
+    "轟雷斬り",
+    "暴風斬り",
+    "爆砕斬り",
+    "極光斬り",
+    "暗獄斬り",
+  ];
+
+  let targetCollabSkills = null;
+  if (!monster.race.includes("超魔王") && !monster.race.includes("超伝説")) {
+    if (monster.subRace.includes("DQMAS")) {
+      const hosigoronSkills = ["竜の眼光", "カオスストーム", "ゆうきの旋風", "ほうしの嵐", "息よそく", "クラスマダンテ", "がんせきおとし", "ステテコダンス", "ベホイマ", "封印の光"];
+      targetCollabSkills = hosigoronSkills;
+    }
+    if (monster.subRace.includes("ダイの大冒険")) {
+      const daikoraSkills = ["息よそく", "ミナカトール", "いやしの光", "黒くかがやく闇", "一刀両断", "ギラマータ", "イオマータ", "バギマータ", "極大消滅呪文", "ボイドブレス"];
+      targetCollabSkills = daikoraSkills;
+    }
+    if (monster.subRace.includes("FFBE")) {
+      const FFBESkills = ["メテオ", "アレイズ", "レイズ", "カウンター", "エスナガ", "プリズムヴェール", "ヘイスト", "雷電波", "ブラスター", "ホーリー", "フレア"];
+      targetCollabSkills = FFBESkills;
+    }
+  }
+
+  for (let j = 0; j < 4; j++) {
+    const selectElement = document.getElementById(`skill${j}`);
+    selectElement.innerHTML = "";
+
+    const option = document.createElement("option");
+    option.value = "";
+    option.hidden = true;
+    option.disabled = true;
+    option.textContent = "選択してください";
+    selectElement.appendChild(option);
+
+    // 固有特技を追加 (ここはdefaultではなくinitial)
+    const defaultOptGroup = document.createElement("optgroup");
+    defaultOptGroup.label = "固有特技";
+    for (const skill of initialSkills) {
+      const option = document.createElement("option");
+      option.value = skill;
+      option.text = skill;
+      defaultOptGroup.appendChild(option);
+    }
+    selectElement.appendChild(defaultOptGroup);
+
+    // その他特技を追加
+    if (anotherSkills) {
+      const anotherOptGroup = document.createElement("optgroup");
+      anotherOptGroup.label = "その他特技";
+      for (const skill of anotherSkills) {
+        const option = document.createElement("option");
+        option.value = skill;
+        option.text = skill;
+        anotherOptGroup.appendChild(option);
+      }
+      selectElement.appendChild(anotherOptGroup);
+    }
+
+    // 系統特技を追加 (狭間を除く)
+    const noFamilySkillMonsters = ["ルバンカ", "タイプG"];
+    if (
+      monster.race.length < 2 &&
+      ((monster.rank === 10 && familySkills) || familySkillsAvailableForRankS) &&
+      !noFamilySkillMonsters.includes(monster.name) &&
+      !monster.subRace.includes("魔童子") &&
+      !monster.subRace.includes("FFBE")
+    ) {
+      const familySkillsToUse = [];
+      if (monster.rank === 10 && familySkills) {
+        familySkillsToUse.push(...familySkills);
+      }
+      if (familySkillsAvailableForRankS) {
+        familySkillsToUse.push(...familySkillsAvailableForRankS);
+      }
+      if (familySkillsToUse.length > 0) {
+        const familyOptGroup = document.createElement("optgroup");
+        familyOptGroup.label = "系統特技";
+
+        for (const skill of familySkillsToUse) {
+          const option = document.createElement("option");
+          option.value = skill;
+          option.text = skill;
+          familyOptGroup.appendChild(option);
+        }
+        selectElement.appendChild(familyOptGroup);
+      }
+    }
+
+    // コラボ特技を追加
+    if (targetCollabSkills) {
+      const collabOptGroup = document.createElement("optgroup");
+      collabOptGroup.label = "コラボ卵特技";
+      for (const skill of targetCollabSkills) {
+        const option = document.createElement("option");
+        option.value = skill;
+        option.text = skill;
+        collabOptGroup.appendChild(option);
+      }
+      selectElement.appendChild(collabOptGroup);
+    }
+
+    // 超マス特技を追加
+    const noSuperOptMonsters = ["タイプG"];
+    if (
+      !noSuperOptMonsters.includes(monster.name) &&
+      !monster.race.includes("超魔王") &&
+      !monster.race.includes("超伝説") &&
+      !monster.subRace.includes("魔童子") &&
+      !monster.subRace.includes("FFBE") &&
+      monster.rank > 7
+    ) {
+      const superOptGroup = document.createElement("optgroup");
+      superOptGroup.label = "超マス特技";
+      for (const skill of superSkills) {
+        const option = document.createElement("option");
+        option.value = skill;
+        option.text = skill;
+        superOptGroup.appendChild(option);
+      }
+      selectElement.appendChild(superOptGroup);
+    }
+
+    // 全特技を追加
+    if (document.getElementById("enableAllSkill").checked) {
+      const allOptGroup = document.createElement("optgroup");
+      allOptGroup.label = "全特技";
+
+      const allSkills = getAvailableSkillsForOthers();
+      for (const skillInfo of allSkills) {
+        const option = document.createElement("option");
+        option.value = skillInfo.name;
+        option.text = skillInfo.name;
+        allOptGroup.appendChild(option);
+      }
+      selectElement.appendChild(allOptGroup);
+    }
+
+    // 現在のdefaultSkillを選択状態にする selectMonster内で生成または既に変更されたdefaultをselect要素に代入
+    document.getElementById(`skill${j}`).value = monster.defaultSkill[j];
+  }
+  // タブ遷移や初期選択で挿入されたselect要素のskillに応じてcheckBoxを変更
+  adjustCheckBox();
+}
+
+function adjustCheckBox() {
+  for (let i = 0; i < 4; i++) {
+    const targetSkillName = selectingParty[currentTab].defaultSkill[i];
+    // タブ遷移や初期選択で挿入されたそれぞれのskillに応じてcheckBoxを変更
+    if (isSkillUnavailableForAI(targetSkillName)) {
+      // 選択不可の場合はdisable化
+      document.getElementById(`skillEnabled${i}`).disabled = true;
+      document.getElementById(`skillEnabled${i}`).checked = false;
+    } else {
+      // 選択可能な場合、disabledは解除
+      document.getElementById(`skillEnabled${i}`).disabled = false;
+      // disabledSkillsByPlayerに含まれている場合checkを外す
+      if (selectingParty[currentTab].disabledSkillsByPlayer.includes(targetSkillName)) {
+        document.getElementById(`skillEnabled${i}`).checked = false;
+      } else {
+        document.getElementById(`skillEnabled${i}`).checked = true;
+      }
+    }
+  }
+}
+
+// skill select変更
+for (let i = 0; i < 4; i++) {
+  document.getElementById(`skill${i}`).addEventListener("change", function (event) {
+    const skillIndex = parseInt(event.target.id.replace("skill", ""), 10);
+    const newSkillName = event.target.value;
+    // 現在のtabのmonsterのskillを変更する
+    changeDefaultSkill(selectingParty[currentTab], skillIndex, newSkillName);
+  });
+}
+
+// 関数実行時はselect表示が更新されないので注意 currentTabでないmonsterを変更するのは問題ないが
+function changeDefaultSkill(monster, skillIndex, newSkillName) {
+  const oldSkillName = monster.defaultSkill[skillIndex];
+  // select表示は更新済なので内部データを更新
+  monster.defaultSkill[skillIndex] = newSkillName;
+  // 前のskillを記録 更新後もし4枠内に存在しない場合はdisabledSkillsByPlayerから削除
+  if (!monster.defaultSkill.includes(oldSkillName)) {
+    monster.disabledSkillsByPlayer = monster.disabledSkillsByPlayer.filter((skillName) => skillName !== oldSkillName);
+  }
+  // 新規選択skill(event.target.value)をdisabledSkillsByPlayerから削除してAI使用可能にする
+  monster.disabledSkillsByPlayer = monster.disabledSkillsByPlayer.filter((skillName) => skillName !== newSkillName);
+  // checkBox全体を更新
+  adjustCheckBox();
+}
+
+// skillEnabled0 から skillEnabled3 までの checkbox の変更イベントリスナーを設定
+for (let i = 0; i < 4; i++) {
+  const checkbox = document.getElementById(`skillEnabled${i}`);
+  checkbox.addEventListener("change", function (event) {
+    const skillIndex = parseInt(event.target.id.replace("skillEnabled", ""), 10);
+    const monster = selectingParty[currentTab];
+    if (event.target.checked) {
+      // checkされた場合、使用禁止リストから削除して使用可能にする
+      monster.disabledSkillsByPlayer = monster.disabledSkillsByPlayer.filter((skillName) => skillName !== monster.defaultSkill[skillIndex]);
+    } else {
+      // checkが外された場合、disabledSkillsByPlayer配列にスキルを追加して使用禁止に (既に存在する場合は追加しない)
+      if (!monster.disabledSkillsByPlayer.includes(monster.defaultSkill[skillIndex])) {
+        monster.disabledSkillsByPlayer.push(monster.defaultSkill[skillIndex]);
+      }
+    }
+  });
+}
+
+// 全特技選択可のトグルに応じてselectを変更
+document.getElementById("enableAllSkill").addEventListener("change", function (event) {
+  if (Object.keys(selectingParty[currentTab]).length !== 0) {
+    addSkillOptions();
+  }
+});
+
+// 種変更時: 選択された数値を取得しparty内の現在のtabのmonster情報として格納、種max120処理と、seedIncrementCalcによる増分計算、格納、表示
+// tab遷移・モンスター変更時: switchTabからadjustStatusAndSkillDisplay、changeSeedSelectを起動、seedIncrementCalcで増分計算 このとき種表示変更は実行済なので前半は無意味
+function changeSeedSelect() {
+  const monster = selectingParty[currentTab];
+  let totalSeed = 0;
+
+  // 各種の値を取得・代入・合計値を加算
+  SEED_KEYS.forEach((key) => {
+    const val = Number(document.getElementById(`selectSeed${key}`).value);
+    monster.seed[key] = val;
+    totalSeed += val;
+  });
+
+  // 増分計算・表示
+  seedIncrementCalc();
+
+  // 上限120を超えて種を振れないよう無効化
+  const seedLimit = monster.seedLimit || 120;
+  const remainingSelectSeedSum = seedLimit - totalSeed;
+
+  document.querySelectorAll(".selectSeed").forEach(function (element) {
+    const selectedValue = parseInt(element.value);
+    const newLimit = remainingSelectSeedSum + selectedValue;
+
+    const options = element.options;
+    for (let i = 0; i < options.length; i++) {
+      const optionValue = parseInt(options[i].value);
+      options[i].disabled = optionValue > newLimit;
+    }
+  });
+}
+
+// それぞれにchangeイベントを設定
+document.querySelectorAll(".selectSeed").forEach((select) => {
+  select.addEventListener("change", changeSeedSelect);
+});
+
+// 種の増分を計算し、selectingParty[currentTab].seedIncrementに格納、表示を更新する
+function seedIncrementCalc() {
+  function seedCalc(limit, targetArray) {
+    let sum = 0;
+    for (let i = 0; i < limit; i++) {
+      sum += targetArray[i];
+    }
+    return sum;
+  }
+
+  const atkSeedArrayAtk = [4, 0, 10, 0, 10, 0, 10, 0, 6, 0, 6, 0, 6, 0, 4, 0, 2, 0, 2, 0];
+  const atkSeedArrayHP = [0, 4, 0, 4, 0, 4, 0, 3, 0, 3, 0, 2, 0, 2, 0, 2, 0, 1, 0, 1];
+  const defSeedArrayDef = [8, 0, 20, 0, 20, 0, 20, 0, 12, 0, 12, 0, 12, 0, 8, 0, 4, 0, 4, 0];
+  const defSeedArrayHP = [0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 2];
+  const defSeedArrayMP = [0, 4, 0, 0, 0, 4, 0, 0, 0, 3, 0, 0, 0, 3, 0, 0, 0, 2, 0, 0];
+
+  const seed = selectingParty[currentTab].seed;
+  const limits = {
+    atk: seed.atk / 5,
+    def: seed.def / 5,
+    spd: seed.spd / 5,
+    int: seed.int / 5,
+  };
+
+  // 各増分をまとめて格納
+  selectingParty[currentTab].seedIncrement = {
+    HP: seedCalc(limits.atk, atkSeedArrayHP) + seedCalc(limits.def, defSeedArrayHP) + seedCalc(limits.spd, defSeedArrayMP),
+    MP: seedCalc(limits.def, defSeedArrayMP) + seedCalc(limits.spd, defSeedArrayHP) + seedCalc(limits.int, atkSeedArrayHP),
+    atk: seedCalc(limits.atk, atkSeedArrayAtk),
+    def: seedCalc(limits.def, defSeedArrayDef),
+    spd: seedCalc(limits.spd, atkSeedArrayAtk),
+    int: seedCalc(limits.int, defSeedArrayDef),
+  };
+
+  // 増分表示（既存のループ処理）
+  STAT_KEYS.forEach((key) => {
+    document.getElementById(`statusInfoSeedIncrement${key}`).textContent = `(+${selectingParty[currentTab].seedIncrement[key]})`;
+  });
+
+  calcAndAdjustDisplayStatus();
+}
+
+function calcAndAdjustDisplayStatus() {
+  const monster = selectingParty[currentTab];
+  const gearStatus = monster.gear?.status || {};
+
+  monster.displayStatus = {};
+  STAT_KEYS.forEach((key) => {
+    monster.displayStatus[key] = monster.status[key] + monster.seedIncrement[key] + (gearStatus[key] || 0);
+    document.getElementById(`statusInfoDisplayStatus${key}`).textContent = monster.displayStatus[key];
+  });
+
+  // ウェイト更新
+  calculateWeight();
+
+  // 素早さ予測値の更新
+  const firstMonster = selectingParty.find((obj) => Object.keys(obj).length !== 0);
+
+  // リーダー倍率 + 装備倍率を取得
+  const spdMultiplier = getLeaderSkillMultiplier(monster, firstMonster, "spd", selectingParty) + getGearMultiplierBonus(monster, "spd");
+  const predictedSpeed = Math.ceil(monster.displayStatus.spd * spdMultiplier);
+  document.getElementById("predictedSpeed").textContent = predictedSpeed;
+}
+
+function displayGearIncrement() {
+  // 各ステータスごとに表示を更新
+  const updateStatus = (statusName) => {
+    // 初期値 非表示化
+    document.getElementById(`statusInfoGearIncrement${statusName}`).style.visibility = "hidden";
+    document.getElementById(`statusInfoGearIncrement${statusName}`).textContent = "0";
+    // 装備が存在してかつ0より大きければ表示
+    if (selectingParty[currentTab].gear) {
+      const statusValue = selectingParty[currentTab].gear.status[statusName];
+      if (statusValue > 0) {
+        document.getElementById(`statusInfoGearIncrement${statusName}`).style.visibility = "visible";
+        document.getElementById(`statusInfoGearIncrement${statusName}`).textContent = `(+${statusValue})`;
+      }
+    }
+  };
+  STAT_KEYS.forEach(updateStatus);
+}
+
+// AI変更
+document.getElementById("changeDefaultAiType").addEventListener("change", function (event) {
+  selectingParty[currentTab].defaultAiType = event.target.value;
+});
+
+// 特技選択無効化・AI選択無効化も相乗り
+function disableSeedSelect(boolean) {
+  document.querySelectorAll(".selectSeed, select.changeSkill, #changeDefaultAiType").forEach((element) => {
+    element.disabled = boolean;
+  });
+}
+
+document.getElementById("randomParty").addEventListener("click", function () {
+  function getRandomUniqueMonsterIds(count) {
+    const excludeNames = new Set(["やきとり", "新生イブール", "強新生アウルート", "新生転生マジェス・ドレアム"]);
+    const candidates = monsters.filter((m) => !excludeNames.has(m.name));
+
+    // 簡易シャッフルして先頭から count 個取得
+    return candidates
+      .sort(() => Math.random() - 0.5)
+      .slice(0, count)
+      .map((m) => m.id);
+  }
+  selectAllPartyMembers(getRandomUniqueMonsterIds(5));
+});
+
+// 装備変更がある場合はswitchTab(0);
+document.getElementById("dragonParty").addEventListener("click", function () {
+  selectAllPartyMembers(["masudora", "sinri", "rusia", "orochi", "voruka"]);
+  selectGear("killerEarrings", 2);
+  switchTab(0);
+});
+
+document.getElementById("yuzupa").addEventListener("click", function () {
+  selectAllPartyMembers(["world", "nerugeru", "erugi", "ifshiba", "skull"]);
+  selectGear("holyKingShield", 2);
+  switchTab(0);
+});
+
+document.getElementById("siragapa").addEventListener("click", function () {
+  selectAllPartyMembers(["world", "erugi", "sosiden", "dream", "skull"]);
+  changeDefaultSkill(selectingParty[0], 3, "防刃の守り");
+  selectGear("hunkiNail", 0);
+  changeDefaultSkill(selectingParty[3], 3, "体砕きの斬舞");
+  changeDefaultSkill(selectingParty[4], 3, "体技封じの息");
+  switchTab(0);
+});
+
+document.getElementById("omuRapu").addEventListener("click", function () {
+  selectAllPartyMembers(["omudo", "rapu", "esta", "dogu", "dorunisu"]);
+  selectGear("clownHat", 4);
+  switchTab(0);
+});
+
+document.getElementById("omuoru").addEventListener("click", function () {
+  selectAllPartyMembers(["omudo", "orugo", "nadoraga", "dogu", "dorunisu"]);
+});
+
+document.getElementById("marita").addEventListener("click", function () {
+  selectAllPartyMembers(["omudo", "zoma", "ryuou", "dorunisu", "oriharu"]);
+  selectGear("hazamaSpear", 0);
+  switchTab(0);
+});
+
+document.getElementById("demonParty").addEventListener("click", function () {
+  selectAllPartyMembers(["tanisu", "dhuran", "rogos", "tseru", "zuisho"]);
+});
+
+document.getElementById("beastParty").addEventListener("click", function () {
+  selectAllPartyMembers(["azu", "gorago", "tenkai", "reopa", "kingreo"]);
+});
+
+document.getElementById("slimeParty").addEventListener("click", function () {
+  selectAllPartyMembers(["goddess", "surahero", "suragirl", "surabura", "haguki"]);
+});
+
+document.getElementById("slimehazama").addEventListener("click", function () {
+  selectAllPartyMembers(["goddess", "surahero", "hazama", "dorameta", "haguki"]);
+});
+
+document.getElementById("materialParty").addEventListener("click", function () {
+  selectAllPartyMembers(["matter", "him", "weapon", "castle", "golem"]);
+});
+
+document.getElementById("naturalParty").addEventListener("click", function () {
+  selectAllPartyMembers(["poseidon", "kashal", "summergemma", "amakamu", "oshabo"]);
+});
+
+document.getElementById("zombieParty").addEventListener("click", function () {
+  selectAllPartyMembers(["skullspider", "barazon", "razama", "maentyo", "desuso"]);
+});
+
+document.getElementById("masoParty").addEventListener("click", function () {
+  selectAllPartyMembers(["garumazzo", "garumazard", "buon", "raio", "ultrametakin"]);
+  changeDefaultSkill(selectingParty[3], 3, "けがれた狂風");
+  selectGear("holyKingShield", 0);
+  selectGear("hazardNail", 3);
+  switchTab(0);
+});
 
 document.getElementById("decideParty").addEventListener("click", function () {
   const switchPartyElement = document.getElementById("switchParty");
@@ -205,7 +1512,1068 @@ function getLeaderSkillMultiplier(monster, leaderMonster, statKey, party = []) {
   return isTarget ? ls[statKey] : 1;
 }
 
-//パテ設定画面の確定で起動
+// gameRule処理
+function generateGameRuleCheckboxes() {
+  const gameRuleContentsDiv = document.getElementById("gameRuleContents");
+
+  gameRuleData.forEach((rule, index) => {
+    // checkboxの生成
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.id = `gameRule_${index}`;
+    checkbox.value = rule.name; // checkboxのvalueをルール名にする
+
+    checkbox.addEventListener("change", (event) => {
+      if (event.target.checked) {
+        // チェックされた場合、gameRule配列に追加
+        gameRule.push(rule.name);
+      } else {
+        // チェックが外された場合、gameRule配列から削除
+        gameRule = gameRule.filter((name) => name !== rule.name);
+      }
+    });
+
+    // labelの生成
+    const label = document.createElement("label");
+    label.htmlFor = `gameRule_${index}`;
+    label.textContent = rule.name;
+
+    // divに追加
+    gameRuleContentsDiv.appendChild(checkbox);
+    gameRuleContentsDiv.appendChild(label);
+    gameRuleContentsDiv.appendChild(document.createElement("br")); // 改行
+  });
+}
+
+// 詳細をクリック時、popupを表示
+document.getElementById("monsterDescriptionButton").addEventListener("click", function () {
+  const div = document.getElementById("monsterDescriptionContents");
+  div.innerHTML = "";
+  const monsterName = selectingParty[currentTab].name;
+  if (monsterName === "新生イブール") {
+    div.innerHTML = `新生転生イブール (by あかね)
+
+■特技
+
+<img src=${getSkillTypeIcons(findSkillByName("光速イオナスペル"))}>光速イオナスペル【反射無視】
+ランダムに5回 イオ系の呪文攻撃
+命中時 確率で混乱状態にする
+※賢100(90)~賢600(200) 混乱確率35%
+
+<img src=${getSkillTypeIcons(findSkillByName("教祖のはどう"))}>教祖のはどう【みがわり無視】
+敵全体の 状態変化解除（上位効果）・被ダメージ上限値解除
+※アイコンのない被ダメージ上限値は解除不可
+
+■特性
+
+・神官のころも
+・ダークハート
+・悪夢の再生
+
+・素早さ+50
+
+・悪魔衆の誘い
+悪魔系5体以上で、体技使用時にイブールの誘い
+※先制・アンカー体技は対象外
+
+・いきなり悪魔系にマインドバリア`;
+  } else if (monsterName === "強新生アウルート") {
+    div.innerHTML = `強新生アウルート (by げこ)
+
+■特技
+
+<img src=${getSkillTypeIcons(findSkillByName("マヒャドストーム"))}>マヒャドストーム
+
+<img src=${getSkillTypeIcons(findSkillByName("あんこくのはばたき"))}>あんこくのはばたき【反射無視】
+
+<img src=${getSkillTypeIcons(findSkillByName("醜悪な暴風"))}>醜悪な暴風【反射無視】
+
+■特性
+
+・AI2回行動
+
+・邪眼の守護
+バトルの最初に発動し 3ターンの間行動停止系の効果を防ぎ 呪文をはね返す
+
+・ビーストウィズダム
+つねに賢さが2段階上昇状態 偶数Rの最初に発動し 味方全体の呪文防御を1段階上げる
+
+・ときどき混乱の使い手
+・防御・すばやさ+50
+
+■耐性変更 ※強新生のみ適用
+バギ半減→無効
+混乱半減→無効`;
+  } else if (monsterName === "新生転生マジェス・ドレアム") {
+    div.innerHTML = `新生転生マジェス・ドレアム (by げこ)
+
+■《《追加あり》》覚えるとくぎ　
+<img src=${getSkillTypeIcons(findSkillByName("究極の構え"))}>究極の構え【消費ＭＰ：７０】
+【先制】【戦闘中１回】
+自分の能力が上がり　次のラウンドの行動まで自分を無属性・体技・踊りを無効にする状態し　被ダメージ上限値250状態になる。次のラウンド開始時　攻撃・呪文・息ダメージを1.5倍にする　※このとくぎは使用後に「究極の絶技」に変化
+
+［細かい話］
+・能力上昇
+攻撃力1.2倍
+防御力1.2倍
+素早さ1.5倍
+賢さ1.5倍
+※系統バフなので通常バフと重複する(乗算)、2〜5ターン、上位はどうで剥がせる
+・無属性・踊り・体技無効状態と被ダメージ上限値250状態は上位はどうで剥がせない、このモンスターが倒れると消える
+・倒されても次ラウンド開始時に生存していればダメージ上昇状態となる。
+
+<img src=${getSkillTypeIcons(findSkillByName("究極の絶技"))}>究極の絶技【消費ＭＰ：７０】
+【みかわし不可】【反射不可】
+ランダムに７回　攻撃力依存でデイン系の斬撃攻撃　命中時　敵の状態変化を封じる
+
+※会心あり
+※AI使用不可
+※特技プラス不可
+※等倍1.05×7→全破壊します
+
+《NEW！》<img src=${getSkillTypeIcons(findSkillByName("真・天雷の舞い"))}>真・天雷の舞い【消費ＭＰ：５５】
+【みかわし不可】【マヌーサ無効】
+ランダムで５回　ギラ系の踊り攻撃　命中時　回復封じ　確率で行動停止
+※マインド38%
+※ダメージ計算と量は失望の光舞　∴+3等倍210×5
+
+■《《変更あり》》特性　
+・悪夢の追撃
+・マジェス・ブレイク
+・魔神のチカラ
+・真・悪夢の化身
+・《NEW！》魂の解放
+・素早さ＋５０
+
+悪夢の追撃　
+１ラウンドで２〜３回行動し　２〜３回目の行動時には通常攻撃を行う　通常攻撃が封じ系の状態の敵に効果大　
+※2.0倍
+
+《《変更あり》》真・悪夢の化身　
+常に行動停止状態になるのを防ぎ　「不屈の闘志」状態　２ラウンド目開始時　１ターンの間　状態異常無効状態にし　「魔神の構え」が発動する
+
+《NEW！》魂の解放
+攻撃特技使用時　「悪夢の構え」を行う　戦闘中１回　ラウンド開始時　HPが４分の１以下で　弱体以外の状態異常を解除し　「魂喰らい」を行う
+※封印とゴールドアストロンは解除しないが、封印時でも魂喰らいが発動する
+
+《NEW！》<img src=${getSkillTypeIcons(findSkillByName("魂喰らい"))}>魂喰らい【消費ＭＰ：１２０】
+【みがわり無視】【反射無視】【軽減無視】
+ランダムに４回　呪文計算で無属性の儀式攻撃 　確率で即死させる　命中時　くじけぬ心を解除し　蘇生封じ状態にする　ダメージの５０%の　自分のＨＰを回復する　超伝説系の敵に　威力２倍
+※特技プラス不可
+※ザキ等倍100%
+※賢さの差によるダメージ増あり
+※賢さ100(180)〜500(400)
+
+■リーダー特性
+全系統　全属性斬撃ダメージ40％アップ
+
+■系統
+・悪魔系
+新生転生前の「マジェス・ドレアム」(ランクＳＳ)とは系統が異なります。
+
+［既存のとくぎの上方修正］
+・特技「轟雷滅殺剣」を【マヌーサ無効】【軽減無視】に変更
+※新生転生前「マジェス・ドレアム」(ランクＳＳ)にも適用`;
+  } else if (monsterName === "殺りくの神ダークドレアム") {
+    div.innerHTML = `殺りくの神ダークドレアム
+
+■特性
+
+・AI3回行動
+
+・魔神のチカラ
+秘めたる+MP回復
+
+・無常の衣
+
+・殺りくの化身
+自分の攻撃時 相手の防御力を半分にして計算する つねにマインドバリア・自然治癒
+
+・悪夢の覚醒
+未覚醒の状態で自分が累計ダメージ3000以上与えると行動後に覚醒する
+覚醒時 3000を超えて与えたダメージぶんの全属性シールドを得る
+
+・無に帰すチカラ
+斬撃 呪文 息攻撃を受けるたび そのラウンドの間 受けた種別に対する無効状態になる
+
+
+■特性 (覚醒)
+
+・斬撃ブレイク
+
+・強者の猶予
+覚醒した次のラウンドの最後に 敵全体の状態変化を解除して 元の姿に戻る
+その際 全属性シールドが壊れていなければ 敵全体の魔王・超魔王を耐性を無視して即死させる
+
+・孤高の覇者
+みがわりの対象にならない アストロン・ゴールドアストロン状態にならない
+
+
+■耐性
+
+メラ  ：無効
+ヒャド：半減
+ギラ  ：無効
+バギ  ：半減
+イオ  ：普通
+デイン：無効
+ドルマ：無効
+毒    ：普通
+眠り  ：無効
+混乱  ：無効
+マヒ  ：無効
+ザキ  ：無効
+マヌーサ：無効
+マホトーン：普通
+息封じ：普通`;
+  } else {
+    return;
+  }
+  // 説明文が存在する場合に表示処理
+  document.body.classList.add("noScroll");
+  document.getElementById("monsterDescriptionOverlay").style.visibility = "visible";
+  document.getElementById("monsterDescriptionPopupWindow").style.opacity = "1";
+});
+
+// まわりクリックで閉じる
+document.getElementById("monsterDescriptionOverlay").addEventListener("click", function () {
+  document.body.classList.remove("noScroll");
+  document.getElementById("monsterDescriptionOverlay").style.visibility = "hidden";
+  document.getElementById("monsterDescriptionPopupWindow").style.opacity = "0";
+});
+
+// gameRule設定 popupを表示
+document.getElementById("decideGameRuleButton").addEventListener("click", function () {
+  document.body.classList.add("noScroll");
+  document.getElementById("gameRuleOverlay").style.visibility = "visible";
+  document.getElementById("gameRulePopupWindow").style.opacity = "1";
+});
+
+// gameRuleを閉じる 例外的にoverlayクリックではない
+document.getElementById("gameRuleBg_gray").addEventListener("click", function () {
+  document.body.classList.remove("noScroll");
+  document.getElementById("gameRuleOverlay").style.visibility = "hidden";
+  document.getElementById("gameRulePopupWindow").style.opacity = "0";
+});
+
+// gameRuleを閉じるbtn
+document.getElementById("closeGameRuleButton").addEventListener("click", function () {
+  document.body.classList.remove("noScroll");
+  document.getElementById("gameRuleOverlay").style.visibility = "hidden";
+  document.getElementById("gameRulePopupWindow").style.opacity = "0";
+});
+
+// ==========================================
+// MARK: コマンド選択
+// ==========================================
+
+// コマンド選択開始関数
+function startSelectingCommandForFirstMonster(teamNum) {
+  initializeMonsterCommands(teamNum);
+
+  // parties[teamNum]の先頭から、行動可能なモンスターを探す
+  currentTeamIndex = teamNum;
+  const firstActionableMonsterIndex = findNextActionableMonsterIndex(0, teamNum);
+
+  // 前の戦闘で全員選択不能で非表示になっていた場合に備え、最初に解除
+  document.getElementById("closeCommandPopupWindowBtn").style.display = "block";
+
+  // 敵が全員行動不能な場合
+  if (firstActionableMonsterIndex === null) {
+    if (teamNum === 1) {
+      // 敵コマンド選択でplayerを選んだ場合用
+      document.getElementById("howToCommandEnemy").style.visibility = "hidden";
+      // アイコン反転
+      prepareBattlePageIcons(true);
+      // barとバフ反転
+      setMonsterBarDisplay(true);
+    }
+    // パーティーが全員行動不能の場合の処理
+    removeAllStickOut(); // adjustではない
+    askFinishCommand();
+    disableCommandBtn(true);
+    document.getElementById("askFinishCommandBtnNo").disabled = true;
+    document.getElementById("closeCommandPopupWindowBtn").style.display = "none";
+  } else {
+    // 行動可能なモンスターが見つかった場合、コマンド選択画面を表示
+    currentMonsterIndex = firstActionableMonsterIndex;
+    adjustMonsterIconStickOut();
+    displayMessage(`${parties[currentTeamIndex][currentMonsterIndex].name}のこうどう`, "コマンド？");
+    // コマンドボタンを有効化
+    disableCommandBtn(false);
+    if (teamNum === 1) {
+      // 敵コマンド選択でplayerを選んだ場合用
+      document.getElementById("howToCommandEnemy").style.visibility = "hidden";
+      document.getElementById("commandPopupWindow").style.visibility = "hidden";
+      // アイコン反転
+      prepareBattlePageIcons(true);
+      adjustMonsterIconStickOut();
+      // barとバフ反転
+      setMonsterBarDisplay(true);
+    }
+  }
+}
+
+function initializeMonsterCommands(teamNum) {
+  for (const monster of parties[teamNum]) {
+    monster.commandInput = "";
+    monster.commandTargetInput = null;
+    if (isDead(monster)) {
+      monster.commandInput = "skipThisTurn";
+    } else if (hasAbnormality(monster) || monster.flags.isZombie) {
+      monster.commandInput = "normalAICommand";
+    }
+  }
+}
+
+// startIndex（開始位置）と teamNum（対象チーム）を受け取り、行動可能なモンスターのインデックスを返す
+// 引数を省略した場合は「先頭(0)から」「現在選択中のチーム」を探す
+function findNextActionableMonsterIndex(startIndex = 0, teamNum = currentTeamIndex) {
+  const party = parties[teamNum];
+  for (let i = startIndex; i < party.length; i++) {
+    if (isActionable(party[i])) {
+      return i;
+    }
+  }
+  return null;
+}
+
+function isActionable(monster) {
+  return Boolean(monster && !isDead(monster) && !monster.flags.isZombie && !hasAbnormality(monster));
+}
+
+function selectCommand(selectedSkillNum) {
+  document.getElementById("selectSkillBtnContainer").style.visibility = "hidden";
+  const skillUser = parties[currentTeamIndex][currentMonsterIndex];
+  const selectedSkillName = skillUser.skill[selectedSkillNum];
+  // commandInputに格納
+  skillUser.commandInput = selectedSkillName;
+  const selectedSkill = findSkillByName(selectedSkillName);
+  // 表示用
+  const displaySkillName = selectedSkill.displayName || selectedSkillName;
+  const selectedSkillTargetType = selectedSkill.targetType;
+  const selectedSkillTargetTeam = selectedSkill.targetTeam;
+
+  // nameからskill配列を検索、targetTypeとtargetTeamを引いてくる
+  if (selectedSkillTargetType === "random" || selectedSkillTargetType === "single" || selectedSkillTargetType === "dead") {
+    displaySkillDescription(skillUser, selectedSkill, displaySkillName);
+    // randomもしくはsingleのときはtextをmonster名から指示に変更、target選択画面を表示
+    document.getElementById("commandPopupWindowText").textContent = "たたかう敵モンスターをタッチしてください。";
+    if (selectedSkillTargetTeam === "ally") {
+      document.getElementById("commandPopupWindowText").textContent = "モンスターをタッチしてください。";
+    } else if (selectedSkillTargetType === "dead") {
+      document.getElementById("commandPopupWindowText").textContent = "回復するモンスターをタッチしてください。";
+    }
+
+    // 味方選択中かつskillのtargetTeamがenemyのとき、または敵選択中かつskillのtargetTeamがallyのとき、敵画像を代入
+    // 逆に味方選択中かつtargetTeamがallyのとき、または敵選択中かつtargetTeamがenemyのとき、味方画像を代入
+    if ((currentTeamIndex === 0 && selectedSkillTargetTeam === "enemy") || (currentTeamIndex === 1 && selectedSkillTargetTeam === "ally")) {
+      selectSkillTargetToggler(1, selectedSkillTargetType, selectedSkillTargetTeam, selectedSkill); // 敵画像
+    } else {
+      selectSkillTargetToggler(0, selectedSkillTargetType, selectedSkillTargetTeam, selectedSkill); // 味方画像
+    }
+    document.getElementById("selectSkillTargetContainer").style.visibility = "visible";
+  } else if (selectedSkillTargetType === "all" || selectedSkillTargetType === "field") {
+    displaySkillDescription(skillUser, selectedSkill, displaySkillName);
+    // targetがallのとき、all(yes,no)画面を起動
+    document.getElementById("commandPopupWindowText").style.visibility = "hidden";
+    // allならmonster名は隠すのみ
+    document.getElementById("selectSkillTargetAllText").textContent = displaySkillName + "+3を使用しますか？";
+    document.getElementById("selectSkillTargetAll").style.visibility = "visible";
+  } else {
+    // targetがmeのとき、そのまま終了
+    document.getElementById("commandPopupWindowText").style.visibility = "hidden";
+    finishSelectingEachMonstersCommand();
+  }
+  displaySkillResistances(skillUser, selectedSkill);
+}
+
+function selectSkillTargetToggler(targetTeamNum, selectedSkillTargetType, selectedSkillTargetTeam, selectedSkill) {
+  // target選択、敵画像か味方画像か 通常攻撃かsingle, randomで起動
+  for (let i = 0; i < 5; i++) {
+    const targetMonsterElement = document.getElementById(`selectSkillTarget${i}`);
+    const targetMonsterWrapper = targetMonsterElement.parentNode; // wrapper要素を取得
+    const targetMonster = parties[targetTeamNum][i];
+
+    // モンスター情報が存在しない場合、枠を非表示にしてcontinue
+    if (targetMonster) {
+      targetMonsterElement.src = targetMonster.iconSrc;
+      targetMonsterElement.style.display = "inline";
+      targetMonsterWrapper.style.display = "flex";
+    } else {
+      targetMonsterElement.style.display = "none";
+      targetMonsterWrapper.style.display = "none";
+      continue; // 次のモンスターの処理へ
+    }
+
+    // モンスター情報が存在する場合、初期化で暗転&無効化解除
+    toggleDarkenAndClick(targetMonsterElement, false);
+
+    if (selectedSkillTargetType === "dead") {
+      // 蘇生などdead対象のskillの場合、蘇生封じを持っていない死亡monsterのみ表示 対象外の生存モンスターまたは蘇生封じ持ちを非表示化
+      if (!targetMonster.flags.isDead || targetMonster.buffs.reviveBlock) {
+        targetMonsterElement.style.display = "none";
+        targetMonsterWrapper.style.display = "none";
+      }
+    } else {
+      // dead以外の通常スキルで、敵対象skillの場合、死亡している敵は非表示化
+      if (targetMonster.flags.isDead) {
+        if (selectedSkillTargetTeam === "enemy") {
+          targetMonsterElement.style.display = "none";
+          targetMonsterWrapper.style.display = "none";
+        } else if (selectedSkillTargetTeam === "ally") {
+          // 味方対象skillは死亡していても非表示ではなく暗転無効化(みがわり等)
+          toggleDarkenAndClick(targetMonsterElement, true);
+        }
+      }
+    }
+
+    // スキル指定の除外対象
+    if (selectedSkill.requireTargetRace && selectedSkill.targetRace && !targetMonster.race.includes(selectedSkill.targetRace)) {
+      toggleDarkenAndClick(targetMonsterElement, true);
+    }
+    // みがわり系の場合、自分自身と覆う中・覆われ中の対象を暗転&無効化
+    if (
+      selectedSkill.substituteParams?.scope === "single" &&
+      (currentMonsterIndex === i || targetMonster.flags.isSubstituting || targetMonster.flags.hasSubstitute || targetMonster.buffs.substituteSeal)
+    ) {
+      toggleDarkenAndClick(targetMonsterElement, true);
+    }
+  }
+}
+
+// 画像の暗転と無効化 trueで暗転
+function toggleDarkenAndClick(imgElement, enable) {
+  if (enable) {
+    // 画像を暗くする
+    imgElement.style.filter = "brightness(40%)";
+    // ポインターイベントを無効化
+    imgElement.style.pointerEvents = "none";
+  } else {
+    // 元の明るさに戻す
+    imgElement.style.filter = "brightness(100%)";
+    // ポインターイベントを有効化
+    imgElement.style.pointerEvents = "auto";
+  }
+}
+
+// allでyes選択時、skillTarget選択後、ぼうぎょ選択、target:me選択後に起動。次のmonsterのskill選択に移行する
+// 行動不能なモンスターのcommandInputは設定済なので単純に増加
+function finishSelectingEachMonstersCommand() {
+  document.getElementById("selectSkillTargetAll").style.visibility = "hidden";
+
+  // [0][4]の終了時、5が引数に渡されてreturn null
+  const nextMonsterIndex = findNextActionableMonsterIndex(currentMonsterIndex + 1);
+
+  // すべてのモンスターの選択が終了した場合
+  if (nextMonsterIndex === null) {
+    askFinishCommand();
+  } else {
+    // 行動可能なモンスターが見つかった場合
+    currentMonsterIndex = nextMonsterIndex;
+    adjustMonsterIconStickOut();
+    displayMessage(`${parties[currentTeamIndex][currentMonsterIndex].name}のこうどう`, "コマンド？");
+    document.getElementById("commandPopupWindow").style.visibility = "hidden";
+    disableCommandBtn(false);
+  }
+}
+
+async function handleYesButtonClick() {
+  document.getElementById("askFinishCommandBtnNo").disabled = false;
+  document.getElementById("askFinishCommand").style.visibility = "hidden";
+  if (currentTeamIndex === 1) {
+    // 初ターンのみ選択コマンドを記録
+    if (fieldState.turnNum === 1) {
+      recordPresetCommands();
+    }
+    // 敵も選択終了後は、startBattleへ
+    currentMonsterIndex = 0;
+    currentTeamIndex = 0;
+    // 全員選択不能の場合の非表示解除 味方選択のみ終了時は非表示のまま、敵のコマンド選択方法選択時に再表示
+    document.getElementById("closeCommandPopupWindowBtn").style.display = "block";
+    // 初期化
+    document.getElementById("commandPopupWindow").style.visibility = "hidden";
+    disableCommandBtn(true);
+    // popupを閉じ、commandBtnを無効化
+    prepareBattlePageIcons();
+    // barとバフの反転を戻す
+    await setMonsterBarDisplay(false);
+    removeAllStickOut();
+    startBattle();
+  } else {
+    // 味方選択のみ終了時はyes,no選択画面を閉じ、敵のコマンド選択方法選択画面を表示
+    document.getElementById("howToCommandEnemy").style.visibility = "visible";
+  }
+}
+
+// コマンド選択を終了しますか
+function askFinishCommand() {
+  document.getElementById("askFinishCommand").style.visibility = "visible";
+  document.getElementById("commandPopupWindow").style.visibility = "visible"; // 最後が防御の場合に枠を新規表示
+  displayMessage("モンスターたちはやる気だ！");
+  disableCommandBtn(true);
+  document.getElementById("startBattleWithPresetCommandBtn").style.display = "none"; // 一応全部コマンド選択不可対応
+}
+
+// 通常攻撃
+document.getElementById("commandNormalAttackBtn").addEventListener("click", function () {
+  document.getElementById("startBattleWithPresetCommandBtn").style.display = "none";
+  disableCommandBtn(true);
+  const skillUser = parties[currentTeamIndex][currentMonsterIndex];
+  const normalAttackName = getNormalAttackName(skillUser);
+  skillUser.commandInput = normalAttackName;
+  document.getElementById("commandPopupWindowText").textContent = "たたかう敵モンスターをタッチしてください。";
+  document.getElementById("commandPopupWindowText").style.visibility = "visible";
+  selectSkillTargetToggler(currentTeamIndex === 0 ? 1 : 0, "single", "enemy", findSkillByName("通常攻撃")); // 味方画像
+  document.getElementById("selectSkillTargetContainer").style.visibility = "visible";
+  document.getElementById("commandPopupWindow").style.visibility = "visible";
+  displaySkillResistances(skillUser, findSkillByName(normalAttackName));
+});
+
+// ぼうぎょ
+document.getElementById("commandGuardBtn").addEventListener("click", function () {
+  document.getElementById("startBattleWithPresetCommandBtn").style.display = "none";
+  parties[currentTeamIndex][currentMonsterIndex].commandInput = "ぼうぎょ";
+  finishSelectingEachMonstersCommand();
+});
+
+// AI
+document.getElementById("commandAIBtn").addEventListener("click", function () {
+  document.getElementById("startBattleWithPresetCommandBtn").style.display = "none";
+  // 進捗状況を管理する変数tempSelectingMonsterIndexを現在値にセットしてstart
+  let tempSelectingMonsterIndex = currentMonsterIndex;
+
+  // index最大4まで連続処理
+  while (tempSelectingMonsterIndex < parties[currentTeamIndex].length) {
+    const skillUser = parties[currentTeamIndex][tempSelectingMonsterIndex];
+    if (!isDead(skillUser) && !skillUser.flags.isZombie && !hasAbnormality(skillUser)) {
+      // コマンド可能な場合、AI指定して、現在選択中のindexを更新
+      skillUser.commandInput = "normalAICommand";
+      currentMonsterIndex = tempSelectingMonsterIndex;
+    }
+    tempSelectingMonsterIndex++;
+  }
+  // tempSelectingMonsterIndexが5になって停止
+
+  // すべてのモンスターについて処理終了時
+  adjustMonsterIconStickOut();
+  askFinishCommand();
+});
+
+// startSelectingCommand() とくぎ選択開始
+document.getElementById("commandSelectSkillBtn").addEventListener("click", function () {
+  document.getElementById("startBattleWithPresetCommandBtn").style.display = "none";
+  disableCommandBtn(true);
+  const skillUser = parties[currentTeamIndex][currentMonsterIndex];
+
+  for (let i = 0; i < 4; i++) {
+    const selectSkillBtn = document.getElementById(`selectSkillBtn${i}`);
+    const skillName = skillUser.skill[i];
+    const skillInfo = findSkillByName(skillName);
+    const MPcost = calculateMPcost(skillUser, skillInfo);
+
+    // button内のdiv要素とspan要素を取得
+    const mpDiv = selectSkillBtn.querySelector(".skill-mp");
+    const mpCostSpan = mpDiv.querySelector(".mp-cost"); // span要素を取得
+    const nameDiv = selectSkillBtn.querySelector(".skill-name");
+
+    // 表示更新
+    nameDiv.textContent = skillInfo.displayName || skillName;
+    mpCostSpan.textContent = MPcost; // span要素の中身を更新
+
+    if (cannotUseSkill(skillUser, skillInfo)) {
+      selectSkillBtn.disabled = true;
+      selectSkillBtn.style.filter = "brightness(48%)";
+      selectSkillBtn.style.backgroundColor = "#06718b";
+    } else {
+      selectSkillBtn.disabled = false;
+      selectSkillBtn.style.filter = "brightness(100%)";
+      selectSkillBtn.style.backgroundColor = `${getSkillTypeIcons(skillInfo, true)}`;
+    }
+  }
+
+  document.getElementById("selectSkillBtnContainer").style.visibility = "visible";
+  document.getElementById("commandPopupWindowText").textContent = skillUser.name;
+  document.getElementById("commandPopupWindowText").style.visibility = "visible";
+  document.getElementById("commandPopupWindow").style.visibility = "visible";
+  displayMessage("とくぎをえらんでください。");
+});
+
+document.querySelectorAll(".selectSkillBtn").forEach((button, index) => {
+  button.addEventListener("click", () => {
+    selectCommand(index);
+  });
+});
+
+// all-yesBtnの場合、そのmonsterのコマンド選択終了
+document.getElementById("selectSkillTargetBtnYes").addEventListener("click", function () {
+  clearAllSkillResistance();
+  finishSelectingEachMonstersCommand();
+});
+
+// all-noBtn処理
+document.getElementById("selectSkillTargetBtnNo").addEventListener("click", function () {
+  clearAllSkillResistance();
+  document.getElementById("selectSkillTargetAll").style.visibility = "hidden";
+  document.getElementById("commandPopupWindow").style.visibility = "hidden";
+  disableCommandBtn(false);
+  // yes,no画面とpopup全体を閉じる、選択済のcommandInputとtarget:allは後で新規選択されたら上書き
+  displayMessage(`${parties[currentTeamIndex][currentMonsterIndex].name}のこうどう`, "コマンド？");
+});
+
+// skillTarget選択画面
+document.querySelectorAll(".selectSkillTarget").forEach((img) => {
+  img.addEventListener("click", () => {
+    clearAllSkillResistance();
+    const imgId = img.getAttribute("id");
+    parties[currentTeamIndex][currentMonsterIndex].commandTargetInput = parseInt(imgId.replace("selectSkillTarget", ""));
+    document.getElementById("selectSkillTargetContainer").style.visibility = "hidden";
+    document.getElementById("commandPopupWindowText").style.visibility = "hidden";
+    // テキストとtarget選択iconを閉じる
+    finishSelectingEachMonstersCommand();
+  });
+});
+
+document.getElementById("commandBackBtn").addEventListener("click", function () {
+  document.getElementById("startBattleWithPresetCommandBtn").style.display = "none";
+  // 現在選択中のモンスターより前に行動可能なモンスターがいるか確認
+  let previousActionableMonsterIndex = currentMonsterIndex - 1;
+  while (previousActionableMonsterIndex >= 0) {
+    if (
+      !isDead(parties[currentTeamIndex][previousActionableMonsterIndex]) &&
+      !parties[currentTeamIndex][previousActionableMonsterIndex].flags.isZombie &&
+      !hasAbnormality(parties[currentTeamIndex][previousActionableMonsterIndex])
+    ) {
+      // 行動可能なモンスターが見つかった場合、そのモンスターを選択
+      currentMonsterIndex = previousActionableMonsterIndex;
+      adjustMonsterIconStickOut();
+      displayMessage(`${parties[currentTeamIndex][currentMonsterIndex].name}のこうどう`, "コマンド？");
+      return;
+    }
+    previousActionableMonsterIndex--;
+  }
+});
+
+// AI調整画面を開く
+document.getElementById("commandAdjustAIBtn").addEventListener("click", function () {
+  document.getElementById("startBattleWithPresetCommandBtn").style.display = "none";
+  disableCommandBtn(true);
+  document.getElementById("commandPopupWindowAdjustAiText").textContent = `現在のAI: ${parties[currentTeamIndex][currentMonsterIndex].currentAiType}`;
+  document.getElementById("commandPopupWindowAdjustAi").style.visibility = "visible";
+  document.getElementById("commandPopupWindow").style.visibility = "visible";
+});
+document.getElementById("adjustAiShowNoMercy").addEventListener("click", function () {
+  parties[currentTeamIndex][currentMonsterIndex].currentAiType = "ガンガンいこうぜ";
+  closeSelectCommandPopupWindowContents();
+});
+// document.getElementById("adjustAiNoSkillUse").addEventListener("click", function () {
+//  parties[currentTeamIndex][currentMonsterIndex].currentAiType = "とくぎつかうな";
+//  closeSelectCommandPopupWindowContents();
+// });
+document.getElementById("adjustAiFocusOnHealing").addEventListener("click", function () {
+  parties[currentTeamIndex][currentMonsterIndex].currentAiType = "いのちだいじに";
+  closeSelectCommandPopupWindowContents();
+});
+
+function closeAllPopupContents() {
+  document.getElementById("selectSkillTargetContainer").style.visibility = "hidden";
+  document.getElementById("selectSkillTargetAll").style.visibility = "hidden";
+  document.getElementById("selectSkillBtnContainer").style.visibility = "hidden";
+  document.getElementById("commandPopupWindow").style.visibility = "hidden";
+  document.getElementById("commandPopupWindowText").style.visibility = "hidden";
+  document.getElementById("commandPopupWindowAdjustAi").style.visibility = "hidden";
+  document.getElementById("askFinishCommand").style.visibility = "hidden";
+  document.getElementById("howToCommandEnemy").style.visibility = "hidden";
+  clearAllSkillResistance(); // 耐性表示も削除
+}
+
+// 全て閉じてcommandBtnを有効化する
+function closeSelectCommandPopupWindowContents() {
+  closeAllPopupContents();
+  disableCommandBtn(false);
+  displayMessage(`${parties[currentTeamIndex][currentMonsterIndex].name}のこうどう`, "コマンド？");
+}
+
+// 閉じるボタンにイベントリスナー追加
+document.getElementById("closeCommandPopupWindowBtn").addEventListener("click", function () {
+  closeSelectCommandPopupWindowContents();
+});
+
+function disableCommandBtn(boolean) {
+  document.querySelectorAll(".commandBtn").forEach((button) => {
+    button.disabled = boolean;
+    if (boolean) {
+      button.style.opacity = "0.2";
+    } else {
+      button.style.opacity = "";
+    }
+  });
+}
+
+// コマンド選択終了画面でno選択時、yes,no選択画面とpopup全体を閉じて5体目コマンド選択前に戻す
+document.getElementById("askFinishCommandBtnNo").addEventListener("click", function () {
+  document.getElementById("askFinishCommand").style.visibility = "hidden";
+  document.getElementById("commandPopupWindow").style.visibility = "hidden";
+  disableCommandBtn(false);
+
+  // 最後尾の行動可能なモンスターのインデックスを取得
+  currentMonsterIndex = parties[currentTeamIndex].length - 1;
+  while (
+    currentMonsterIndex >= 0 &&
+    (isDead(parties[currentTeamIndex][currentMonsterIndex]) || parties[currentTeamIndex][currentMonsterIndex].flags.isZombie || hasAbnormality(parties[currentTeamIndex][currentMonsterIndex]))
+  ) {
+    currentMonsterIndex--;
+  }
+
+  // 選択中のモンスターを強調表示
+  adjustMonsterIconStickOut();
+  displayMessage(`${parties[currentTeamIndex][currentMonsterIndex].name}のこうどう`, "コマンド？");
+});
+
+// コマンド選択終了画面でyes選択時、コマンド選択を終了
+document.getElementById("askFinishCommandBtnYes").addEventListener("click", async function () {
+  await handleYesButtonClick();
+});
+
+// 敵のコマンド選択方法-player
+document.getElementById("howToCommandEnemyBtnPlayer").addEventListener("click", function () {
+  // 全員選択不能の場合の非表示解除 敵のコマンド選択方法選択時に再表示
+  document.getElementById("closeCommandPopupWindowBtn").style.display = "block";
+  startSelectingCommandForFirstMonster(1);
+});
+
+// 敵のコマンド選択方法-improvedAI
+document.getElementById("howToCommandEnemyBtnImprovedAI").addEventListener("click", function () {
+  // 全員選択不能の場合の非表示解除 敵のコマンド選択方法選択時に再表示
+  document.getElementById("closeCommandPopupWindowBtn").style.display = "block";
+  currentMonsterIndex = 0;
+  currentTeamIndex = 1;
+  document.getElementById("howToCommandEnemy").style.visibility = "hidden";
+  document.getElementById("commandPopupWindow").style.visibility = "hidden";
+});
+
+// ==========================================
+// MARK: プリセットコマンド
+// ==========================================
+
+// global: presetCommands = []を使用 1ラウンド目のコマンド決定時に自動更新
+function recordPresetCommands() {
+  presetCommands.length = 0;
+  for (const party of parties) {
+    const partyPreset = [];
+    for (const monster of party) {
+      partyPreset.push({
+        command: monster.commandInput,
+        target: monster.commandTargetInput,
+      });
+    }
+    presetCommands.push(partyPreset);
+  }
+}
+
+// 記録したコマンドで対戦開始
+document.getElementById("startBattleWithPresetCommandBtn").addEventListener("click", function () {
+  // 非表示化 プリセット存在時に再戦等でpreparebattleが実行されれば再表示 finishBtn実行時はプリセット削除 一体でもコマンドを開始したらbtnは非表示
+  document.getElementById("startBattleWithPresetCommandBtn").style.display = "none";
+  startBattleWithPresetCommands();
+});
+
+function startBattleWithPresetCommands() {
+  for (let partyIndex = 0; partyIndex < parties.length; partyIndex++) {
+    const party = parties[partyIndex];
+    const partyPreset = presetCommands[partyIndex];
+    for (let monsterIndex = 0; monsterIndex < party.length; monsterIndex++) {
+      if (partyPreset && partyPreset[monsterIndex]) {
+        party[monsterIndex].commandInput = partyPreset[monsterIndex].command;
+        party[monsterIndex].commandTargetInput = partyPreset[monsterIndex].target;
+      }
+    }
+  }
+  currentTeamIndex = 1;
+  handleYesButtonClick();
+}
+
+// ==========================================
+// MARK: AIロジック
+// ==========================================
+
+// AIコマンド決定 - ガンガンいこうぜ
+function decideAICommandShowNoMercy(skillUser) {
+  const availableSkills = [];
+  const validTargets = skillUser.aliveEnemies;
+  if (validTargets.length === 0) {
+    return [null, null];
+  } else {
+    validTargets.sort((a, b) => {
+      const ratioA = a.currentStatus.HP / a.defaultStatus.HP;
+      const ratioB = b.currentStatus.HP / b.defaultStatus.HP;
+      return ratioA === ratioB ? a.currentStatus.HP - b.currentStatus.HP : ratioA - ratioB;
+    });
+  }
+
+  for (const skillName of skillUser.skill) {
+    const skillInfo = findSkillByName(skillName);
+    if (
+      !skillUser.availableSkillsOnAIthisTurn.includes(skillName) ||
+      isSkillUnavailableForAI(skillName) ||
+      skillUser.disabledSkillsByPlayer.includes(skillName) ||
+      cannotUseSkill(skillUser, skillInfo) ||
+      skillInfo.scalingStat === "none" ||
+      skillInfo.targetTeam !== "enemy"
+    ) {
+      continue;
+    }
+
+    let killableCount = 0;
+    let totalDamage = 0;
+    let target = null;
+    let skipSkill = false; // Flag to skip the current skill
+
+    // allの場合 killableCountとtotalDamageは累計 targetは未指定
+    if (skillInfo.targetType === "all") {
+      for (const target of validTargets) {
+        const resistance = calculateResistance(skillUser, skillInfo.element, target, fieldState.isDistorted, skillInfo);
+        // ひとつでも吸収反射ならばbreak後に次skillにcontinue
+        if (resistance < 0 || isSkillReflected(skillInfo, target)) {
+          skipSkill = true;
+          break;
+        }
+        const { damage: damagePerHit } = calculateDamage(skillUser, skillUser, skillInfo, target, resistance, true, true, false, null, 1, null);
+        const damage = damagePerHit * (skillInfo.hitCount || 1);
+        totalDamage += damage;
+        if (damage >= target.currentStatus.HP) {
+          killableCount++;
+        }
+      }
+    } else {
+      // single randomの場合 killableCountとtotalDamageは個別 target指定
+      let bestTargetDamage = 0;
+      for (const potentialTarget of validTargets) {
+        const resistance = calculateResistance(skillUser, skillInfo.element, potentialTarget, fieldState.isDistorted, skillInfo);
+        if (resistance < 0 || isSkillReflected(skillInfo, potentialTarget)) {
+          // randomの場合、ひとつでも吸収反射ならばbreak後に次skillにcontinue
+          if (skillInfo.targetType === "random") {
+            skipSkill = true;
+            break;
+          }
+          continue;
+        }
+        // 倒せる敵を最終決定済の場合、反射吸収判定だけループを継続してランダム特技の使用禁止条件をcheck
+        if (killableCount === 1) {
+          continue;
+        }
+        const { damage: damagePerHit } = calculateDamage(skillUser, skillUser, skillInfo, potentialTarget, resistance, true, true, false, null, 1, null);
+        const damage = damagePerHit * (skillInfo.hitCount || 1);
+
+        // 倒せる場合 既にHP低い順にsortされているので、このpotentialTargetに最終決定 ただしランダム特技の反射吸収防止のため、breakはせず反射吸収判定のみ継続
+        if (damage >= potentialTarget.currentStatus.HP) {
+          killableCount = 1;
+          totalDamage = damage; // killableCountは最大で1 totalDamageは個別
+          target = potentialTarget;
+        } else if (damage > bestTargetDamage) {
+          // 倒せない場合 これまでのbestTargetDamageより大きければ更新して次の判定へ 初回は0なのでダメージが通りさえすれば確定更新
+          bestTargetDamage = damage;
+          totalDamage = bestTargetDamage;
+          target = potentialTarget;
+        }
+      }
+
+      // singleで、もし全てのpotentialTargetに対して反射吸収によるcontinueし続けたならば
+      if (!target) {
+        skipSkill = true;
+      }
+    }
+
+    // 次skillに移行
+    if (skipSkill) continue;
+    // 全ての相手にダメージが通らない場合 (allの累計が0 または single randomで個別の相手に対するdamageが全ての0) 通常攻撃のほうがダメージが出るのでcontinue
+    if (killableCount === 0 && totalDamage === 0) continue;
+
+    availableSkills.push({
+      skillInfo,
+      killableCount,
+      totalDamage,
+      target,
+    });
+  }
+
+  availableSkills.sort((a, b) => {
+    if (a.killableCount !== b.killableCount) {
+      return b.killableCount - a.killableCount;
+    } else {
+      return b.totalDamage - a.totalDamage;
+    }
+  });
+
+  if (availableSkills.length > 0) {
+    const bestSkill = availableSkills[0];
+    return [bestSkill.skillInfo, bestSkill.target];
+  } else {
+    // 全部ダメなら通常攻撃
+    return decideAICommandNoSkillUse(skillUser);
+  }
+}
+
+// AIコマンド決定 - いのちだいじに
+function decideAICommandFocusOnHeal(skillUser) {
+  let executingSkill = null;
+  const availableReviveSkills = [];
+  const availableAllHealSkills = [];
+  const availableSingleHealSkills = [];
+  for (const skillName of skillUser.skill) {
+    const skillInfo = findSkillByName(skillName);
+    // 除外条件のいずれかを満たすとき次へ送る 蘇生か回復技のみに選定
+    if (
+      !skillUser.availableSkillsOnAIthisTurn.includes(skillName) ||
+      isSkillUnavailableForAI(skillName) ||
+      skillUser.disabledSkillsByPlayer.includes(skillName) ||
+      cannotUseSkill(skillUser, skillInfo)
+    ) {
+      continue;
+    }
+    // 分けて格納
+    if (skillInfo.targetType === "dead") {
+      availableReviveSkills.push(skillInfo);
+    } else if (skillInfo.isHealSkill && skillInfo.targetType === "all") {
+      availableAllHealSkills.push(skillInfo);
+    } else if (skillInfo.isHealSkill) {
+      availableSingleHealSkills.push(skillInfo); // randomも可能性はある
+    }
+  }
+  // 蘇生技所持時 かつ 蘇生target存在時に蘇生を指定
+  if (availableReviveSkills.length > 0) {
+    const validTargets = skillUser.allies.filter((monster) => monster.flags.isDead && !monster.flags.isZombie && !monster.buffs.reviveBlock);
+    let fastestTarget = null;
+    // validTargetsが存在するとき、targetを決定してそこに蘇生技を打ってreturn
+    if (validTargets.length > 0) {
+      fastestTarget = validTargets[0];
+      for (let i = 1; i < validTargets.length; i++) {
+        // ランクが高い または 同ランクかつ素早さが高い場合更新
+        if (validTargets[i].rank > fastestTarget.rank) {
+          fastestTarget = validTargets[i];
+        } else if (validTargets[i].rank === fastestTarget.rank && validTargets[i].modifiedSpeed > fastestTarget.modifiedSpeed) {
+          fastestTarget = validTargets[i];
+        }
+      }
+      // 決定したtargetに蘇生技を撃つ commandInputはそのまま
+      executingSkill = availableReviveSkills[0];
+      return [executingSkill, fastestTarget];
+    }
+  }
+  // 蘇生技未所持 または 有効なtargetがいなかった場合
+  const validHealTargets = skillUser.allies.filter((monster) => !monster.flags.isDead && !monster.flags.isZombie && monster.currentStatus.HP !== monster.defaultStatus.HP);
+  // 回復可能な味方がいる場合は回復技を撃つ
+  if (validHealTargets.length > 0) {
+    // 全体回復技所持時はそれを選んでreturn
+    if (availableAllHealSkills.length > 0) {
+      executingSkill = availableAllHealSkills[0];
+      return [executingSkill, null];
+    }
+    // 単体乱打回復技所持時
+    if (availableSingleHealSkills.length > 0) {
+      let lowestTarget = null;
+      lowestTarget = validHealTargets[0];
+      for (let i = 1; i < validHealTargets.length; i++) {
+        const currentTarget = validHealTargets[i];
+        // 最低値のmonsterに更新
+        if (currentTarget.currentStatus.HP / currentTarget.defaultStatus.HP < lowestTarget.currentStatus.HP / lowestTarget.defaultStatus.HP) {
+          lowestTarget = currentTarget;
+        }
+      }
+      // 決定したtargetに回復技を撃つ commandInputはそのまま
+      executingSkill = availableSingleHealSkills[0];
+      return [executingSkill, lowestTarget];
+    }
+  }
+  // 全部ダメなら通常攻撃
+  return decideAICommandNoSkillUse(skillUser);
+}
+
+// AIコマンド決定 - とくぎつかうな
+function decideAICommandNoSkillUse(skillUser) {
+  let executingSkill;
+  let targetMonster = decideNormalAttackTarget(skillUser);
+  // 反射持ちをなるべく選択しないようにして選出された返り値さえ反射持ち(つまり全員反射持ち)の場合、防御に設定
+  if (targetMonster && targetMonster.buffs.slashReflection && targetMonster.buffs.slashReflection.isKanta) {
+    executingSkill = findSkillByName("ぼうぎょ");
+    targetMonster = null;
+  } else {
+    // それ以外の場合は通常攻撃を選択 targetはそのまま
+    executingSkill = findSkillByName(getNormalAttackName(skillUser));
+  }
+  return [executingSkill, targetMonster];
+}
+
+function getMonsterAiCommand(skillUser) {
+  if (skillUser.currentAiType === "いのちだいじに") {
+    return decideAICommandFocusOnHeal(skillUser);
+  } else if (skillUser.currentAiType === "ガンガンいこうぜ") {
+    return decideAICommandShowNoMercy(skillUser);
+  } else if (skillUser.currentAiType === "とくぎつかうな") {
+    return decideAICommandNoSkillUse(skillUser);
+  }
+}
+
+// AI追撃targetを返す
+function decideNormalAttackTarget(skillUser) {
+  const enemyParty = skillUser.enemies;
+
+  // 生きている敵のみに絞り込む
+  const aliveEnemies = enemyParty.filter((monster) => !monster.flags.isDead);
+
+  // #1: 状態異常・反射のどちらも持っていない敵を探す
+  let candidates = aliveEnemies.filter((monster) => !hasAbnormalityOfAINormalAttack(monster) && !(monster.buffs.slashReflection && monster.buffs.slashReflection.isKanta));
+  if (candidates.length > 0) {
+    return findLowestHPRateTarget(candidates);
+  }
+
+  // #2: 状態異常は持っているが、反射は持っていない敵を探す
+  candidates = aliveEnemies.filter((monster) => hasAbnormalityOfAINormalAttack(monster) && !(monster.buffs.slashReflection && monster.buffs.slashReflection.isKanta));
+  if (candidates.length > 0) {
+    return findLowestHPRateTarget(candidates);
+  }
+
+  // #3: 反射を持っている敵を探す
+  candidates = aliveEnemies.filter((monster) => monster.buffs.slashReflection && monster.buffs.slashReflection.isKanta);
+  if (candidates.length > 0) {
+    return findLowestHPRateTarget(candidates);
+  }
+
+  // 対象が見つからない場合はnullを返す
+  return null;
+}
+
+// 最もHP割合が低いモンスターを探すヘルパー関数
+function findLowestHPRateTarget(candidates) {
+  let target = candidates[0];
+  let lowestHPRate = target.currentStatus.HP / target.defaultStatus.HP;
+  let lowestHP = target.currentStatus.HP;
+
+  for (let i = 1; i < candidates.length; i++) {
+    const currentHPRate = candidates[i].currentStatus.HP / candidates[i].defaultStatus.HP;
+    const currentHP = candidates[i].currentStatus.HP;
+
+    if (currentHPRate < lowestHPRate) {
+      target = candidates[i];
+      lowestHPRate = currentHPRate;
+      lowestHP = currentHP;
+    } else if (currentHPRate === lowestHPRate && currentHP < lowestHP) {
+      target = candidates[i];
+      lowestHP = currentHP;
+    }
+  }
+  return target;
+}
+
+function hasAbnormalityOfAINormalAttack(monster) {
+  return ["confused", "paralyzed", "asleep"].some((k) => monster.buffs[k]);
+}
+
+// ==========================================
+// MARK: バトルシステム
+// ==========================================
+
+// パテ設定画面の確定で起動
 async function prepareBattle() {
   // 初期化
   fieldState = { turnNum: 0, deathCount: { 0: 0, 1: 0 }, completeDeathCount: { 0: 0, 1: 0 } };
@@ -292,7 +2660,7 @@ async function prepareBattle() {
       monster.attribute.additionalEvenTurnBuffs = {};
       // monsterAbilitiesの内容をmonsterDataにコピー
       monster.abilities = getMonsterAbilities(monster.id);
-      //supportAbilitiesまたはattackAbilitiesオブジェクトを生成、additionalPermanentとnextTurn配列を初期生成(push時に毎回additionalの存在確認不要にする)
+      // supportAbilitiesまたはattackAbilitiesオブジェクトを生成、additionalPermanentとnextTurn配列を初期生成(push時に毎回additionalの存在確認不要にする)
       monster.abilities.supportAbilities = monster.abilities.supportAbilities || {};
       monster.abilities.supportAbilities.additionalPermanentAbilities = [];
       monster.abilities.supportAbilities.nextTurnAbilities = [];
@@ -311,19 +2679,19 @@ async function prepareBattle() {
     }
   }
 
-  //数が不均衡な場合に備えて存在しないbarを削除しつつ全体のbarを更新
+  // 数が不均衡な場合に備えて存在しないbarを削除しつつ全体のbarを更新
   await setMonsterBarDisplay();
-  //戦闘画面の10のimgのsrcを設定
-  //partyの中身のidとgearIdから、適切な画像を設定
+  // 戦闘画面の10のimgのsrcを設定
+  // partyの中身のidとgearIdから、適切な画像を設定
   prepareBattlePageIcons();
-  //最初に全てのpopupを閉じる
+  // 最初に全てのpopupを閉じる
   closeAllPopupContents();
-  //コマンドボタン無効化 特性演出終了後に有効化
+  // コマンドボタン無効化 特性演出終了後に有効化
   disableCommandBtn(true);
   removeAllStickOut();
-  //bgmを再生
+  // bgmを再生
   playBGM();
-  //field管理用変数の導入はglobalで
+  // field管理用変数の導入はglobalで
   // プリセット存在時のみプリセットを用いた戦闘開始を可能に
   if (presetCommands.length > 0) {
     document.getElementById("startBattleWithPresetCommandBtn").style.display = "block";
@@ -332,631 +2700,8 @@ async function prepareBattle() {
   }
   await startTurn();
 }
-//finish prepareBattle 開始時処理終了
 
-//死亡処理で起動、死亡時や亡者化のicon変化処理、prepareBattlePageIconsでも起動して敵skill選択時の反転にそれを反映する
-//状態を変化させてから配列を渡せば、状態に合わせて自動的に更新
-function updateBattleIcons(monster, reverseDisplay = false) {
-  const upperTeamId = reverseDisplay ? 0 : 1;
-  const targetElementId = reverseDisplay ? monster.reversedIconElementId : monster.iconElementId;
-  const targetElement = document.getElementById(targetElementId);
-  targetElement.src = monster.iconSrc;
-  // 対面monsterが存在しないとき、対面のアイコンを非表示に
-  if (!monster.enemies[monster.index]) {
-    const enemyTargetElementId = reverseDisplay ? monster.iconElementId : monster.reversedIconElementId;
-    deleteIconAndBuffDisplay(enemyTargetElementId);
-  }
-
-  targetElement.style.visibility = "visible";
-  //上側表示かつ死亡は非表示、下かつ死亡は暗転、亡者は全て中間
-  if (monster.teamID === upperTeamId && monster.flags?.isDead) {
-    targetElement.style.visibility = "hidden";
-  } else {
-    if (monster.flags?.isZombie) {
-      targetElement.style.filter = "brightness(80%)"; //todo:不要か？
-    } else if (!monster.flags?.isZombie && monster.teamID !== upperTeamId && monster.flags?.isDead) {
-      targetElement.style.filter = "brightness(25%)";
-    } else {
-      targetElement.style.filter = "brightness(100%)";
-    }
-  }
-}
-
-function deleteIconAndBuffDisplay(elementId) {
-  const elem = document.getElementById(elementId);
-  if (!elem) return;
-  elem.parentNode.querySelectorAll(".buffContainer").forEach((c) => c.remove());
-  elem.src = "";
-  elem.style.visibility = "hidden";
-}
-
-//敵コマンド入力時に引数にtrueを渡して一時的に反転 反転戻す時と初期処理では引数なしで通常表示
-function prepareBattlePageIcons(reverseDisplay = false) {
-  // 初期化で全て非表示にする 対面は削除できるが、両方ともに2体の場合残り3体の表示が残るのを防止
-  for (let i = 0; i < 5; i++) {
-    deleteIconAndBuffDisplay(`allyBattleIcon${i}`);
-    deleteIconAndBuffDisplay(`enemyBattleIcon${i}`);
-  }
-  for (const party of parties) {
-    for (const monster of party) {
-      updateBattleIcons(monster, reverseDisplay);
-    }
-  }
-}
-
-//HP,MPのテキスト表示とバーを更新する これは戦闘開始時と毎ダメージ処理後applyDamage内で起動
-function updateMonsterBar(monster, displayRedBar = false, isReversed = false) {
-  // IDのプレフィックスを切り替える
-  let prefix = monster.teamID === 0 ? "ally" : "enemy";
-  if (isReversed) {
-    prefix = prefix === "ally" ? "enemy" : "ally"; // 逆転フラグがtrueならプレフィックスを反転
-  }
-
-  // 表示対象の要素を取得
-  const hpBarElement = document.getElementById(`${prefix}HpBar${monster.index}`);
-  const mpBarElement = document.getElementById(`${prefix}MpBar${monster.index}`);
-  const hpBarInner = document.getElementById(`${prefix}HpBarInner${monster.index}`);
-  const mpBarInner = document.getElementById(`${prefix}MpBarInner${monster.index}`);
-  const hpBarTextElement = document.getElementById(`${prefix}HpBarText${monster.index}`);
-  const mpBarTextElement = document.getElementById(`${prefix}MpBarText${monster.index}`);
-
-  // prefixが敵かつ死亡(亡者化)している場合は非表示化
-  if (prefix === "enemy" && (monster.flags.isDead || monster.flags.isZombie)) {
-    hpBarElement.style.visibility = "hidden";
-  } else {
-    // prefixが味方の場合、または敵かつ生存しているときに、HP表示化処理と更新処理
-    hpBarElement.style.visibility = "visible"; //表示化
-
-    // HPバーの更新
-    const currentHpPercentage = parseFloat(hpBarInner.style.width); // 現在の幅を取得
-    const hpPercentage = (monster.currentStatus.HP / monster.defaultStatus.HP) * 100;
-    hpBarInner.style.width = `${hpPercentage}%`; // 即座に幅を更新
-
-    // ダメージ表示
-    const damageDisplayId = `${prefix}DamageDisplay${monster.index}`;
-    const damageDisplay = document.getElementById(damageDisplayId);
-
-    if (displayRedBar && damageDisplay) {
-      // ダメージがある場合
-      damageDisplay.style.width = `${currentHpPercentage}%`; // 赤いバーを現在のHPの長さに設定
-      damageDisplay.style.transition = "none"; // 一旦トランジションを無効化
-      damageDisplay.offsetWidth; // ブラウザにスタイルの適用を強制
-      damageDisplay.style.transition = "width 0.2s ease-in-out"; // トランジションを有効化
-      damageDisplay.style.width = `${hpPercentage}%`; // 0.2秒かけて新しいHPの長さまで縮める
-
-      // 0.2秒後に赤いバーを非表示にする
-      setTimeout(() => {
-        damageDisplay.style.width = "0%";
-      }, 200);
-    } else {
-      // ダメージがない場合
-      damageDisplay.style.width = "0%"; // 赤いバーを非表示にする
-      damageDisplay.style.transition = "none"; // トランジションを無効化
-    }
-
-    // テキストの更新 敵monsterはtext存在しないのでnullならば操作しない
-    if (hpBarTextElement) {
-      hpBarTextElement.textContent = monster.currentStatus.HP;
-    }
-  }
-
-  // prefixが味方の場合のみ、MP表示化処理と更新処理
-  if (prefix === "ally") {
-    mpBarElement.style.visibility = "visible"; //表示化
-    const mpPercentage = (monster.currentStatus.MP / monster.defaultStatus.MP) * 100;
-    mpBarInner.style.width = `${mpPercentage}%`;
-    mpBarTextElement.textContent = monster.currentStatus.MP;
-  }
-}
-
-//敵skill選択時や戻す時に起動
-async function setMonsterBarDisplay(isReverse = false) {
-  document.querySelectorAll(".bar").forEach((bar) => {
-    bar.style.visibility = "hidden";
-  });
-  for (const party of parties) {
-    for (const monster of party) {
-      updateMonsterBar(monster, false, isReverse);
-      await updateMonsterBuffsDisplay(monster, isReverse);
-    }
-  }
-}
-
-//////////////////////////////////////////////////////////////コマンド選択フロー
-//////////////通常攻撃
-document.getElementById("commandNormalAttackBtn").addEventListener("click", function () {
-  document.getElementById("startBattleWithPresetCommandBtn").style.display = "none";
-  disableCommandBtn(true);
-  const skillUser = parties[currentTeamIndex][currentMonsterIndex];
-  const normalAttackName = getNormalAttackName(skillUser);
-  skillUser.commandInput = normalAttackName;
-  document.getElementById("commandPopupWindowText").textContent = "たたかう敵モンスターをタッチしてください。";
-  document.getElementById("commandPopupWindowText").style.visibility = "visible";
-  selectSkillTargetToggler(currentTeamIndex === 0 ? 1 : 0, "single", "enemy", findSkillByName("通常攻撃")); //味方画像
-  document.getElementById("selectSkillTargetContainer").style.visibility = "visible";
-  document.getElementById("commandPopupWindow").style.visibility = "visible";
-  displaySkillResistances(skillUser, findSkillByName(normalAttackName));
-});
-
-/////////////ぼうぎょ
-document.getElementById("commandGuardBtn").addEventListener("click", function () {
-  document.getElementById("startBattleWithPresetCommandBtn").style.display = "none";
-  parties[currentTeamIndex][currentMonsterIndex].commandInput = "ぼうぎょ";
-  finishSelectingEachMonstersCommand();
-});
-
-////////////AI
-document.getElementById("commandAIBtn").addEventListener("click", function () {
-  document.getElementById("startBattleWithPresetCommandBtn").style.display = "none";
-  // 進捗状況を管理する変数tempSelectingMonsterIndexを現在値にセットしてstart
-  let tempSelectingMonsterIndex = currentMonsterIndex;
-
-  // index最大4まで連続処理
-  while (tempSelectingMonsterIndex < parties[currentTeamIndex].length) {
-    const skillUser = parties[currentTeamIndex][tempSelectingMonsterIndex];
-    if (!isDead(skillUser) && !skillUser.flags.isZombie && !hasAbnormality(skillUser)) {
-      // コマンド可能な場合、AI指定して、現在選択中のindexを更新
-      skillUser.commandInput = "normalAICommand";
-      currentMonsterIndex = tempSelectingMonsterIndex;
-    }
-    tempSelectingMonsterIndex++;
-  }
-  //tempSelectingMonsterIndexが5になって停止
-
-  // すべてのモンスターについて処理終了時
-  adjustMonsterIconStickOut();
-  askFinishCommand();
-});
-
-// startSelectingCommand() とくぎ選択開始
-document.getElementById("commandSelectSkillBtn").addEventListener("click", function () {
-  document.getElementById("startBattleWithPresetCommandBtn").style.display = "none";
-  disableCommandBtn(true);
-  const skillUser = parties[currentTeamIndex][currentMonsterIndex];
-
-  for (let i = 0; i < 4; i++) {
-    const selectSkillBtn = document.getElementById(`selectSkillBtn${i}`);
-    const skillName = skillUser.skill[i];
-    const skillInfo = findSkillByName(skillName);
-    const MPcost = calculateMPcost(skillUser, skillInfo);
-
-    // button内のdiv要素とspan要素を取得
-    const mpDiv = selectSkillBtn.querySelector(".skill-mp");
-    const mpCostSpan = mpDiv.querySelector(".mp-cost"); // span要素を取得
-    const nameDiv = selectSkillBtn.querySelector(".skill-name");
-
-    // 表示更新
-    nameDiv.textContent = skillInfo.displayName || skillName;
-    mpCostSpan.textContent = MPcost; // span要素の中身を更新
-
-    if (cannotUseSkill(skillUser, skillInfo)) {
-      selectSkillBtn.disabled = true;
-      selectSkillBtn.style.filter = "brightness(48%)";
-      selectSkillBtn.style.backgroundColor = "#06718b";
-    } else {
-      selectSkillBtn.disabled = false;
-      selectSkillBtn.style.filter = "brightness(100%)";
-      selectSkillBtn.style.backgroundColor = `${getSkillTypeIcons(skillInfo, true)}`;
-    }
-  }
-
-  document.getElementById("selectSkillBtnContainer").style.visibility = "visible";
-  document.getElementById("commandPopupWindowText").textContent = skillUser.name;
-  document.getElementById("commandPopupWindowText").style.visibility = "visible";
-  document.getElementById("commandPopupWindow").style.visibility = "visible";
-  displayMessage("とくぎをえらんでください。");
-});
-
-document.querySelectorAll(".selectSkillBtn").forEach((button, index) => {
-  button.addEventListener("click", () => {
-    selectCommand(index);
-  });
-});
-
-function selectCommand(selectedSkillNum) {
-  document.getElementById("selectSkillBtnContainer").style.visibility = "hidden";
-  const skillUser = parties[currentTeamIndex][currentMonsterIndex];
-  const selectedSkillName = skillUser.skill[selectedSkillNum];
-  //commandInputに格納
-  skillUser.commandInput = selectedSkillName;
-  const selectedSkill = findSkillByName(selectedSkillName);
-  //表示用
-  const displaySkillName = selectedSkill.displayName || selectedSkillName;
-  const selectedSkillTargetType = selectedSkill.targetType;
-  const selectedSkillTargetTeam = selectedSkill.targetTeam;
-
-  //nameからskill配列を検索、targetTypeとtargetTeamを引いてくる
-  if (selectedSkillTargetType === "random" || selectedSkillTargetType === "single" || selectedSkillTargetType === "dead") {
-    displaySkillDescription(skillUser, selectedSkill, displaySkillName);
-    //randomもしくはsingleのときはtextをmonster名から指示に変更、target選択画面を表示
-    document.getElementById("commandPopupWindowText").textContent = "たたかう敵モンスターをタッチしてください。";
-    if (selectedSkillTargetTeam === "ally") {
-      document.getElementById("commandPopupWindowText").textContent = "モンスターをタッチしてください。";
-    } else if (selectedSkillTargetType === "dead") {
-      document.getElementById("commandPopupWindowText").textContent = "回復するモンスターをタッチしてください。";
-    }
-
-    //味方選択中かつskillのtargetTeamがenemyのとき、または敵選択中かつskillのtargetTeamがallyのとき、敵画像を代入
-    //逆に味方選択中かつtargetTeamがallyのとき、または敵選択中かつtargetTeamがenemyのとき、味方画像を代入
-    if ((currentTeamIndex === 0 && selectedSkillTargetTeam === "enemy") || (currentTeamIndex === 1 && selectedSkillTargetTeam === "ally")) {
-      selectSkillTargetToggler(1, selectedSkillTargetType, selectedSkillTargetTeam, selectedSkill); //敵画像
-    } else {
-      selectSkillTargetToggler(0, selectedSkillTargetType, selectedSkillTargetTeam, selectedSkill); //味方画像
-    }
-    document.getElementById("selectSkillTargetContainer").style.visibility = "visible";
-  } else if (selectedSkillTargetType === "all" || selectedSkillTargetType === "field") {
-    displaySkillDescription(skillUser, selectedSkill, displaySkillName);
-    //targetがallのとき、all(yes,no)画面を起動
-    document.getElementById("commandPopupWindowText").style.visibility = "hidden";
-    //allならmonster名は隠すのみ
-    document.getElementById("selectSkillTargetAllText").textContent = displaySkillName + "+3を使用しますか？";
-    document.getElementById("selectSkillTargetAll").style.visibility = "visible";
-  } else {
-    //targetがmeのとき、そのまま終了
-    document.getElementById("commandPopupWindowText").style.visibility = "hidden";
-    finishSelectingEachMonstersCommand();
-  }
-  displaySkillResistances(skillUser, selectedSkill);
-}
-
-function selectSkillTargetToggler(targetTeamNum, selectedSkillTargetType, selectedSkillTargetTeam, selectedSkill) {
-  //target選択、敵画像か味方画像か 通常攻撃かsingle, randomで起動
-  for (let i = 0; i < 5; i++) {
-    const targetMonsterElement = document.getElementById(`selectSkillTarget${i}`);
-    const targetMonsterWrapper = targetMonsterElement.parentNode; // wrapper要素を取得
-    const targetMonster = parties[targetTeamNum][i];
-
-    // モンスター情報が存在しない場合、枠を非表示にしてcontinue
-    if (targetMonster) {
-      targetMonsterElement.src = targetMonster.iconSrc;
-      targetMonsterElement.style.display = "inline";
-      targetMonsterWrapper.style.display = "flex";
-    } else {
-      targetMonsterElement.style.display = "none";
-      targetMonsterWrapper.style.display = "none";
-      continue; // 次のモンスターの処理へ
-    }
-
-    //モンスター情報が存在する場合、初期化で暗転&無効化解除
-    toggleDarkenAndClick(targetMonsterElement, false);
-
-    if (selectedSkillTargetType === "dead") {
-      // 蘇生などdead対象のskillの場合、蘇生封じを持っていない死亡monsterのみ表示 対象外の生存モンスターまたは蘇生封じ持ちを非表示化
-      if (!targetMonster.flags.isDead || targetMonster.buffs.reviveBlock) {
-        targetMonsterElement.style.display = "none";
-        targetMonsterWrapper.style.display = "none";
-      }
-    } else {
-      // dead以外の通常スキルで、敵対象skillの場合、死亡している敵は非表示化
-      if (targetMonster.flags.isDead) {
-        if (selectedSkillTargetTeam === "enemy") {
-          targetMonsterElement.style.display = "none";
-          targetMonsterWrapper.style.display = "none";
-        } else if (selectedSkillTargetTeam === "ally") {
-          // 味方対象skillは死亡していても非表示ではなく暗転無効化(みがわり等)
-          toggleDarkenAndClick(targetMonsterElement, true);
-        }
-      }
-    }
-
-    // スキル指定の除外対象
-    if (selectedSkill.requireTargetRace && selectedSkill.targetRace && !targetMonster.race.includes(selectedSkill.targetRace)) {
-      toggleDarkenAndClick(targetMonsterElement, true);
-    }
-    //みがわり系の場合、自分自身と覆う中・覆われ中の対象を暗転&無効化
-    if (
-      selectedSkill.substituteParams?.scope === "single" &&
-      (currentMonsterIndex === i || targetMonster.flags.isSubstituting || targetMonster.flags.hasSubstitute || targetMonster.buffs.substituteSeal)
-    ) {
-      toggleDarkenAndClick(targetMonsterElement, true);
-    }
-  }
-}
-
-//all-yesBtnの場合、そのmonsterのコマンド選択終了
-document.getElementById("selectSkillTargetBtnYes").addEventListener("click", function () {
-  clearAllSkillResistance();
-  finishSelectingEachMonstersCommand();
-});
-
-//all-noBtn処理
-document.getElementById("selectSkillTargetBtnNo").addEventListener("click", function () {
-  clearAllSkillResistance();
-  document.getElementById("selectSkillTargetAll").style.visibility = "hidden";
-  document.getElementById("commandPopupWindow").style.visibility = "hidden";
-  disableCommandBtn(false);
-  //yes,no画面とpopup全体を閉じる、選択済のcommandInputとtarget:allは後で新規選択されたら上書き
-  displayMessage(`${parties[currentTeamIndex][currentMonsterIndex].name}のこうどう`, "コマンド？");
-});
-
-//skillTarget選択画面
-document.querySelectorAll(".selectSkillTarget").forEach((img) => {
-  img.addEventListener("click", () => {
-    clearAllSkillResistance();
-    const imgId = img.getAttribute("id");
-    parties[currentTeamIndex][currentMonsterIndex].commandTargetInput = parseInt(imgId.replace("selectSkillTarget", ""));
-    document.getElementById("selectSkillTargetContainer").style.visibility = "hidden";
-    document.getElementById("commandPopupWindowText").style.visibility = "hidden";
-    //テキストとtarget選択iconを閉じる
-    finishSelectingEachMonstersCommand();
-  });
-});
-
-// allでyes選択時、skillTarget選択後、ぼうぎょ選択、target:me選択後に起動。次のmonsterのskill選択に移行する
-// 行動不能なモンスターのcommandInputは設定済なので単純に増加
-function finishSelectingEachMonstersCommand() {
-  document.getElementById("selectSkillTargetAll").style.visibility = "hidden";
-
-  // [0][4]の終了時、5が引数に渡されてreturn null
-  const nextMonsterIndex = findNextActionableMonsterIndex(currentMonsterIndex + 1);
-
-  // すべてのモンスターの選択が終了した場合
-  if (nextMonsterIndex === null) {
-    askFinishCommand();
-  } else {
-    // 行動可能なモンスターが見つかった場合
-    currentMonsterIndex = nextMonsterIndex;
-    adjustMonsterIconStickOut();
-    displayMessage(`${parties[currentTeamIndex][currentMonsterIndex].name}のこうどう`, "コマンド？");
-    document.getElementById("commandPopupWindow").style.visibility = "hidden";
-    disableCommandBtn(false);
-  }
-}
-
-function isActionable(monster) {
-  return Boolean(monster && !isDead(monster) && !monster.flags?.isZombie && !hasAbnormality(monster));
-}
-
-// startIndex（開始位置）と teamNum（対象チーム）を受け取り、行動可能なモンスターのインデックスを返す
-// 引数を省略した場合は「先頭(0)から」「現在選択中のチーム」を探す
-function findNextActionableMonsterIndex(startIndex = 0, teamNum = currentTeamIndex) {
-  const party = parties[teamNum];
-  for (let i = startIndex; i < party.length; i++) {
-    if (isActionable(party[i])) {
-      return i;
-    }
-  }
-  return null;
-}
-
-// コマンド選択開始関数
-function startSelectingCommandForFirstMonster(teamNum) {
-  initializeMonsterCommands(teamNum);
-
-  // parties[teamNum]の先頭から、行動可能なモンスターを探す
-  currentTeamIndex = teamNum;
-  const firstActionableMonsterIndex = findNextActionableMonsterIndex(0, teamNum);
-
-  // 前の戦闘で全員選択不能で非表示になっていた場合に備え、最初に解除
-  document.getElementById("closeCommandPopupWindowBtn").style.display = "block";
-
-  // 敵が全員行動不能な場合
-  if (firstActionableMonsterIndex === null) {
-    if (teamNum === 1) {
-      //敵コマンド選択でplayerを選んだ場合用
-      document.getElementById("howToCommandEnemy").style.visibility = "hidden";
-      //アイコン反転
-      prepareBattlePageIcons(true);
-      //barとバフ反転
-      setMonsterBarDisplay(true);
-    }
-    // パーティーが全員行動不能の場合の処理
-    removeAllStickOut(); //adjustではない
-    askFinishCommand();
-    disableCommandBtn(true);
-    document.getElementById("askFinishCommandBtnNo").disabled = true;
-    document.getElementById("closeCommandPopupWindowBtn").style.display = "none";
-  } else {
-    // 行動可能なモンスターが見つかった場合、コマンド選択画面を表示
-    currentMonsterIndex = firstActionableMonsterIndex;
-    adjustMonsterIconStickOut();
-    displayMessage(`${parties[currentTeamIndex][currentMonsterIndex].name}のこうどう`, "コマンド？");
-    // コマンドボタンを有効化
-    disableCommandBtn(false);
-    if (teamNum === 1) {
-      //敵コマンド選択でplayerを選んだ場合用
-      document.getElementById("howToCommandEnemy").style.visibility = "hidden";
-      document.getElementById("commandPopupWindow").style.visibility = "hidden";
-      //アイコン反転
-      prepareBattlePageIcons(true);
-      adjustMonsterIconStickOut();
-      //barとバフ反転
-      setMonsterBarDisplay(true);
-    }
-  }
-}
-
-function initializeMonsterCommands(teamNum) {
-  for (const monster of parties[teamNum]) {
-    monster.commandInput = "";
-    monster.commandTargetInput = null;
-    if (isDead(monster)) {
-      monster.commandInput = "skipThisTurn";
-    } else if (hasAbnormality(monster) || monster.flags.isZombie) {
-      monster.commandInput = "normalAICommand";
-    }
-  }
-}
-
-//allのyes btnと、skillTarget選択後に起動する場合、+=1された次のモンスターをstickOut
-//backBtnとprepareBattleで起動する場合、-1された相手もしくは0の状態でstickOut
-//一旦全削除用function、コマンド選択終了時にも起動
-function removeAllStickOut() {
-  const allMonsterIconsToStickOut = document.querySelectorAll(".battleIconWrapper");
-  allMonsterIconsToStickOut.forEach((monsterIcon) => {
-    monsterIcon.classList.remove("stickOut");
-  });
-}
-//防御の引っ込みを消す ターン終了時に起動 死亡時は個別に削除
-function removeAllRecede() {
-  const allMonsterIconsToRecede = document.querySelectorAll(".battleIconWrapper");
-  allMonsterIconsToRecede.forEach((monsterIcon) => {
-    monsterIcon.classList.remove("recede");
-  });
-}
-//現在選択中のmonster imgにclass:stickOutを付与
-function adjustMonsterIconStickOut() {
-  removeAllStickOut();
-  const targetBattleIconToStickOut = document.getElementById(`allyBattleIcon${currentMonsterIndex}`);
-  targetBattleIconToStickOut.parentNode.classList.add("stickOut");
-}
-
-document.getElementById("commandBackBtn").addEventListener("click", function () {
-  document.getElementById("startBattleWithPresetCommandBtn").style.display = "none";
-  // 現在選択中のモンスターより前に行動可能なモンスターがいるか確認
-  let previousActionableMonsterIndex = currentMonsterIndex - 1;
-  while (previousActionableMonsterIndex >= 0) {
-    if (
-      !isDead(parties[currentTeamIndex][previousActionableMonsterIndex]) &&
-      !parties[currentTeamIndex][previousActionableMonsterIndex].flags.isZombie &&
-      !hasAbnormality(parties[currentTeamIndex][previousActionableMonsterIndex])
-    ) {
-      // 行動可能なモンスターが見つかった場合、そのモンスターを選択
-      currentMonsterIndex = previousActionableMonsterIndex;
-      adjustMonsterIconStickOut();
-      displayMessage(`${parties[currentTeamIndex][currentMonsterIndex].name}のこうどう`, "コマンド？");
-      return;
-    }
-    previousActionableMonsterIndex--;
-  }
-});
-
-// AI調整画面を開く
-document.getElementById("commandAdjustAIBtn").addEventListener("click", function () {
-  document.getElementById("startBattleWithPresetCommandBtn").style.display = "none";
-  disableCommandBtn(true);
-  document.getElementById("commandPopupWindowAdjustAiText").textContent = `現在のAI: ${parties[currentTeamIndex][currentMonsterIndex].currentAiType}`;
-  document.getElementById("commandPopupWindowAdjustAi").style.visibility = "visible";
-  document.getElementById("commandPopupWindow").style.visibility = "visible";
-});
-document.getElementById("adjustAiShowNoMercy").addEventListener("click", function () {
-  parties[currentTeamIndex][currentMonsterIndex].currentAiType = "ガンガンいこうぜ";
-  closeSelectCommandPopupWindowContents();
-});
-//document.getElementById("adjustAiNoSkillUse").addEventListener("click", function () {
-//  parties[currentTeamIndex][currentMonsterIndex].currentAiType = "とくぎつかうな";
-//  closeSelectCommandPopupWindowContents();
-//});
-document.getElementById("adjustAiFocusOnHealing").addEventListener("click", function () {
-  parties[currentTeamIndex][currentMonsterIndex].currentAiType = "いのちだいじに";
-  closeSelectCommandPopupWindowContents();
-});
-
-function closeAllPopupContents() {
-  document.getElementById("selectSkillTargetContainer").style.visibility = "hidden";
-  document.getElementById("selectSkillTargetAll").style.visibility = "hidden";
-  document.getElementById("selectSkillBtnContainer").style.visibility = "hidden";
-  document.getElementById("commandPopupWindow").style.visibility = "hidden";
-  document.getElementById("commandPopupWindowText").style.visibility = "hidden";
-  document.getElementById("commandPopupWindowAdjustAi").style.visibility = "hidden";
-  document.getElementById("askFinishCommand").style.visibility = "hidden";
-  document.getElementById("howToCommandEnemy").style.visibility = "hidden";
-  clearAllSkillResistance(); // 耐性表示も削除
-}
-
-//全て閉じてcommandBtnを有効化する関数
-function closeSelectCommandPopupWindowContents() {
-  closeAllPopupContents();
-  disableCommandBtn(false);
-  displayMessage(`${parties[currentTeamIndex][currentMonsterIndex].name}のこうどう`, "コマンド？");
-}
-
-// 閉じるボタンにイベントリスナー追加
-document.getElementById("closeCommandPopupWindowBtn").addEventListener("click", function () {
-  closeSelectCommandPopupWindowContents();
-});
-
-function disableCommandBtn(boolean) {
-  document.querySelectorAll(".commandBtn").forEach((button) => {
-    button.disabled = boolean;
-    if (boolean) {
-      button.style.opacity = "0.2";
-    } else {
-      button.style.opacity = "";
-    }
-  });
-}
-
-//コマンド選択を終了しますか
-function askFinishCommand() {
-  document.getElementById("askFinishCommand").style.visibility = "visible";
-  document.getElementById("commandPopupWindow").style.visibility = "visible"; //最後が防御の場合に枠を新規表示
-  displayMessage("モンスターたちはやる気だ！");
-  disableCommandBtn(true);
-  document.getElementById("startBattleWithPresetCommandBtn").style.display = "none"; // 一応全部コマンド選択不可対応
-}
-
-//コマンド選択終了画面でno選択時、yes,no選択画面とpopup全体を閉じて5体目コマンド選択前に戻す
-document.getElementById("askFinishCommandBtnNo").addEventListener("click", function () {
-  document.getElementById("askFinishCommand").style.visibility = "hidden";
-  document.getElementById("commandPopupWindow").style.visibility = "hidden";
-  disableCommandBtn(false);
-
-  // 最後尾の行動可能なモンスターのインデックスを取得
-  currentMonsterIndex = parties[currentTeamIndex].length - 1;
-  while (
-    currentMonsterIndex >= 0 &&
-    (isDead(parties[currentTeamIndex][currentMonsterIndex]) || parties[currentTeamIndex][currentMonsterIndex].flags.isZombie || hasAbnormality(parties[currentTeamIndex][currentMonsterIndex]))
-  ) {
-    currentMonsterIndex--;
-  }
-
-  // 選択中のモンスターを強調表示
-  adjustMonsterIconStickOut();
-  displayMessage(`${parties[currentTeamIndex][currentMonsterIndex].name}のこうどう`, "コマンド？");
-});
-
-//コマンド選択終了画面でyes選択時、コマンド選択を終了
-document.getElementById("askFinishCommandBtnYes").addEventListener("click", async function () {
-  await handleYesButtonClick();
-});
-async function handleYesButtonClick() {
-  document.getElementById("askFinishCommandBtnNo").disabled = false;
-  document.getElementById("askFinishCommand").style.visibility = "hidden";
-  if (currentTeamIndex === 1) {
-    // 初ターンのみ選択コマンドを記録
-    if (fieldState.turnNum === 1) {
-      recordPresetCommands();
-    }
-    //敵も選択終了後は、startBattleへ
-    currentMonsterIndex = 0;
-    currentTeamIndex = 0;
-    //全員選択不能の場合の非表示解除 味方選択のみ終了時は非表示のまま、敵のコマンド選択方法選択時に再表示
-    document.getElementById("closeCommandPopupWindowBtn").style.display = "block";
-    //初期化
-    document.getElementById("commandPopupWindow").style.visibility = "hidden";
-    disableCommandBtn(true);
-    //popupを閉じ、commandBtnを無効化
-    prepareBattlePageIcons();
-    //barとバフの反転を戻す
-    await setMonsterBarDisplay(false);
-    removeAllStickOut();
-    startBattle();
-  } else {
-    //味方選択のみ終了時はyes,no選択画面を閉じ、敵のコマンド選択方法選択画面を表示
-    document.getElementById("howToCommandEnemy").style.visibility = "visible";
-  }
-}
-
-//敵のコマンド選択方法-player
-document.getElementById("howToCommandEnemyBtnPlayer").addEventListener("click", function () {
-  //全員選択不能の場合の非表示解除 敵のコマンド選択方法選択時に再表示
-  document.getElementById("closeCommandPopupWindowBtn").style.display = "block";
-  startSelectingCommandForFirstMonster(1);
-});
-
-//敵のコマンド選択方法-improvedAI
-document.getElementById("howToCommandEnemyBtnImprovedAI").addEventListener("click", function () {
-  //全員選択不能の場合の非表示解除 敵のコマンド選択方法選択時に再表示
-  document.getElementById("closeCommandPopupWindowBtn").style.display = "block";
-  currentMonsterIndex = 0;
-  currentTeamIndex = 1;
-  document.getElementById("howToCommandEnemy").style.visibility = "hidden";
-  document.getElementById("commandPopupWindow").style.visibility = "hidden";
-});
-//ここは最大ダメージ検知AIなども含めて統合処理
-
-//ターン開始時処理、毎ラウンド移行時とprepareBattleから起動
+// ターン開始時処理、毎ラウンド移行時とprepareBattleから起動
 async function startTurn() {
   // ターン終了時処理
   // 超ドレアム処理 1ターン目(turnNum0)以降で実行
@@ -975,7 +2720,7 @@ async function startTurn() {
   // ラウンド最初の昇天処理後に戦闘終了確認
   if (isBattleOver()) {
     removeAllStickOut();
-    await processReviveNextTurn(true); //戦闘終了時は演出skipで蘇生を実行して終了
+    await processReviveNextTurn(true); // 戦闘終了時は演出skipで蘇生を実行して終了
     return;
   }
   // ターン開始時処理
@@ -1001,14 +2746,14 @@ async function startTurn() {
   adjustFieldStateDisplay();
   removeAllStickOut();
 
-  //ターン開始時loop
+  // ターン開始時loop
   for (const party of parties) {
     for (const monster of party) {
-      //calculateModifiedSpeed ラウンド開始時に毎ターン起動 行動順生成はコマンド選択後
-      monster.modifiedSpeed = monster.currentStatus.spd * (0.985 + Math.random() * 0.03); //0.97と0.05だが+-1.5%に緩和
-      //flag削除 ぼうぎょ・覆い隠す以外の身代わり
+      // calculateModifiedSpeed ラウンド開始時に毎ターン起動 行動順生成はコマンド選択後
+      monster.modifiedSpeed = monster.currentStatus.spd * (0.985 + Math.random() * 0.03); // 0.97と0.05だが+-1.5%に緩和
+      // flag削除 ぼうぎょ・覆い隠す以外の身代わり
       delete monster.flags.guard;
-      //ターン限定flagsを初期化
+      // ターン限定flagsを初期化
       monster.flags.thisTurn = {};
       if (monster.flags.isSubstituting && !monster.flags.isSubstituting.cover) {
         delete monster.flags.isSubstituting;
@@ -1117,7 +2862,7 @@ async function startTurn() {
             if (monster.abilities.reviveNextTurnAct) {
               await monster.abilities.reviveNextTurnAct(monster, monster.flags.reviveNextTurn);
             } else {
-              applyDamage(monster, monster.defaultStatus.MP, -1, true); //actある場合はact内で、それ以外はここでMP全回復
+              applyDamage(monster, monster.defaultStatus.MP, -1, true); // actある場合はact内で、それ以外はここでMP全回復
             }
           }
           delete monster.flags.reviveNextTurn;
@@ -1134,7 +2879,7 @@ async function startTurn() {
       if (!rule.executeAfterAbilities && (!rule.turn || rule.turn === fieldState.turnNum)) {
         await sleep(150);
         displayMessage(`特殊ルール ${ruleName}が発動！`);
-        col(`特殊ルール ${ruleName}が発動！`);
+        console.log(`特殊ルール ${ruleName}が発動！`);
         rule.act();
         await sleep(100);
       }
@@ -1183,7 +2928,7 @@ async function startTurn() {
           break;
         case BuffTargetType.Random:
           const aliveMonsters = buffData.targetTeam ? (buffData.targetTeam === "ally" ? aliveAllies : aliveEnemies) : aliveAllies;
-          //未指定時はランダムな味方を対象
+          // 未指定時はランダムな味方を対象
           const targetNum = buffData.targetNum || 1; // targetNumが指定されていない場合は1回
 
           for (let i = 0; i < targetNum; i++) {
@@ -1192,13 +2937,13 @@ async function startTurn() {
               const randomTarget = aliveMonsters[randomIndex];
               applyBuff(randomTarget, { [buffName]: structuredClone(buffData) });
               // 重複は許可
-              //aliveMonsters.splice(randomIndex, 1);
+              // aliveMonsters.splice(randomIndex, 1);
               if (!skipSleep) await sleep(150);
             }
           }
           break;
       }
-      if (!skipSleep) await sleep(150); //バフ適用ごとの間隔
+      if (!skipSleep) await sleep(150); // バフ適用ごとの間隔
     }
   }
 
@@ -1226,7 +2971,7 @@ async function startTurn() {
 
   // 1モンスターのabilityを連続的に実行する関数
   async function executeAbility(monster, isSupportOrAttack) {
-    //他attackAbilitiesで死亡して復活した場合もreturnせず実行
+    // 他attackAbilitiesで死亡して復活した場合もreturnせず実行
     if (monster.flags.isDead || monster.flags.isZombie || !monster.abilities || !monster.abilities[isSupportOrAttack]) {
       return;
     }
@@ -1273,7 +3018,7 @@ async function startTurn() {
         }
       }
       await ability.act(monster);
-      //実行後の記録
+      // 実行後の記録
       if (ability.isOneTimeUse) {
         monster.flags.executedAbilities.push(ability.name);
       }
@@ -1324,7 +3069,7 @@ async function startTurn() {
         }
       }
       await ability.act(monster);
-      //実行後の記録
+      // 実行後の記録
       if (ability.isOneTimeUse) {
         monster.flags.executedAbilities.push(ability.name);
       }
@@ -1410,7 +3155,7 @@ async function startTurn() {
       if (rule.executeAfterAbilities && (!rule.turn || rule.turn === fieldState.turnNum)) {
         await sleep(150);
         displayMessage(`特殊ルール ${ruleName}が発動！`);
-        col(`特殊ルール ${ruleName}が発動！`);
+        console.log(`特殊ルール ${ruleName}が発動！`);
         rule.act();
         await sleep(250);
       }
@@ -1444,13 +3189,163 @@ async function startTurn() {
   }
 }
 
-//毎ラウンドコマンド選択後処理
+// 行動順を決定する関数 コマンド決定後にstartBattleで起動
+function decideTurnOrder(parties) {
+  // 全てのモンスターを1つの配列にまとめる
+  let allMonsters = parties.flat();
+
+  // 各行動順のモンスターを格納する配列を定義
+  let preemptiveSupportMonsters = [];
+  let preemptiveAttackMonsters = [];
+  let preemptiveActionMonsters = [];
+  let normalMonsters = [];
+  let anchorActionMonsters = [];
+  let anchorMonsters = [];
+
+  // 各モンスターの行動順を分類 (skillのorderと行動早い・遅いの重複所持時はskillのorder優先で分類)
+  allMonsters.forEach((monster) => {
+    const skillInfo = findSkillByName(monster.commandInput);
+    if (skillInfo?.order === "preemptive" && (skillInfo.preemptiveGroup === 7 || skillInfo.preemptiveGroup === 8)) {
+      preemptiveAttackMonsters.push(monster);
+    } else if (skillInfo?.order === "preemptive") {
+      preemptiveSupportMonsters.push(monster);
+    } else if (skillInfo?.order === "anchor") {
+      anchorMonsters.push(monster);
+    } else if (monster.buffs.preemptiveAction) {
+      preemptiveActionMonsters.push(monster);
+    } else if (monster.buffs.anchorAction) {
+      anchorActionMonsters.push(monster);
+    } else {
+      normalMonsters.push(monster);
+    }
+  });
+  // 死亡もしくはAIのモンスターも行動しないだけでpreemptiveActionMonsters, anchorActionMonsters, normalMonstersのいずれかに格納される
+
+  // 初期化
+  turnOrder = [];
+
+  // preemptiveSupportMonsters用 preemptiveGroupが小さい順にsort 同じ場合左から (リバース通常共通)
+  const sortByPreemptiveGroup = (a, b) => {
+    const skillA = findSkillByName(a.commandInput);
+    const skillB = findSkillByName(b.commandInput);
+    return skillA?.preemptiveGroup - skillB?.preemptiveGroup;
+  };
+
+  if (fieldState.isReverse) {
+    // --- リバース状態の処理 ---
+    // 各グループのソート処理を関数化 遅い順
+    const sortByPreemptiveGroupAndReverseSpeed = (a, b) => {
+      const skillA = findSkillByName(a.commandInput);
+      const skillB = findSkillByName(b.commandInput);
+      if (skillA?.preemptiveGroup !== skillB?.preemptiveGroup) {
+        return skillA?.preemptiveGroup - skillB?.preemptiveGroup;
+      } else if (a.modifiedSpeed !== b.modifiedSpeed) {
+        return a.modifiedSpeed - b.modifiedSpeed;
+      } else {
+        return Math.random() - 0.5; // 同じ場合はランダム
+      }
+    };
+
+    // speedでソートし、同じspeedの場合はランダムにするヘルパー関数
+    const sortBySpeedReverseRandom = (a, b) => {
+      if (a.currentStatus.spd !== b.currentStatus.spd) {
+        return a.currentStatus.spd - b.currentStatus.spd; // 遅い順
+      } else {
+        return Math.random() - 0.5; // 同じ場合はランダム
+      }
+    };
+    const sortByModifiedSpeedReverseRandom = (a, b) => {
+      if (a.modifiedSpeed !== b.modifiedSpeed) {
+        return a.modifiedSpeed - b.modifiedSpeed; // 遅い順
+      } else {
+        return Math.random() - 0.5; // 同じ場合はランダム
+      }
+    };
+
+    // 1. preemptiveGroup 1-6 を追加 (preemptiveGroupの小さい順、modifiedSpeedソートやランダム化はせず左から順)
+    turnOrder.push(...preemptiveSupportMonsters.sort(sortByPreemptiveGroup));
+
+    // 2. アンカー技を使うモンスターを追加 (anchorAction所持, 特性未所持, preemptiveAction所持の順、各グループ内ではspdの遅い順)
+    turnOrder.push(
+      ...anchorMonsters.filter((monster) => monster.buffs.anchorAction).sort(sortBySpeedReverseRandom),
+      ...anchorMonsters.filter((monster) => !monster.buffs.anchorAction && !monster.buffs.preemptiveAction).sort(sortByModifiedSpeedReverseRandom),
+      ...anchorMonsters.filter((monster) => monster.buffs.preemptiveAction).sort(sortBySpeedReverseRandom),
+    );
+
+    // 3. anchorActionを持つモンスターを追加 (currentStatus.spdの遅い順)
+    turnOrder.push(...anchorActionMonsters.sort(sortBySpeedReverseRandom));
+
+    // 4. 通常の行動順のモンスターを追加 (modifiedSpeedの遅い順)
+    turnOrder.push(...normalMonsters.sort(sortByModifiedSpeedReverseRandom));
+
+    // 5. preemptiveActionを持つモンスターを追加 (currentStatus.spdの遅い順)
+    turnOrder.push(...preemptiveActionMonsters.sort(sortBySpeedReverseRandom));
+
+    // 6. preemptiveGroup 7-8 を追加 (preemptiveGroupの小さい順、modifiedSpeedの遅い順) 行動早い持ちの先制特技は加味していない
+    turnOrder.push(...preemptiveAttackMonsters.sort(sortByPreemptiveGroupAndReverseSpeed));
+  } else {
+    // --- 通常状態の処理 ---
+    // 各グループのソート処理を関数化 早い順
+    const sortByPreemptiveGroupAndSpeed = (a, b) => {
+      const skillA = findSkillByName(a.commandInput);
+      const skillB = findSkillByName(b.commandInput);
+      if (skillA?.preemptiveGroup !== skillB?.preemptiveGroup) {
+        return skillA?.preemptiveGroup - skillB?.preemptiveGroup;
+      } else if (a.modifiedSpeed !== b.modifiedSpeed) {
+        return b.modifiedSpeed - a.modifiedSpeed;
+      } else {
+        return Math.random() - 0.5; // 同じ場合はランダム
+      }
+    };
+    // speedでソートし、同じspeedの場合はランダムにするヘルパー関数
+    const sortBySpeedRandom = (a, b) => {
+      if (a.currentStatus.spd !== b.currentStatus.spd) {
+        return b.currentStatus.spd - a.currentStatus.spd; // 早い順
+      } else {
+        return Math.random() - 0.5; // 同じ場合はランダム
+      }
+    };
+    const sortByModifiedSpeedRandom = (a, b) => {
+      if (a.modifiedSpeed !== b.modifiedSpeed) {
+        return b.modifiedSpeed - a.modifiedSpeed; // 早い順
+      } else {
+        return Math.random() - 0.5; // 同じ場合はランダム
+      }
+    };
+
+    // 1. preemptiveGroup 1-6 を追加 (preemptiveGroupの小さい順、modifiedSpeedソートやランダム化はせず左から順)
+    turnOrder.push(...preemptiveSupportMonsters.sort(sortByPreemptiveGroup));
+
+    // 2. preemptiveGroup 7-8 を追加 (preemptiveGroupの小さい順、modifiedSpeedの早い順) 行動早い持ちの先制特技は加味していない
+    turnOrder.push(...preemptiveAttackMonsters.sort(sortByPreemptiveGroupAndSpeed));
+
+    // 3. preemptiveActionを持つモンスターを追加 (currentStatus.spdの早い順)
+    turnOrder.push(...preemptiveActionMonsters.sort(sortBySpeedRandom));
+
+    // 4. 通常の行動順のモンスターを追加 (modifiedSpeedの早い順)
+    turnOrder.push(...normalMonsters.sort(sortByModifiedSpeedRandom));
+
+    // 5. anchorActionを持つモンスターを追加 (currentStatus.spdの早い順)
+    turnOrder.push(...anchorActionMonsters.sort(sortBySpeedRandom));
+
+    // 6. アンカー技を使うモンスターを追加 (preemptiveAction持ち-> 通常行動 -> anchorAction持ち)
+    turnOrder.push(
+      ...anchorMonsters.filter((monster) => monster.buffs.preemptiveAction).sort(sortBySpeedRandom),
+      ...anchorMonsters.filter((monster) => !monster.buffs.anchorAction && !monster.buffs.preemptiveAction).sort(sortByModifiedSpeedRandom),
+      ...anchorMonsters.filter((monster) => monster.buffs.anchorAction).sort(sortBySpeedRandom),
+    );
+  }
+  console.log(turnOrder);
+  return turnOrder;
+}
+
+// 毎ラウンドコマンド選択後処理
 async function startBattle() {
   await sleep(1000);
-  //1round目なら戦闘開始時flagを持つ特性等を発動
-  //ラウンド開始時flagを持つ特性を発動 多分awaitする
+  // 1round目なら戦闘開始時flagを持つ特性等を発動
+  // ラウンド開始時flagを持つ特性を発動 多分awaitする
   decideTurnOrder(parties);
-  //monsterの行動を順次実行
+  // monsterの行動を順次実行
   for (const monster of turnOrder) {
     // 戦闘終了時: 順次実行を終了しstartTurn内で終了  skipの場合: 毒の処理などはするので通常通りprocessに入る
     if (isBattleOver()) {
@@ -1467,36 +3362,3074 @@ async function startBattle() {
   await startTurn();
 }
 
-// buffの直接挿入 死亡や石化相手でも強制的に追加後、updateする propertyの自動補完がないので注意
-function insertBuff(buffTarget, newBuff) {
-  buffTarget.buffs = { ...buffTarget.buffs, ...structuredClone(newBuff) };
-  updateMonsterBuffsDisplay(buffTarget);
-}
+// 各monsterの行動を実行する関数
+async function processMonsterAction(skillUser) {
+  // damagedMonstersを用意
+  const damagedMonsters = {};
+  // 1. バフ持続時間のデクリメント（行動後）
+  await cleanupMonsterBuffs(skillUser, false);
 
-function insertAll(newBuff) {
+  removeAllStickOut();
+
+  // 2. 死亡確認
+  if (skillUser.commandInput === "skipThisTurn") {
+    return; // 行動前に一回でも死んでいたら処理をスキップ
+  }
+
+  // 行動skip確認
+  if (isBattleOver()) {
+    removeAllStickOut();
+    return;
+  } else if (hasAbnormality(skillUser)) {
+    // 状態異常の場合は7. 行動後処理にスキップ
+    document.getElementById(skillUser.iconElementId).parentNode.classList.add("stickOut");
+    const abnormalityMessage = hasAbnormality(skillUser);
+    console.log(`${skillUser.name}は${abnormalityMessage}`);
+    displayMessage(`${skillUser.name}は`, `${abnormalityMessage}`);
+    await postActionProcess(skillUser, null, null, damagedMonsters);
+    return;
+  } else if (skipThisMonsterAction(skillUser)) {
+    // 行動skipの場合は7. 行動後処理にスキップ
+    document.getElementById(skillUser.iconElementId).parentNode.classList.add("stickOut");
+    waitingMessage(skillUser);
+    await sleep(200);
+    await postActionProcess(skillUser, null, null, damagedMonsters);
+    return;
+  }
+
+  let executingSkill;
+
+  // 状態異常判定をクリア後、normalAICommandの場合はAIタイプごとに応じて特技とtargetを設定
+  if (skillUser.commandInput === "normalAICommand") {
+    const result = getMonsterAiCommand(skillUser);
+    executingSkill = result[0];
+    skillUser.commandTargetInput = result[1] ? result[1].index : null;
+    console.log(`AI${skillUser.currentAiType}で${executingSkill.name}を選択`);
+  } else {
+    executingSkill = findSkillByName(skillUser.commandInput);
+  }
+
+  if (executingSkill.name === "ぼうぎょ") {
+    document.getElementById(skillUser.iconElementId).parentNode.classList.add("recede");
+  } else {
+    document.getElementById(skillUser.iconElementId).parentNode.classList.add("stickOut");
+  }
+
+  // 4. 特技封じ確認 封じられている場合はmessageを表示して 7. 行動後処理にスキップ
+  if (isSkillSealed(skillUser, executingSkill, true)) {
+    await postActionProcess(skillUser, null, null, damagedMonsters);
+    return;
+  }
+
+  // 5. 消費MP確認
+  const MPused = calculateMPcost(skillUser, executingSkill);
+  if (hasEnoughMpForSkill(skillUser, executingSkill)) {
+    skillUser.currentStatus.MP -= MPused;
+    updateMonsterBar(skillUser);
+  } else {
+    console.log("MPが足りない！");
+    displayMessage("MPが足りない！");
+    // MP不足の場合は7. 行動後処理にスキップ
+    await postActionProcess(skillUser, null, null, damagedMonsters);
+    return;
+  }
+
+  // 6. スキル実行処理の前に連携状態を確認
+  const currentTeamID = skillUser.teamID;
+  const previousTeamID = fieldState.cooperation.lastTeamID;
+  const previousSkillType = fieldState.cooperation.lastSkillType;
+  const isCooperationValid = fieldState.cooperation.isValid;
+  // 前回の行動と同じチームID・typeかつ、通常攻撃やダメージ無しではないときに連携
+  if (isCooperationValid && currentTeamID === previousTeamID && executingSkill.type === previousSkillType && executingSkill.type !== "notskill" && executingSkill.scalingStat !== "none") {
+    // 100%連携継続
+    fieldState.cooperation.count++;
+    console.log("100%の連携継続が発生");
+    console.log(`${fieldState.cooperation.count}連携!`);
+    showCooperationEffect(currentTeamID, fieldState.cooperation.count);
+  } else if (isCooperationValid && currentTeamID === previousTeamID && executingSkill.type !== "notskill" && executingSkill.scalingStat !== "none" && Math.random() < 0.33) {
+    // 33%の確率で連携継続
+    fieldState.cooperation.count++;
+    console.log("33%の連携継続が発生");
+    console.log(`${fieldState.cooperation.count}連携!`);
+    showCooperationEffect(currentTeamID, fieldState.cooperation.count);
+  } else {
+    // 連携リセット
+    fieldState.cooperation.count = 1;
+    console.log("連携reset");
+  }
+  // スキル実行前に連携情報を更新
+  fieldState.cooperation.lastTeamID = currentTeamID;
+  fieldState.cooperation.lastSkillType = executingSkill.type;
+  // ダメージなしやskill以外のときはfalseに設定し、ダメージなし等から連携が継続しないように
+  if (executingSkill.type === "notskill" || executingSkill.scalingStat === "none") {
+    fieldState.cooperation.isValid = false;
+  } else {
+    fieldState.cooperation.isValid = true;
+  }
+
+  // 6. スキル実行処理
+  console.log(`${skillUser.name}のコマンド行動: ${executingSkill.name}を使用`);
+  displaySkillExecutionMessage(skillUser, executingSkill);
+  if (executingSkill.name !== "ぼうぎょ") {
+    await sleep(200); // スキル実行前に待機時間を設ける
+  }
+  const skillTargetTeam = executingSkill.targetTeam === "enemy" ? skillUser.enemies : skillUser.allies;
+  let executedSkills = [];
+  const commandTarget = skillUser.commandTargetInput === null ? null : skillTargetTeam[skillUser.commandTargetInput];
+  executedSkills = await executeSkill(skillUser, executingSkill, commandTarget, false, false, damagedMonsters, MPused, true, false);
+
+  // 7. 行動後処理 かつ状態異常や特技封じ、MP確認で離脱せず正常に特技を実行した時のみ実行する処理
+  if (executingSkill.isOneTimeUse) {
+    skillUser.flags.unavailableSkills.push(executingSkill.name);
+  }
+  // オムド処理 特技実行後、全てのmonsterのwillTransformを削除
   for (const party of parties) {
     for (const monster of party) {
-      insertBuff(monster, newBuff);
+      delete monster.flags.willTransformOmudo;
+    }
+  }
+  if (skillUser.name === "魔扉の災禍オムド・レクス" && executingSkill.type !== "notskill") {
+    skillUser.flags.willTransformOmudo = true;
+  }
+
+  await postActionProcess(skillUser, executingSkill, executedSkills, damagedMonsters);
+}
+
+// 行動後処理  正常実行後だけでなく 状態異常 特技封じ MP不足等executingSkill未実行でnullの時にerrorにならないよう注意 特にunavailableIf
+async function postActionProcess(skillUser, executingSkill = null, executedSkills = null, damagedMonsters) {
+  // 7-1. 死亡確認 各処理の前にskipThisTurn所持確認を行う todo: 超伝説の自動MP回復は実行する可能性あり
+  if (skillUser.commandInput === "skipThisTurn") {
+    return;
+  }
+
+  // 7-2. ナドラガ領界判定 skill実行が行われており、かつ対応したdomainの場合にtrueフラグを立てておく 死亡判定は後で
+  let domainCheck = false;
+  if (skillUser.name === "邪竜神ナドラガ" && executingSkill) {
+    if (skillUser.buffs[executingSkill.domainElement]) {
+      domainCheck = true;
+    }
+  }
+
+  if (isBattleOver()) return; // 処理全体の実行前に戦闘終了check 毒や継続を実行せず即時return
+  // 7-3. AI追撃処理 処理全体の実行前に初回skip確認
+  if (skillUser.AINormalAttack && !skipThisMonsterAction(skillUser) && skillUser.commandInput !== "skipThisTurn" && !hasAbnormality(skillUser)) {
+    const skillsWithoutPursuit = ["黄泉の封印", "神獣の封印", "けがれの封印", "雪だるま", "氷の王国", "封印の光", "しはいのさくせん", "供物をささげる", "超魔改良", "ひかりの旋風"]; // 神獣の氷縛等ゴルアスは追撃あり
+    const skillsWithPursuit = ["火竜変化呪文先制", "オーバーホール", "狩人のまなざし", "属性代償の刻印", "体技代償の刻印", "キルトラップ", "諸刃の刻印"];
+    // executingSkillが存在しなければ常にAIを出す それ以外の場合は特技の性質に依存
+    if (
+      !executingSkill ||
+      skillsWithPursuit.includes(executingSkill.name) ||
+      (!skillsWithoutPursuit.includes(executingSkill.name) && !(executingSkill.order && !isDamageExistingSkill(executingSkill)))
+    ) {
+      let attackTimes =
+        skillUser.AINormalAttack.length === 1
+          ? skillUser.AINormalAttack[0] - 1
+          : Math.floor(Math.random() * (skillUser.AINormalAttack[1] - skillUser.AINormalAttack[0] + 1)) + skillUser.AINormalAttack[0] - 1;
+      if (skillUser.buffs.aiExtraAttacks) {
+        attackTimes += skillUser.buffs.aiExtraAttacks.strength;
+      }
+      if (isBreakMonster(skillUser) && skillUser.gear && skillUser.gear.name === "ハザードネイル") {
+        attackTimes++;
+      }
+      if (attackTimes > 0) {
+        await sleep(300);
+      }
+      for (let i = 0; i < attackTimes; i++) {
+        await sleep(270); // 追撃ごとに待機時間
+        // 追撃の種類とtargetを決定
+        let pursuitSkillInfo = findSkillByName(getNormalAttackName(skillUser));
+        let pursuitTarget = decideNormalAttackTarget(skillUser);
+        // 通常攻撃が変化していない場合のみ、さくせん行動判定をして上書き
+        if (pursuitSkillInfo.name === "通常攻撃" && skillUser.buffs.aiPursuitCommand) {
+          const result = getMonsterAiCommand(skillUser);
+          pursuitSkillInfo = result[0];
+          pursuitTarget = result[1];
+          // MP消費(MP不足の特技はAI選択内で弾かれているので、単純にMP消費のみ実行)
+          const MPcost = calculateMPcost(skillUser, pursuitSkillInfo);
+          skillUser.currentStatus.MP -= MPcost;
+          updateMonsterBar(skillUser);
+          // さくせん行動は特殊message表示
+          displaySkillExecutionMessage(skillUser, pursuitSkillInfo);
+          console.log(`${skillUser.name}の追撃${i + 1}回目(さくせん行動) AI${skillUser.currentAiType}により${pursuitSkillInfo.name}で追撃`);
+          await sleep(120);
+        } else {
+          displayMessage(`${skillUser.name}の攻撃！`);
+          console.log(`${skillUser.name}の追撃${i + 1}回目 ${pursuitSkillInfo.name}で追撃`);
+        }
+
+        await sleep(150);
+        // 通常攻撃を実行 (反撃対象, damagedMonstersとisAI: trueを渡す)
+        await executeSkill(skillUser, pursuitSkillInfo, pursuitTarget, false, false, damagedMonsters, null, false, true);
+        // skill実行完了のたびに確認
+        if (isBattleOver()) {
+          return; // 毒や継続を実行せず即時return
+        } else if (skipThisMonsterAction(skillUser)) {
+          break; // skip状態の場合は毒や継続を続けて実行
+        }
+      }
+    }
+  }
+
+  if (isBattleOver()) return; // 処理全体の実行前に戦闘終了check 毒や継続を実行せず即時return
+  // 7-4. AI追撃後発動skill (非反撃対象 非断罪対象) executingSkillがnullの場合は実行しない 処理全体の実行前に初回skip確認
+  if (!skipThisMonsterAction(skillUser) && skillUser.commandInput !== "skipThisTurn" && executingSkill) {
+    const skillsToExecute = [];
+    // 殺りくの雷刃の連続push用関数を抽出 そのターンに敵を倒してexecuteNextHitフラグを付与された場合のみ、フラグを削除して実行する 実行中に再度フラグを付与されればそれを繰り返す
+    function pushSatsuriku(skillUser, executingSkill) {
+      if (skillUser.flags.thisTurn.executeNextHit && ["殺りくの雷刃"].includes(executingSkill.name) && skillUser.commandInput !== "skipThisTurn") {
+        delete skillUser.flags.thisTurn.executeNextHit;
+        skillsToExecute.push({ skillInfo: executingSkill, firstMessage: `もう一度 ${executingSkill.name}を はなった！`, lastMessage: "" });
+      }
+    }
+    // skill本体の性質によって追加される特技 反射で状態異常になっても発動 反射死しても使用する模様?
+    if (skillUser.flags.revivedByDestructiveImpulse && ["昏睡のカギ爪"].includes(executingSkill.name)) {
+      skillsToExecute.push({ skillInfo: executingSkill, firstMessage: "破壊衝動の効果により", lastMessage: `もう一度 ${executingSkill.name}を はなった！` });
+    } else if (["クアトロマダンテ"].includes(executingSkill.name)) {
+      // クアトロマダンテは3回追加
+      for (let i = 0; i < 3; i++) {
+        skillsToExecute.push({ skillInfo: executingSkill, firstMessage: "", lastMessage: "" });
+      }
+    } else {
+      // それ以外の場合、殺りくの雷刃追加可否を判定
+      pushSatsuriku(skillUser, executingSkill);
+    }
+
+    // 錬金依存の追加特技: 追加で咆哮など
+    // if (skillUser.gear?.alchemy?.some((alchemy) => alchemy.additionalSkillName === executingSkill.name)) {
+    if ((skillUser.gear?.skillAlchemy === executingSkill.name && executingSkill.name === "咆哮") || (executingSkill.name === "凶帝王の双閃" && skillUser.gear?.name === "凶帝王のつるぎ")) {
+      const followingSkillData = executingSkill.additionalVersion ? findSkillByName(executingSkill.additionalVersion) : executingSkill;
+      skillsToExecute.push({ skillInfo: followingSkillData, firstMessage: "装備品の効果により", lastMessage: `${executingSkill.name}を もう一度はなった！` });
+    }
+    // 条件付き追加特技: 状態異常でも発動(可能性あり)・体技封じ有効  双璧の幻獣・改 悪魔衆の踊り 体技攻撃でなめまわし 教団の光 HP半分ではやての息吹 うさぎドロップキック
+    const targetAbility = skillUser.abilities.followingAbilities;
+    // 各種availableIf内でexecutingSkill.typeがnotskill以外の場合のみ発動するよう指定、通常攻撃で追加特技が発動しないようにしている
+    if (targetAbility && targetAbility.availableIf(skillUser, executingSkill)) {
+      // executingSkillを渡してskillNameを返り値でもらう
+      const skillName = targetAbility.getFollowingSkillName(executingSkill);
+      skillsToExecute.push({ skillInfo: findSkillByName(skillName), firstMessage: `${skillUser.name}の特性により`, lastMessage: `${skillName} が発動！` });
+    }
+    // 直接指定する追加特技: 同上 王のつるぎ
+    if (
+      skillUser.buffs.pharaohPower &&
+      skillUser.allies.some((monster) => monster.name === "ファラオ・カーメン") &&
+      executingSkill.type !== "notskill" && // notskill以外であることを直接指定
+      executedSkills.some((skill) => isDamageExistingSkill(skill) && skill.targetTeam === "enemy")
+    ) {
+      skillsToExecute.push({ skillInfo: findSkillByName("ファラオの幻刃"), firstMessage: `${skillUser.name}は`, lastMessage: "ファラオの幻刃 をはなった！" });
+    }
+
+    for (const skill of skillsToExecute) {
+      const { skillInfo, firstMessage, lastMessage } = skill;
+      await sleep(250);
+      displayMessage(firstMessage, lastMessage);
+      await sleep(400);
+      console.log(`${skillUser.name}が追加特技を実行: ${skillInfo.name}`);
+      // skill実行 非反撃・連携対象なので damagedMonstersとisProcess, isAIはnullまたはfalse
+      await executeSkill(skillUser, skillInfo, null, true, false); // 状態異常check無視 封じcheck有効
+      await sleep(200);
+      // skill実行完了のたびに確認
+      if (isBattleOver()) {
+        return; // 毒や継続を実行せず即時return
+      } else if (skipThisMonsterAction(skillUser)) {
+        break; // skip状態の場合は毒や継続を続けて実行
+      }
+      pushSatsuriku(skillUser, skillInfo);
+    }
+  }
+
+  // 7-5. 行動後発動特性の処理 // executingSkillがnullの場合に要注意
+  async function executeAfterActionAbilities(monster) {
+    const abilitiesToExecute = [];
+    // 各ability配列の中身を展開して追加
+    abilitiesToExecute.push(...(monster.abilities.afterActionAbilities ?? []));
+    abilitiesToExecute.push(...(monster.abilities.additionalAfterActionAbilities ?? []));
+    for (const ability of abilitiesToExecute) {
+      // oneTimeUseで実行済 または発動不可能条件に当てはまった場合次のabilityへ
+      if (monster.flags.executedAbilities.includes(ability.name) || (ability.unavailableIf && ability.unavailableIf(monster, executingSkill, executedSkills))) {
+        continue;
+      }
+      await sleep(300);
+      if (!ability.disableMessage) {
+        if (ability.hasOwnProperty("message")) {
+          ability.message(monster);
+          await sleep(300);
+        } else if (ability.hasOwnProperty("name")) {
+          displayMessage(`${monster.name}の特性 ${ability.name}が発動！`);
+          await sleep(300);
+        }
+      }
+      // 実行済skillを渡して実行 最初の要素が選択したskill
+      await ability.act(monster, executingSkill, executedSkills);
+      // 実行後の記録
+      if (ability.isOneTimeUse) {
+        monster.flags.executedAbilities.push(ability.name);
+      }
+      await sleep(200);
+    }
+  }
+  if (skillUser.commandInput !== "skipThisTurn") {
+    await executeAfterActionAbilities(skillUser);
+  }
+
+  // 7-6. 属性断罪の刻印処理
+  if (
+    skillUser.commandInput !== "skipThisTurn" &&
+    skillUser.buffs.elementalRetributionMark &&
+    executedSkills &&
+    executedSkills.some((skill) => skill.element !== "none" && skill.type !== "notskill")
+  ) {
+    await applyDotDamage(skillUser, 0.7, "ダメージをうけた！", true);
+  }
+  if (isBattleOver()) return; // 処理全体の実行前に戦闘終了check 毒や継続を実行せず即時return
+
+  // 7-7. 自動HPMP回復
+  async function executeAfterActionHealAbilities(monster) {
+    const abilitiesToExecute = [];
+    // 各ability配列の中身を展開して追加
+    abilitiesToExecute.push(...(monster.abilities.afterActionHealAbilities ?? []));
+    abilitiesToExecute.push(...(monster.abilities.additionalAfterActionHealAbilities ?? []));
+    for (const ability of abilitiesToExecute) {
+      // 発動不可能条件に当てはまった場合次のabilityへ
+      if (ability.unavailableIf && ability.unavailableIf(monster)) {
+        continue;
+      }
+      await sleep(200);
+      await ability.act(monster);
+      await sleep(200);
+    }
+    if (monster.buffs.continuousMPHealing) {
+      await sleep(300);
+      let healAmount = 50;
+      if (monster.buffs.continuousMPHealing.strength) {
+        healAmount = monster.buffs.continuousMPHealing.strength * monster.defaultStatus.MP;
+      }
+      applyHeal(monster, healAmount, true);
+      await sleep(200);
+    }
+  }
+  if (skillUser.commandInput !== "skipThisTurn") {
+    await executeAfterActionHealAbilities(skillUser);
+  }
+
+  // 7-8. 特殊追加skillの実行 (ナドラガ竜の心臓による同じ特技追撃)
+  if (!isBattleOver() && !skipThisMonsterAction(skillUser) && skillUser.commandInput !== "skipThisTurn" && domainCheck) {
+    await sleep(150);
+    displayMessage("竜の心臓の効果により", `もう一度 ${executingSkill.name}を はなった！`);
+    await sleep(300);
+    await executeSkill(skillUser, executingSkill);
+  }
+
+  // 7-9〜11. 各種継続ダメージ・吸収処理（登録順に実行）
+  for (const key of Object.keys(skillUser.buffs)) {
+    // 1. 毒処理
+    if (key === "poisoned") {
+      if (isBattleOver()) return;
+      if (skillUser.commandInput === "skipThisTurn") break;
+      const poison = skillUser.buffs.poisoned;
+      const baseRatio = poison.isLight ? 0.0625 : 0.125;
+      const poisonMessage = poison.isLight ? "どくにおかされている！" : "もうどくにおかされている！";
+      const poisonDepth = skillUser.buffs.poisonDepth?.strength ?? 1;
+      await applyDotDamage(skillUser, baseRatio * poisonDepth, poisonMessage);
+    }
+    // 2. 継続HPダメージ処理
+    else if (key === "dotDamage") {
+      if (isBattleOver()) return;
+      if (skillUser.commandInput === "skipThisTurn") break;
+      const dot = skillUser.buffs.dotDamage;
+      await applyDotDamage(skillUser, dot.ratio, "HPダメージを受けている！", false, dot.fixedDamage);
+    }
+    // 3. HP吸収処理
+    else if (key === "HPabsorption") {
+      if (isBattleOver()) return;
+      if (skillUser.commandInput === "skipThisTurn") break;
+      const abs = skillUser.buffs.HPabsorption;
+      const absorber = abs.absorber; // applyDotDamageで死亡しHP吸収状態が削除されるより前に取得
+      const dotDamageValue = await applyDotDamage(skillUser, null, "HPを吸収された！", false, abs.fixedDamage);
+      await sleep(250);
+      applyDamage(absorber, dotDamageValue / 2, -1); // 回復量は悪夢のさん奪・超はどうほうともにダメージの半分
+    }
+  }
+  // 7-12. 継続MPダメージ処理
+  if (isBattleOver()) return; // 処理全体の実行前に戦闘終了check 毒や継続を実行せず即時return
+  if (skillUser.commandInput !== "skipThisTurn" && skillUser.buffs.dotMPDamage) {
+    const dotMP = skillUser.buffs.dotMPDamage;
+    const dotDamageValue = dotMP.strength;
+    await sleep(400);
+    displayMessage(`${skillUser.name}は`, "MPダメージを受けている！");
+    await sleep(200);
+    applyDamage(skillUser, dotDamageValue, 1, true);
+  }
+  // 7-13. MP吸収処理
+  if (skillUser.commandInput !== "skipThisTurn" && skillUser.buffs.MPabsorption) {
+    const absMP = skillUser.buffs.MPabsorption;
+    const absorber = absMP.absorber;
+    const dotDamageValue = absMP.strength;
+    await sleep(400);
+    displayMessage(`${skillUser.name}は`, "MPを吸収された！");
+    await sleep(200);
+    applyDamage(skillUser, dotDamageValue, 1, true);
+    await sleep(250);
+    applyDamage(absorber, dotDamageValue, -1, true);
+  }
+
+  // 刻印・毒・継続（HP）の共通処理
+  async function applyDotDamage(skillUser, damageRatio, message, isRetribution = false, fixedDamage = null) {
+    await sleep(400);
+    let dotDamageValue = fixedDamage ?? (damageRatio ? Math.floor(skillUser.defaultStatus.HP * damageRatio) : 0);
+
+    // 固定ダメージ（fixedDamage）が指定されている場合のみメタル軽減を適用
+    if (fixedDamage) {
+      dotDamageValue = applyMetalReduction(dotDamageValue, skillUser, null, false);
+      dotDamageValue = Math.floor(dotDamageValue);
+    }
+    // damage上限
+    if (skillUser.buffs.damageLimit && dotDamageValue > skillUser.buffs.damageLimit.strength) {
+      dotDamageValue = skillUser.buffs.damageLimit.strength;
+    }
+    const firstMessage = isRetribution ? `${skillUser.name}は 刻印の効果で` : `${skillUser.name}は`;
+    displayMessage(firstMessage, `${message}`);
+    console.log(`${firstMessage}${message}${dotDamageValue}ダメージ`);
+    await sleep(200);
+    applyDamage(skillUser, dotDamageValue, 1, false, false, false, true, null); // skipDeathAbility
+    // recentlyKilledを回収して死亡時発動を実行
+    await checkRecentlyKilledFlagForPoison(skillUser);
+    return dotDamageValue;
+  }
+
+  // 7-14. 被ダメージ時発動skill処理 反撃はリザオ等で蘇生しても発動するし、反射や死亡時で死んでも他に飛んでいくので制限はなし 敵限定で左から順に発動
+  for (const monster of skillUser.enemies) {
+    if (!isBattleOver() && damagedMonsters[monster.monsterId]) {
+      await executeCounterAbilities(monster, damagedMonsters[monster.monsterId]);
+    }
+  }
+  // 優先度: 装備 特性 特技の順で一つだけ実行 counter本体: 特性を初期値として装備存在時は関数内で上書き additional: 特技を一時的に格納
+  async function executeCounterAbilities(monster, receivedSkill) {
+    // 反撃者が死亡時はまたは亡者は反撃しない リザオなどで蘇生してたら反撃  被反撃者の生死は考慮しない(リザオ等で蘇生しても発動,反射や死亡時で死んでも他に飛んでいくので制限なし)
+    if (monster.flags.isDead || monster.flags.isZombie) {
+      return;
+    }
+    await sleep(300);
+    const abilitiesToExecute = [];
+    // 各ability配列の中身を展開して追加 もともとのcounterAbilitiesが優先されるように順番にpush
+    // 現状additionalCounterAbilities付与特技は、additionalを上書きしている 本来はpushして複数のabilityを保持するべき(天風のたずななどが残らず上書きされてしまう)
+    abilitiesToExecute.push(...(monster.abilities.counterAbilities ?? []));
+    abilitiesToExecute.push(...(monster.abilities.additionalCounterAbilities ?? []));
+    for (const ability of abilitiesToExecute) {
+      // oneTimeUseで実行済 または発動不可能条件に当てはまった場合次のabilityへ
+      if (monster.flags.executedAbilities.includes(ability.name) || (ability.unavailableIf && ability.unavailableIf(monster, receivedSkill))) {
+        continue;
+      }
+      await sleep(300);
+      if (!ability.disableMessage) {
+        if (ability.hasOwnProperty("message")) {
+          ability.message(monster);
+          await sleep(300);
+        } else if (ability.hasOwnProperty("name")) {
+          displayMessage(`${monster.name}の特性 ${ability.name}が発動！`);
+          await sleep(300);
+        }
+      }
+      // 実行済skillを渡して実行 最初の要素が選択したskill  反撃先としてskillUserを渡す
+      await ability.act(monster, skillUser, receivedSkill);
+      // 実行後の記録
+      if (ability.isOneTimeUse) {
+        monster.flags.executedAbilities.push(ability.name);
+      }
+      await sleep(200); // 多め
+      return; // 1つだけ実行
     }
   }
 }
 
-/**
- * 対象の基本7属性定義
- */
-const ELEMENTS = [
-  { id: "fire", name: "メラ" },
-  { id: "ice", name: "ヒャド" },
-  { id: "thunder", name: "ギラ" },
-  { id: "wind", name: "バギ" },
-  { id: "io", name: "イオ" },
-  { id: "light", name: "デイン" },
-  { id: "dark", name: "ドルマ" },
-];
+function isPartyWipedOut(party) {
+  return party.every((m) => isDead(m) && !m.flags.reviveNextTurn && !m.flags.waitingForRevive);
+}
+
+// 戦闘終了判定
+// updateIsBattleOverを分離してhandleDeathと昇天でisDead付与時に起動する案は保留
+function isBattleOver() {
+  // 既にこの関数であるいはbtnで終了フラグが立てられている場合
+  if (fieldState.isBattleOver) {
+    return true;
+  }
+  // どちらかのパテで、全員が死亡かつ次ターン蘇生もリザオ・tag・亡者化・供物変身による蘇生もない場合 戦闘終了フラグを立てる
+  const allyWiped = isPartyWipedOut(parties[0]);
+  const enemyWiped = isPartyWipedOut(parties[1]);
+  if (allyWiped || enemyWiped) {
+    fieldState.isBattleOver = true;
+    if (allyWiped) {
+      console.log("味方全滅により戦闘終了フラグが立てられました");
+      displayMessage("試合をあきらめた");
+    } else {
+      console.log("敵全滅により戦闘終了フラグが立てられました");
+      displayMessage(`${parties[1][0].name}たちを やっつけた！`);
+    }
+    stopBGM();
+    return true;
+  } else {
+    return false;
+  }
+}
+
+// 敵全滅判定
+function isAllEnemyDead(monster) {
+  return monster.enemies.every((monster) => monster.flags.isDead);
+}
+
+// skip判定
+function skipThisMonsterAction(skillUser) {
+  // 敵全員が死亡または亡者で、かつ1体でも次ターン蘇生がいる場合
+  if (!fieldState.isBattleOver && skillUser.enemies.every((monster) => monster.flags.isDead || monster.flags.isZombie) && skillUser.enemies.some((monster) => monster.flags.reviveNextTurn)) {
+    return true;
+  } else {
+    return false;
+  }
+}
 
 // ==========================================
-// 属性関連バフの自動生成
+// MARK: スキル実行・ヒット制御
 // ==========================================
+
+async function executeSkill(
+  skillUser,
+  executingSkill,
+  assignedTarget = null,
+  ignoreAbnormalityCheck = false,
+  ignoreSkillSealCheck = false,
+  damagedMonsters = null,
+  MPused = null,
+  isMonsterAction = false,
+  isAIattack = false,
+) {
+  let currentSkill = executingSkill;
+  const executedSkills = [];
+  let isFollowingSkill = false;
+  const executedSingleSkillTarget = [];
+
+  // このターンに死んでない場合常に実行 死亡時能力は常に実行 反撃で死んでない このいずれかを満たす場合に実行
+  // 状態異常check無視: 特技自体への指定は廃止し引数指定 AI後追加skill 自動発動skill(真いては アスゼロ 堕天使 ブレイクシステム 原始の嵐) バフあり反撃以外の反撃skill(反撃の雪玉 グレイトアックス) 一応死亡時(起爆装置 トラウマ 邪悪な残り火)
+  while (
+    currentSkill &&
+    canActByTurnState(skillUser, currentSkill) &&
+    (ignoreAbnormalityCheck || !hasAbnormality(skillUser)) &&
+    (currentSkill.skipSkillSealCheck || ignoreSkillSealCheck || !isSkillSealed(skillUser, currentSkill, true))
+  ) {
+    // 6. スキル実行処理
+    // 戦闘終了またはskip時は特に表示せず即時return ただしisBattleOverでも、敵が生存していて起爆装置等ならば実行する
+    if (shouldAbortSkillExecution(skillUser, currentSkill) || skipThisMonsterAction(skillUser)) {
+      break;
+    }
+    // executedSingleSkillTargetの中身=親skillの最終的なskillTargetがisDeadで、かつsingleのfollowingSkillならばreturn
+    if (isFollowingSkill && currentSkill.targetType === "single" && executedSingleSkillTarget.length > 0 && executedSingleSkillTarget[0].flags.isDead) {
+      break;
+    }
+
+    // skill変更条件を確認
+    if (currentSkill.reviseIf) {
+      const revisedSkillName = currentSkill.reviseIf(skillUser);
+      if (revisedSkillName) {
+        currentSkill = findSkillByName(revisedSkillName);
+      }
+    }
+
+    executedSkills.push(currentSkill);
+
+    // スキル実行中に死亡したモンスターを追跡 (skill開始時に既に死亡しているものは含めず、純粋に倒した敵を記録)
+    const killedByThisSkill = new Set();
+    // スキル実行中に死亡したモンスターを追跡 (skill開始時に既に死亡しているものも含め、skillTargetから外す)
+    const excludedTargets = new Set(parties.flat().filter((monster) => monster.flags.isDead));
+
+    // ヒット処理前に一括で実行する処理
+    if (currentSkill.onStart) {
+      await currentSkill.onStart(skillUser);
+    }
+
+    // ヒット処理の実行
+    console.log(`${skillUser.name}が${currentSkill.name}を実行`);
+    await processHitSequence(skillUser, currentSkill, assignedTarget, excludedTargets, killedByThisSkill, 0, null, executedSingleSkillTarget, isMonsterAction, damagedMonsters, isAIattack, MPused);
+
+    // 自傷処理（親スキルを参照） 敵を全滅させた後でも自傷・蘇生は実行される
+    if (executingSkill.selfDamage) {
+      await sleep(200);
+      const randomMultiplier = executingSkill.selfDamage.isRandomDamage ? Math.floor(Math.random() * 11) * 0.01 + 0.95 : 1;
+      applyDamage(skillUser, executingSkill.selfDamage.damage * randomMultiplier, 1, false, false, false, false, null);
+      await checkRecentlyKilledFlagForPoison(skillUser);
+    }
+
+    // ヒット処理後に一括で実行する処理 生存にかかわらず、行動skip判定前に実行
+    if (currentSkill.onComplete) {
+      await currentSkill.onComplete(skillUser, isMonsterAction);
+    }
+    if (currentSkill.transformTo) {
+      for (let i = 0; i < skillUser.skill.length; i++) {
+        if (skillUser.skill[i] === currentSkill.name) {
+          skillUser.skill[i] = currentSkill.transformTo;
+        }
+      }
+    }
+
+    // onComplete実行後に全滅判定を行い、全滅時は即時にwhile文ごとbreakしてexecutedSkillsを返す afterEffects・followingSkillは実行しない
+    // 起爆装置等は全滅時も実行するskillであるが、followingSkillを持たないため現状の処理でOK
+    if (isBattleOver()) {
+      break;
+    }
+
+    if (!skipThisMonsterAction(skillUser)) {
+      // 全滅判定と行動スキップ判定をクリアした場合のみafterEffectsを付与
+      // followingSkillとは異なり、AI使用を妨げないほか、反射・みがわり・種別無効判定等をスルーして付与
+      await applyAfterEffects(skillUser, currentSkill);
+    }
+
+    // followingSkillが存在する場合、次のスキルを代入してループ
+    if (currentSkill.followingSkill) {
+      await sleep(350);
+      if (skipThisMonsterAction(skillUser)) {
+        waitingMessage(skillUser);
+        break;
+      }
+      currentSkill = findSkillByName(currentSkill.followingSkill);
+      isFollowingSkill = true;
+    } else {
+      break;
+    }
+  }
+  return executedSkills;
+}
+
+// 行動不能・死亡・反撃フラグを踏まえてスキル実行可能か判定する
+function canActByTurnState(skillUser, skill) {
+  return skillUser.commandInput !== "skipThisTurn" || skill.skipDeathCheck || (skill.isCounterSkill && !skillUser.flags.isDead);
+}
+
+// 戦闘終了や敵全滅によりスキル処理を中断すべきか判定する
+function shouldAbortSkillExecution(skillUser, skill) {
+  return isAllEnemyDead(skillUser) || (isBattleOver() && !DEATH_DAMAGE_SKILLS.includes(skill.name));
+}
+
+// ヒットシーケンスを処理する関数
+async function processHitSequence(
+  skillUser,
+  executingSkill,
+  assignedTarget,
+  excludedTargets,
+  killedByThisSkill,
+  currentHit,
+  singleSkillTarget = null,
+  executedSingleSkillTarget = null,
+  isProcessMonsterAction = false,
+  damagedMonsters = null,
+  isAIattack = false,
+  MPused,
+) {
+  const minHitCount = executingSkill.hitCount ?? 1;
+  const maxHitCount = executingSkill.maxHitCount;
+  const hitCount = maxHitCount != null && maxHitCount > minHitCount ? Math.floor(Math.random() * (maxHitCount - minHitCount + 1)) + minHitCount : minHitCount;
+
+  let activeSingleTarget = singleSkillTarget;
+
+  for (let hit = currentHit; hit < hitCount; hit++) {
+    // 戦闘終了時のみ即時return skip判定はしない
+    if (shouldAbortSkillExecution(skillUser, executingSkill)) {
+      return;
+    }
+    // hitSequenceごとに、途中で死亡時発動によってskillUserが死亡していたらreturnする
+    if (!canActByTurnState(skillUser, executingSkill)) {
+      return;
+    }
+
+    let skillTarget;
+
+    // ターゲットタイプに応じたターゲット決定処理
+    switch (executingSkill.targetType) {
+      case "all": {
+        const aliveMonsters = (executingSkill.targetTeam === "ally" ? skillUser.aliveAllies : skillUser.aliveEnemies).filter((monster) => !excludedTargets.has(monster));
+        if (aliveMonsters.length === 0) {
+          return;
+        }
+        for (const target of aliveMonsters) {
+          const eachTarget = resolveSubstituteTarget(target, executingSkill);
+          await processHit(skillUser, executingSkill, eachTarget, excludedTargets, killedByThisSkill, isProcessMonsterAction, damagedMonsters, isAIattack, MPused);
+        }
+        break;
+      }
+      case "single":
+        if (hit === 0) {
+          // 双撃などのfollowingの場合
+          if (executedSingleSkillTarget && executedSingleSkillTarget.length > 0) {
+            skillTarget = executedSingleSkillTarget[0];
+            if (!skillTarget) return;
+          } else {
+            // 最初のヒット時のみターゲットを決定
+            skillTarget = determineSingleTarget(assignedTarget, skillUser, executingSkill, excludedTargets);
+            if (!skillTarget) return;
+            skillTarget = resolveSubstituteTarget(skillTarget, executingSkill);
+            // 初回hitのみ実行 singleのみ、最終的なみがわり処理後のskillTargetをexecutedSingleSkillTargetに格納
+            if (executedSingleSkillTarget) {
+              executedSingleSkillTarget.push(skillTarget);
+            }
+          }
+          activeSingleTarget = skillTarget;
+        } else {
+          // 2回目以降のヒットの場合、最初のヒットで決定したターゲットを引き継ぐ
+          skillTarget = activeSingleTarget;
+          // ターゲットが死亡しているかリザオ等した場合に処理を中断
+          if (skillTarget.flags.isDead || excludedTargets.has(skillTarget)) {
+            return;
+          }
+        }
+        await processHit(skillUser, executingSkill, skillTarget, excludedTargets, killedByThisSkill, isProcessMonsterAction, damagedMonsters, isAIattack, MPused);
+        break;
+      case "random":
+        skillTarget = determineRandomTarget(assignedTarget, skillUser, executingSkill, excludedTargets, hit);
+        if (!skillTarget) return;
+        skillTarget = resolveSubstituteTarget(skillTarget, executingSkill);
+        await processHit(skillUser, executingSkill, skillTarget, excludedTargets, killedByThisSkill, isProcessMonsterAction, damagedMonsters, isAIattack, MPused);
+        break;
+      case "self":
+      case "field":
+        skillTarget = skillUser;
+        await processHit(skillUser, executingSkill, skillTarget, excludedTargets, killedByThisSkill, isProcessMonsterAction, damagedMonsters, isAIattack, MPused);
+        break;
+      case "dead":
+        skillTarget = assignedTarget;
+        await processHit(skillUser, executingSkill, skillTarget, excludedTargets, killedByThisSkill, isProcessMonsterAction, damagedMonsters, isAIattack, MPused);
+        break;
+      default:
+        console.error("無効なターゲットタイプ:", executingSkill.targetType);
+    }
+
+    await processMidHitFieldChecks();
+
+    // 死亡時発動能力の処理
+    await processDeathAction(skillUser, excludedTargets);
+
+    // もしexcludedTargetsにskillUserが含まれていたら、反射死と判定して次のヒットを実行せず終了
+    if (excludedTargets.has(skillUser)) {
+      return;
+    }
+
+    if (!(executingSkill.targetType === "all" && executingSkill.targetTeam === "enemy" && executingSkill.hitCount)) {
+      await sleep(70);
+    }
+  }
+}
+
+// 単体攻撃のターゲットを決定する関数
+function determineSingleTarget(target, skillUser, executingSkill, excludedTargets) {
+  const aliveMonsters = executingSkill.targetTeam === "ally" ? skillUser.aliveAllies : skillUser.aliveEnemies;
+  if (target && !excludedTargets.has(target) && aliveMonsters.includes(target)) {
+    return target;
+  }
+  return pickRandomValidTarget(aliveMonsters, excludedTargets);
+}
+
+function determineRandomTarget(target, skillUser, executingSkill, excludedTargets, currentHit) {
+  if (currentHit === 0) {
+    return determineSingleTarget(target, skillUser, executingSkill, excludedTargets);
+  }
+  const aliveMonsters = (executingSkill.targetTeam === "ally" ? skillUser.allies : skillUser.enemies).filter((monster) => !monster.flags.isDead);
+  return pickRandomValidTarget(aliveMonsters, excludedTargets);
+}
+
+function resolveSubstituteTarget(target, executingSkill) {
+  const isAllySupport = executingSkill.scalingStat === "none" && executingSkill.targetTeam === "ally";
+  if (target.flags.hasSubstitute && !executingSkill.ignoreSubstitute && !isAllySupport) {
+    return parties.flat().find((monster) => monster.monsterId === target.flags.hasSubstitute.targetMonsterId);
+  }
+  return target;
+}
+
+function pickRandomValidTarget(monsters, excludedTargets) {
+  const validTargets = monsters.filter((monster) => !excludedTargets.has(monster));
+  if (validTargets.length === 0) {
+    return null;
+  }
+  return validTargets[Math.floor(Math.random() * validTargets.length)];
+}
+
+// ヒット間の変身・蘇生封じ解除判定を実行する
+async function processMidHitFieldChecks() {
+  // 死亡時発動前なので、リザオ処理やゾンビ処理がまだ行われていないタイミング
+  // エルギ変身判定
+  for (const party of parties) {
+    const targetMonsters = party.filter(
+      (monster) => monster.name === "憎悪のエルギオス" && !monster.flags.hasTransformed && !monster.flags.isDead && !monster.flags.isZombie && monster.flags.transformationCount === 2,
+    );
+    for (const targetErugi of targetMonsters) {
+      await transformTyoma(targetErugi);
+    }
+  }
+
+  // シンリ解除
+  for (let i = 0; i < 2; i++) {
+    if (fieldState.completeDeathCount[i] > 0) {
+      for (const monster of parties[i]) {
+        // 生存しているあるいは亡者化予定のtargetから蘇生封じを削除
+        if ((!monster.flags.isDead || monster.flags.willZombify) && monster.buffs.reviveBlock && monster.buffs.reviveBlock.name === "竜衆の鎮魂") {
+          delete monster.buffs.reviveBlock;
+          await updateMonsterBuffsDisplay(monster);
+        }
+      }
+    }
+  }
+}
+
+// ==========================================
+// MARK: ヒット個別処理
+// ==========================================
+
+// ヒット処理を実行
+async function processHit(assignedSkillUser, executingSkill, assignedSkillTarget, excludedTargets, killedByThisSkill, isProcessMonsterAction, damagedMonsters, isAIattack, MPused) {
+  let skillTarget = assignedSkillTarget;
+  let skillUser = assignedSkillUser;
+  let isReflection = false;
+  let reflectionType = "yosoku";
+
+  // 対象が石化かつ、石化付与でもダメージなしいてはでもなければ無効化
+  if (skillTarget.buffs.stoned && !executingSkill.ignorePetrification && !executingSkill.appliedEffect?.stoned?.isGolden && !isNoDamageWaveSkill(executingSkill)) {
+    applyDamage(skillTarget, 0); // "ダメージを与えられない"メッセージを表示するため、displayMissではダメ
+    return;
+  }
+
+  // 特定系統のみを対象とするskill（弾かれた場合appliedEffectやactも実行しない）
+  if (executingSkill.targetRace && !skillTarget.race.includes(executingSkill.targetRace)) {
+    displayMiss(skillTarget);
+    return;
+  }
+
+  // ザキ処理
+  if (tryExecuteZaki(assignedSkillUser, assignedSkillTarget, skillUser, skillTarget, executingSkill, excludedTargets, killedByThisSkill)) {
+    return;
+  }
+
+  // ダメージなし特技は、みがわり処理後に種別無効処理・反射処理を行ってprocessAppliedEffectに送る
+  if (executingSkill.scalingStat === "none") {
+    await processNoDamageSkill(assignedSkillUser, skillUser, skillTarget, executingSkill, excludedTargets, killedByThisSkill);
+    return;
+  }
+
+  // みかわし・マヌーサ処理
+  if (isAvertableSkill(executingSkill)) {
+    const isMissed = checkEvasionAndDazzle(assignedSkillUser, executingSkill, skillTarget);
+    if (isMissed === "miss") {
+      applyDamage(skillTarget, 0);
+      return;
+    }
+  }
+
+  // 耐性処理
+  let resistance = calculateResistance(assignedSkillUser, executingSkill.element, skillTarget, fieldState.isDistorted, executingSkill);
+
+  // 吸収以外の場合に、種別無効処理と反射処理
+  let skillUserForAppliedEffect = skillUser;
+  let reflectionStrength = 1;
+  if (resistance !== -1) {
+    if (checkSkillTypeEvasion(skillUser, skillTarget, executingSkill, false)) {
+      return;
+    }
+
+    if (isSkillReflected(executingSkill, skillTarget)) {
+      isReflection = true;
+      resistance = 1;
+      addMirrorEffect(skillTarget.iconElementId);
+
+      // 予測のとき: skillUserはそのまま カンタのとき: skillUserをskillTargetに変更 target自身が打ち返す
+      const skillType = executingSkill.type === "notskill" ? "slash" : executingSkill.type;
+      const reflectionBuff = skillTarget.buffs[skillType + "Reflection"];
+      reflectionStrength = reflectionBuff.strength || 1;
+      if (reflectionBuff.isKanta) {
+        skillUser = skillTarget;
+        reflectionType = "kanta";
+      }
+      // バフは予測カンタにかかわらず反転
+      skillUserForAppliedEffect = skillTarget;
+      skillTarget = assignedSkillUser;
+    }
+  }
+
+  // ダメージ計算
+  const damageResult = calculateDamage(skillUser, assignedSkillUser, executingSkill, skillTarget, resistance, isProcessMonsterAction, false, isReflection, reflectionType, reflectionStrength, MPused);
+  const { isCriticalHit } = damageResult;
+
+  // 障壁処理
+  const { damage, reducedByElementalShield } = await applyElementalShield(skillTarget, executingSkill, damageResult.damage, isReflection);
+  const hasHitDamage = reducedByElementalShield || damage > 0;
+
+  // applyDamage実行前に、いては系によるリザオ解除を実行
+  if (hasHitDamage && executingSkill.waveEffect && skillTarget.buffs.autoRevive && !skillTarget.buffs.autoRevive.unDispellable) {
+    if (executingSkill.waveEffect === "divineWave" || !skillTarget.buffs.autoRevive.divineDispellable) {
+      delete skillTarget.buffs.autoRevive;
+    }
+  }
+
+  applyDamage(skillTarget, damage, resistance, false, reducedByElementalShield, isCriticalHit, isReflection, skillUser);
+
+  // 殴りによる眠り・混乱解除処理
+  removeSleepAndConfusionOnHit(skillTarget, executingSkill);
+
+  // wave系はtargetの死亡にかかわらずダメージ存在時に確実に実行(死亡時発動によるリザオ蘇生前に解除)
+  if (hasHitDamage) {
+    await processWaveEffect(skillTarget, executingSkill, true);
+  }
+  // それ以外の追加効果はtarget生存かつdamageが0超え(または障壁貫通)のときに実行
+  if (!skillTarget.flags.recentlyKilled && hasHitDamage) {
+    await processAppliedEffect(skillTarget, executingSkill, skillUserForAppliedEffect, true, isReflection);
+  }
+
+  // monsterActionまたはAI追撃のとき、反撃対象にする monsterIdがkey, 受けたskillInfoがvalue
+  if ((isProcessMonsterAction || isAIattack) && hasHitDamage) {
+    damagedMonsters[skillTarget.monsterId] = damagedMonsters[skillTarget.monsterId] || [];
+    if (!damagedMonsters[skillTarget.monsterId].includes(executingSkill)) {
+      damagedMonsters[skillTarget.monsterId].push(executingSkill);
+    }
+  }
+
+  // 与ダメージ依存HP/MP吸収・累計与ダメージ記録
+  if (!isReflection && resistance !== -1 && damage > 0) {
+    if (executingSkill.HPabsorptionRatio) {
+      const absorptionAmount = Math.floor(damage * executingSkill.HPabsorptionRatio);
+      applyDamage(skillUser, absorptionAmount, -1);
+    }
+    if (executingSkill.MPabsorptionRatio) {
+      const absorptionAmount = Math.floor(damage * executingSkill.MPabsorptionRatio);
+      applyDamage(skillTarget, absorptionAmount, 1, true);
+      applyDamage(skillUser, absorptionAmount, -1, true);
+    }
+    if (skillUser.name === "殺りくの神ダークドレアム" && !skillUser.flags.hasTransformed && Object.prototype.hasOwnProperty.call(skillUser.flags, "damageDealt")) {
+      skillUser.flags.damageDealt += damage;
+    }
+  }
+
+  // ダメージと付属act処理直後にrecentlyを持っている敵を、渡されてきたexcludedTargetsに追加して回収
+  checkRecentlyKilledFlag(skillUser, executingSkill, skillTarget, excludedTargets, killedByThisSkill, isReflection);
+}
+
+// ダメージなし特技のヒット処理
+async function processNoDamageSkill(assignedSkillUser, skillUser, skillTarget, executingSkill, excludedTargets, killedByThisSkill) {
+  if (checkSkillTypeEvasion(skillUser, skillTarget, executingSkill, true)) {
+    return;
+  }
+
+  let isReflection = false;
+  if (isSkillReflected(executingSkill, skillTarget)) {
+    isReflection = true;
+    addMirrorEffect(skillTarget.iconElementId);
+    // 全ての場合でカンタと同様に、skillUserとskillTargetを入れ替え (applyBuff内での耐性処理のため)
+    skillUser = skillTarget;
+    skillTarget = assignedSkillUser;
+  }
+
+  await processWaveEffect(skillTarget, executingSkill, false);
+  await processAppliedEffect(skillTarget, executingSkill, skillUser, false, isReflection);
+
+  // damageなしactで死亡時も死亡時発動等を実行するため、recentlyを持っている敵を回収
+  checkRecentlyKilledFlag(skillUser, executingSkill, skillTarget, excludedTargets, killedByThisSkill, isReflection);
+  // 供物対応: actでネルを死亡させた場合、skillTarget以外なのでrecentlyが回収できないのを防止
+  for (const party of parties) {
+    for (const monster of party) {
+      checkRecentlyKilledFlag(null, executingSkill, monster, excludedTargets, killedByThisSkill, isReflection);
+    }
+  }
+}
+
+// ザキ判定処理（即死成功してヒット処理を終了する場合は true を返す）
+function tryExecuteZaki(assignedSkillUser, assignedSkillTarget, skillUser, skillTarget, executingSkill, excludedTargets, killedByThisSkill) {
+  if (!Object.prototype.hasOwnProperty.call(executingSkill, "zakiRate")) {
+    return false;
+  }
+
+  const zakiResistance = calculateResistance(assignedSkillUser, "zaki", assignedSkillTarget);
+  let zakiTarget = assignedSkillTarget;
+  let isZakiReflection = false;
+
+  if (isSkillReflected(executingSkill, skillTarget)) {
+    zakiTarget = assignedSkillUser;
+    isZakiReflection = true;
+  }
+
+  if (!zakiTarget.flags.isDead) {
+    if (Math.random() < zakiResistance * executingSkill.zakiRate) {
+      if (isZakiReflection) addMirrorEffect(assignedSkillTarget.iconElementId);
+      handleDeath(zakiTarget, false, isZakiReflection, null);
+      if (!isZakiReflection) displayMessage(`${zakiTarget.name}の`, "いきのねをとめた!!");
+      checkRecentlyKilledFlag(skillUser, executingSkill, zakiTarget, excludedTargets, killedByThisSkill, isZakiReflection);
+      return true;
+    } else if (executingSkill.scalingStat === "none") {
+      displayMiss(zakiTarget);
+    }
+  }
+  return false;
+}
+
+// 種別無効（回避）判定を行い、回避時はダメージ0表示を実行する
+function checkSkillTypeEvasion(skillUser, skillTarget, executingSkill, ignoreIfWave = false) {
+  if (executingSkill.targetTeam !== "enemy" || executingSkill.ignoreTypeEvasion) {
+    return false;
+  }
+  if (ignoreIfWave && executingSkill.waveEffect) {
+    return false;
+  }
+
+  const isSkillEvaded = skillTarget.buffs.skillEvasion && executingSkill.type !== "notskill" && Math.random() < skillTarget.buffs.skillEvasion.strength;
+  const isSpecificTypeEvaded = skillTarget.buffs[executingSkill.type + "Evasion"] && !skillTarget.buffs.skillEvasion;
+
+  if (isSkillEvaded || isSpecificTypeEvaded) {
+    console.log(`${skillUser.name}の${skillTarget.name}に対する${executingSkill.name}は種別無効により回避`);
+    applyDamage(skillTarget, 0);
+    return true;
+  }
+  return false;
+}
+
+function checkEvasionAndDazzle(skillUser, executingSkill, skillTarget) {
+  // マヌーサ処理
+  if (skillUser.buffs.dazzle && !executingSkill.ignoreDazzle) {
+    if (Math.random() < 0.36) {
+      console.log(`${skillTarget.name}はマヌーサで攻撃を外した！`);
+      return "miss";
+    }
+  }
+  // みかわし処理 混乱は不明だが眠りマヒは確実にみかわし0 ref: 天使の理
+  if (!executingSkill.ignoreEvasion && !skillTarget.buffs.fear && !skillTarget.buffs.sealed && !skillTarget.buffs.tempted && !hasAbnormalityOfAINormalAttack(skillTarget)) {
+    // みかわしバフ
+    if (skillTarget.buffs.dodgeBuff) {
+      if (Math.random() < skillTarget.buffs.dodgeBuff.strength) {
+        console.log(`${skillTarget.name}はタップで攻撃をかわした！`);
+        return "miss";
+      }
+    }
+    // 素早さによる回避 通常時はtargetが早いほど回避する
+    else {
+      // const speedRatio = skillTarget.currentStatus.spd / skillUser.currentStatus.spd;
+      const speedRatio = fieldState.isReverse ? skillUser.currentStatus.spd / skillTarget.currentStatus.spd : skillTarget.currentStatus.spd / skillUser.currentStatus.spd;
+      let evasionRate = 0;
+      if (fieldState.isReverse) {
+        // 全体的に控えめに調整
+        if (speedRatio >= 1 && speedRatio < 1.5) {
+          evasionRate = 0; // 下方修正
+        } else if (speedRatio >= 1.5 && speedRatio < 1.75) {
+          evasionRate = 0.05;
+        } else if (speedRatio >= 1.75 && speedRatio < 2) {
+          evasionRate = 0.1;
+        } else if (speedRatio >= 2 && speedRatio < 2.5) {
+          evasionRate = 0.15;
+        } else if (speedRatio >= 2.5 && speedRatio < 3) {
+          evasionRate = 0.2;
+        } else if (speedRatio >= 3) {
+          evasionRate = 0.3;
+        }
+      } else {
+        if (speedRatio >= 1 && speedRatio < 1.5) {
+          evasionRate = 0.008; // 下方修正
+        } else if (speedRatio >= 1.5 && speedRatio < 1.75) {
+          evasionRate = 0.15;
+        } else if (speedRatio >= 1.75 && speedRatio < 2) {
+          evasionRate = 0.25;
+        } else if (speedRatio >= 2 && speedRatio < 2.5) {
+          evasionRate = 0.3;
+        } else if (speedRatio >= 2.5 && speedRatio < 3) {
+          evasionRate = 0.4;
+        } else if (speedRatio >= 3) {
+          evasionRate = 0.5;
+        }
+      }
+
+      if (Math.random() < evasionRate) {
+        console.log(`${skillTarget.name}は素早さ差で攻撃をかわした！`);
+        return "miss";
+      }
+    }
+  }
+  // みかわし・マヌーサ処理が適用されなかった場合
+  return "hit";
+}
+
+async function processWaveEffect(buffTarget, executingSkill, isDamageExisting = false) {
+  const isDivine = {
+    divineWave: true,
+    disruptiveWave: false,
+  }[executingSkill.waveEffect];
+  if (isDivine === undefined) return;
+  await executeWave(buffTarget, isDivine, isDamageExisting);
+}
+
+// AppliedEffect（バフ付与・特殊効果・act）処理
+async function processAppliedEffect(buffTarget, executingSkill, skillUser, isDamageExisting, isReflection) {
+  if (executingSkill.appliedEffect) {
+    applyBuff(buffTarget, structuredClone(executingSkill.appliedEffect), skillUser, isReflection, false, isDamageExisting);
+  }
+
+  let isBuffTargetChanged = false;
+  let isSkillUserChanged = false;
+
+  // フィールド変化
+  if (executingSkill.fieldEffect) {
+    await changeField(executingSkill.fieldEffect.type, executingSkill.fieldEffect.turns);
+  }
+
+  // みがわり実行
+  if (executingSkill.substituteParams) {
+    const effect = executingSkill.substituteParams;
+    if (!effect.condition || effect.condition(skillUser, buffTarget)) {
+      const isAll = effect.scope === "all";
+      const target = isAll ? null : buffTarget;
+      applySubstitute(skillUser, target, isAll, effect.isCover ?? false);
+
+      isSkillUserChanged = true;
+      if (!isAll && buffTarget) {
+        isBuffTargetChanged = true;
+      }
+    }
+  }
+
+  // くじけぬ解除実行
+  if (executingSkill.removeUnbreakableRate && buffTarget.buffs.isUnbreakable !== undefined && !buffTarget.flags.isDead && !buffTarget.flags.isZombie) {
+    if (Math.random() < executingSkill.removeUnbreakableRate) {
+      delete buffTarget.buffs.isUnbreakable;
+      isBuffTargetChanged = true;
+    }
+  }
+
+  // ため解除実行（亡者も適用対象とした）
+  if (executingSkill.tensionClearProbability && !buffTarget.flags.isDead) {
+    if (Math.random() < executingSkill.tensionClearProbability) {
+      for (const buffName of ["powerCharge", "manaBoost", "breathCharge"]) {
+        const buff = buffTarget.buffs[buffName];
+        if (buff && !buff.immuneToTensionClear) {
+          delete buffTarget.buffs[buffName];
+          isBuffTargetChanged = true;
+        }
+      }
+    }
+  }
+
+  // 昇天実行
+  if (executingSkill.isAscensionSkill) {
+    if (executingSkill.targetType === "all" && executingSkill.targetTeam === "ally" && !isReflection && buffTarget === skillUser) {
+      displayMiss(buffTarget);
+    } else if (ascension(buffTarget)) {
+      isBuffTargetChanged = true;
+    }
+  }
+
+  // 蘇生実行
+  if (executingSkill.reviveParams) {
+    await executeReviveSkill(skillUser, buffTarget, executingSkill);
+  }
+
+  // 回復実行
+  if (executingSkill.healParams) {
+    const { minInt, minIntHealAmount, maxInt, maxIntHealAmount, skillPlus = 1.15 } = executingSkill.healParams;
+    executeHealSkill(skillUser, buffTarget, minInt, minIntHealAmount, maxInt, maxIntHealAmount, skillPlus);
+  }
+
+  // 光のはどう実行（回復実行→光のはどう実行とすることで、回復封じ付与時は回復しないようにする）
+  if (executingSkill.hasRadiantWave) {
+    await executeRadiantWave(buffTarget, false, true, false); // 特技での実行時はマソ確定解除 ミス表示あり
+  }
+  // ミス表示なし（神秘のはごろも等）
+  if (executingSkill.clearSealed && buffTarget.buffs.sealed) {
+    delete buffTarget.buffs.sealed;
+    isBuffTargetChanged = true;
+  }
+  // ミス表示なし（防壁系・ハザードウェポン等）
+  if (executingSkill.clearMaso && buffTarget.buffs.maso && buffTarget.buffs.maso.strength < 5) {
+    delete buffTarget.buffs.maso;
+    isBuffTargetChanged = true;
+  }
+
+  // act処理を行い、barなどを更新
+  if (executingSkill.act) {
+    await executingSkill.act(skillUser, buffTarget);
+    updateCurrentStatus(skillUser);
+    updateCurrentStatus(buffTarget);
+    isSkillUserChanged = true;
+    isBuffTargetChanged = true;
+  }
+
+  // バフが変更された場合のみバフ表示を更新
+  if (isSkillUserChanged) {
+    await updateMonsterBuffsDisplay(skillUser);
+  }
+  if (isBuffTargetChanged) {
+    await updateMonsterBuffsDisplay(buffTarget);
+  }
+}
+
+// スキル完了後のafterEffectsを付与する
+async function applyAfterEffects(skillUser, currentSkill) {
+  const afterEffects = currentSkill.afterEffects;
+  if (!afterEffects || !canActByTurnState(skillUser, currentSkill)) {
+    return;
+  }
+
+  if (afterEffects.allies) {
+    await sleep(150);
+    for (const buffTarget of skillUser.allies) {
+      applyBuff(buffTarget, structuredClone(afterEffects.allies), skillUser);
+    }
+  }
+  if (afterEffects.enemies) {
+    await sleep(150);
+    for (const buffTarget of skillUser.enemies) {
+      applyBuff(buffTarget, structuredClone(afterEffects.enemies), skillUser);
+    }
+  }
+  // 全体→selfの順（精霊の愛用）
+  if (afterEffects.self) {
+    await sleep(150);
+    applyBuff(skillUser, structuredClone(afterEffects.self), skillUser);
+  }
+}
+
+// 殴りによる眠り・混乱解除処理
+function removeSleepAndConfusionOnHit(skillTarget, executingSkill) {
+  if (!isAvertableSkill(executingSkill)) return;
+
+  if (skillTarget.buffs.asleep && Math.random() < 0.6 && !executingSkill.appliedEffect?.asleep) {
+    delete skillTarget.buffs.asleep;
+    updateMonsterBuffsDisplay(skillTarget);
+    displayMessage(`${skillTarget.name}は`, `目をさました！`);
+    console.log(`${skillTarget.name}は殴られて目をさました！`);
+  }
+  if (skillTarget.buffs.confused && Math.random() < 0.6 && !executingSkill.appliedEffect?.confused) {
+    delete skillTarget.buffs.confused;
+    updateMonsterBuffsDisplay(skillTarget);
+    displayMessage(`${skillTarget.name}は`, `われにかえった！`);
+    console.log(`${skillTarget.name}はわれにかえった！`);
+  }
+}
+
+// ==========================================
+// MARK: ダメージ・回復・耐性
+// ==========================================
+
+function calculateDamage(
+  skillUser,
+  assignedSkillUser,
+  executingSkill,
+  skillTarget,
+  resistance,
+  isProcessMonsterAction = false,
+  isSimulatedCalculation = false,
+  isReflection = false,
+  reflectionType = null,
+  reflectionStrength = 1,
+  MPused = null,
+) {
+  let baseDamage = 0;
+  let randomMultiplier = 1;
+  let damage = 0;
+  let isCriticalHit = false;
+  if (executingSkill.scalingStat === "fix") {
+    baseDamage = executingSkill.damage;
+    if (!executingSkill.isFixedDamage) {
+      if (executingSkill.damageByLevel) {
+        randomMultiplier = Math.floor(Math.random() * 21) * 0.01 + 0.9;
+      } else {
+        randomMultiplier = Math.floor(Math.random() * 11) * 0.01 + 0.95;
+      }
+    }
+  } else if (executingSkill.scalingStat === "MP") {
+    // マダンテ系 呪文会心なし 乱数なし メタルボディの消費MP増加では増えない 連携倍率乗らない
+    const MPbase = MPused === null ? calculateMPcost(skillUser, executingSkill) : MPused;
+    baseDamage = Math.floor(executingSkill.MPDamageRatio * MPbase);
+  } else if (executingSkill.ratio) {
+    const status = {
+      atk: skillUser.currentStatus.atk,
+      def: skillUser.currentStatus.def,
+      spd: skillUser.currentStatus.spd,
+      int: skillUser.currentStatus.int,
+    }[executingSkill.scalingStat];
+
+    // 魅了判定と超ドレアム判定 以下targetDefを用いる
+    let targetDef = skillTarget.currentStatus.def;
+    if (skillTarget.buffs.tempted) {
+      targetDef = 1;
+    } else if (skillUser.name === "殺りくの神ダークドレアム") {
+      targetDef *= 0.5;
+    }
+
+    // 会心の一撃判定
+    let critRate = executingSkill.critRate;
+    if (critRate !== undefined) {
+      // critRateが存在する場合
+      isCriticalHit = Math.random() < critRate;
+    } else if (executingSkill.scalingStat !== "int" && !isSimulatedCalculation) {
+      // critRateが存在せず、scalingStatがint(賢さ物理)ではない場合
+      isCriticalHit = Math.random() < 0.009;
+    }
+
+    if (isCriticalHit) {
+      // 会心の一撃成功時 (呪文暴走は別処理)
+      baseDamage = status;
+      randomMultiplier = Math.floor(Math.random() * 11) * 0.01 + 0.95;
+      if (skillUser.gear?.name === "魔神のかなづち") {
+        baseDamage *= 2;
+      } else if (skillUser.gear?.name === "ボーンクラッシャー") {
+        baseDamage *= 1.5;
+      }
+      if (!isSimulatedCalculation) console.log("かいしんのいちげき");
+    } else {
+      // 会心の一撃が発生しない場合
+      const statusRatio = targetDef / status;
+
+      if (statusRatio >= 0 && statusRatio < 1.75) {
+        // 割った値が0以上1.75未満の場合
+        baseDamage = status / 2 - targetDef / 4;
+        if (!isSimulatedCalculation) {
+          const randomOffset = (Math.random() * baseDamage) / 8 - baseDamage / 16 + Math.random() * 2 - 1;
+          baseDamage = Math.floor(baseDamage + randomOffset);
+        }
+      } else if (statusRatio >= 1.75 && statusRatio < 2) {
+        // 割った値が1.75以上2未満の場合
+        if (Math.random() < 0.75) {
+          baseDamage = Math.floor(Math.random() * (status / 16));
+        }
+      } else {
+        // 割った値が2以上の場合
+        if (Math.random() < 0.5) {
+          baseDamage = 1;
+        }
+      }
+    }
+    baseDamage *= executingSkill.ratio;
+  } else if (executingSkill.scalingStat === "int") {
+    // 賢さ物理はratio判定に分岐済
+    const { minInt, maxInt, minIntDamage, maxIntDamage } = executingSkill;
+    const int = skillUser.currentStatus.int;
+    if (int <= minInt) {
+      baseDamage = minIntDamage;
+    } else if (int >= maxInt) {
+      baseDamage = maxIntDamage;
+    } else {
+      baseDamage = Math.floor(((int - minInt) * (maxIntDamage - minIntDamage)) / (maxInt - minInt)) + Number(minIntDamage);
+    }
+    // 特技プラスと賢さ差ボーナスを乗算
+    const intDiff = skillUser.currentStatus.int - skillTarget.currentStatus.int;
+    const intBonus = intDiff >= 150 ? 1.25 : intDiff > 0 ? 1.09 + Math.floor(intDiff / 10) * 0.01 : 1;
+    baseDamage *= executingSkill.skillPlus * intBonus;
+    // 乗算ではなく加算となる特技プラスの場合
+    if (executingSkill.skillPlusFlat) {
+      baseDamage += executingSkill.skillPlusFlat;
+    }
+    randomMultiplier = Math.floor(Math.random() * 11) * 0.01 + 0.95;
+    // int依存で呪文会心がないもの
+    const noSpellSurgeList = [
+      "カオスストーム",
+      "クラックストーム",
+      "滅びの呪文",
+      "サイコストーム",
+      "メラゾストーム",
+      "メラゾスペル",
+      "メテオ",
+      "マヒャドストーム",
+      "メドローア",
+      "リーサルウェポン",
+      "破壊の魔砲",
+      "魔弾の流星",
+      "催眠の邪弾",
+      "奇襲の邪弾",
+      "闇討ちの魔弾",
+      "海冥の浸食",
+      "アルマゲスト",
+      "報復の大嵐",
+      "クラウンスパーク",
+      "グレイシャルサマー",
+    ];
+    if (executingSkill.type === "spell" && !noSpellSurgeList.includes(executingSkill.name) && !isSimulatedCalculation) {
+      isCriticalHit = Math.random() < 0.009;
+      if (isCriticalHit) {
+        // 暴走成功時
+        baseDamage *= 1.6;
+        console.log("呪文がぼうそうした");
+      }
+    }
+  }
+  // randomMultiplierを各所で設定(または初期値1) 実際のダメ計の場合のみ乱数をかける randomOffsetのみシミュレーション時以外の乱数振れ幅を既に設定済
+  if (!isSimulatedCalculation) {
+    damage = baseDamage * randomMultiplier;
+  } else {
+    damage = baseDamage;
+  }
+
+  // 反射倍率
+  if (isReflection) {
+    damage *= reflectionStrength;
+  }
+
+  // 会心完全ガード
+  if (isCriticalHit && skillTarget.buffs.criticalGuard) {
+    damage = 0;
+    console.log("会心完全ガード");
+  }
+
+  // 魔神斬りミス処理
+  if (executingSkill.missRate && Math.random() < executingSkill.missRate) {
+    damage = 0;
+  }
+
+  // 弱点1.8倍処理
+  if (resistance === 1.5 && executingSkill.hasEnhancedWeakness) {
+    damage *= 1.2;
+  }
+
+  // 種族数依存処理 反射時も元のskillUserを参照 対象系統が使用者含め0体の場合はダメージ1倍(本来はミスか？)
+  if (executingSkill.sameRaceDamageBonus) {
+    const sameRaceCount = countSameRaceMonsters(assignedSkillUser, executingSkill.sameRaceDamageBonus);
+    damage *= sameRaceCount || 1;
+  }
+
+  let masoDamageMultiplier = 1;
+  let abnormalityDamageMultiplier = 1;
+  // マソ深度特効 TODO: 反射時の対応
+  if (executingSkill.masoMultiplier && skillTarget.buffs.maso) {
+    const masoDepth = skillTarget.buffs.maso.strength === 5 ? 4 : skillTarget.buffs.maso.strength;
+    masoDamageMultiplier = executingSkill.masoMultiplier[masoDepth];
+  }
+  // skill特有の特殊計算 状態異常特効
+  if (executingSkill.abnormalityMultiplier) {
+    const mults = executingSkill.abnormalityMultiplier;
+    const targetBuffs = skillTarget.buffs;
+    for (const id in mults) {
+      // ターゲットがバフを持っており、かつ現在の最大値より大きい場合のみ更新
+      if (targetBuffs[id] && mults[id] > abnormalityDamageMultiplier) {
+        abnormalityDamageMultiplier = mults[id];
+      }
+    }
+  }
+  // どちらか高い方を適用
+  damage *= Math.max(masoDamageMultiplier, abnormalityDamageMultiplier);
+
+  // 耐性処理
+  damage *= resistance;
+
+  // ぼうぎょ
+  if (!executingSkill.ignoreGuard && skillTarget.flags.guard) {
+    damage *= 0.5;
+  }
+
+  // 連携
+  if (!isSimulatedCalculation && isProcessMonsterAction && executingSkill.scalingStat !== "MP") {
+    const cooperationDamageMultiplier = {
+      1: 1,
+      2: 1.2,
+      3: 1.3,
+      4: 1.4,
+      5: 1.5,
+      6: 1.5,
+    };
+    const multiplier = cooperationDamageMultiplier[fieldState.cooperation.count] || 1;
+    damage *= multiplier;
+  }
+
+  // 乗算バフ
+  // バイキ
+  if (skillUser.buffs.baiki && executingSkill.scalingStat === "atk" && !executingSkill.ignoreBaiki) {
+    // strengthの値に応じた倍率を定義 (strength + 2 をkey)
+    const strengthMultipliersForBaiki = {
+      0: 0.6, // -2 + 2
+      1: 0.8, // -1 + 2
+      3: 1.2, //  1 + 2
+      4: 1.4, //  2 + 2
+    };
+    // strengthの値に対応する倍率を取得する
+    const strengthKey = skillUser.buffs.baiki.strength + 2;
+    const BaikiMultiplier = strengthMultipliersForBaiki[strengthKey];
+    if (BaikiMultiplier) {
+      damage *= BaikiMultiplier;
+    }
+  }
+
+  // 力溜め系 カンタ系で反射して撃っているとき無効化
+  if (!(isReflection && reflectionType === "kanta")) {
+    // 魔力覚醒 int依存以外も増加
+    if (!executingSkill.ignoreManaBoost && executingSkill.type === "spell" && !executingSkill.MPDamageRatio) {
+      if (skillUser.buffs.manaBoost) {
+        damage *= skillUser.buffs.manaBoost.strength;
+      } else if (skillUser.buffs.manaReduction) {
+        damage *= skillUser.buffs.manaReduction.strength;
+      }
+    }
+    // 力ため 斬撃体技踊りまたは通常攻撃(現状全ての通常攻撃変化に有効)
+    if (!executingSkill.ignorePowerCharge && (executingSkill.type === "notskill" || executingSkill.type === "slash" || executingSkill.type === "martial" || executingSkill.type === "dance")) {
+      if (skillUser.buffs.powerCharge) {
+        damage *= skillUser.buffs.powerCharge.strength;
+      } else if (skillUser.buffs.powerWeaken) {
+        damage *= skillUser.buffs.powerWeaken.strength;
+      }
+    }
+    // 息を吸い込む
+    if (skillUser.buffs.breathCharge && executingSkill.type === "breath") {
+      damage *= skillUser.buffs.breathCharge.strength;
+    }
+  }
+
+  // コツ系
+  if (skillUser.buffs.breathEnhancement && executingSkill.type === "breath") {
+    damage *= 1.15;
+  }
+  // 属性コツ
+  if (skillUser.buffs.elementEnhancement && executingSkill.type === "spell" && skillUser.buffs.elementEnhancement.element === executingSkill.element) {
+    damage *= 1.15;
+  }
+
+  // 乗算デバフ
+  // 魔防・斬撃・体技・息防御
+  const barrierTypes = {
+    spell: "spellBarrier",
+    slash: "slashBarrier",
+    martial: "martialBarrier",
+    breath: "breathBarrier",
+  };
+  const barrierType = barrierTypes[executingSkill.type];
+  if (skillTarget.buffs[barrierType] && !executingSkill.ignoreBarrier && !(executingSkill.critRate && isCriticalHit)) {
+    // 確定会心系で会心が出た場合は防御バフ無視
+    // strengthの値に応じた倍率を定義
+    const strengthMultipliers = {
+      0: 2, // -2
+      1: 1.5, // -1
+      3: 0.5, // 1
+      4: 0.25, // 2
+    };
+    // strengthの値に対応する倍率を取得する
+    const strengthKey = skillTarget.buffs[barrierType].strength + 2;
+    const BarrierMultiplier = strengthMultipliers[strengthKey];
+    damage *= BarrierMultiplier;
+  }
+
+  // 反射以外の場合にメタル処理
+  if (!isReflection) {
+    damage = applyMetalReduction(damage, skillTarget, skillUser, true);
+  }
+
+  // ダメージ軽減
+  if (skillTarget.buffs.protection) {
+    const strength = skillTarget.buffs.protection.strength;
+    // 不滅のたましい・業炎の加護は強制的に0とする
+    if (strength >= 1) {
+      damage = 0;
+    } else if (!executingSkill.ignoreProtection) {
+      damage *= 1 - strength;
+    }
+  }
+  // クリミス
+  if (skillTarget.buffs.crimsonMist) {
+    damage *= 1 + skillTarget.buffs.crimsonMist.strength;
+  }
+  // ポセイドンダメージ軽減
+  if (skillTarget.buffs.poseidonProtection) {
+    damage *= 1 - skillTarget.buffs.poseidonProtection.strength;
+  }
+
+  // 特技の種族特効 反射には乗らない
+  if (!isReflection && executingSkill.raceBane && executingSkill.raceBane.some((targetRace) => skillTarget.race.includes(targetRace))) {
+    damage *= executingSkill.raceBaneMultiplier;
+  }
+  // みがわり特効
+  if (executingSkill.substituteMultiplier && skillTarget.flags.isSubstituting) {
+    damage *= executingSkill.substituteMultiplier;
+  }
+
+  // anchorBonus
+  if (executingSkill.anchorBonus) {
+    const skillUserIndex = turnOrder.indexOf(skillUser);
+    // skillUserIndexより後の要素を取得
+    const laterMonsters = turnOrder.slice(skillUserIndex + 1);
+
+    // 後の要素が存在しない、または存在したとしても全てが行動予定にないとき
+    if (laterMonsters.length === 0 || laterMonsters.every((element) => element.commandInput === "skipThisTurn")) {
+      damage *= executingSkill.anchorBonus;
+    }
+  }
+
+  // HP割合依存
+  if (executingSkill.damageByHpPercent) {
+    damage *= skillUser.currentStatus.HP / skillUser.defaultStatus.HP;
+  }
+  // HP割合反転依存
+  if (executingSkill.lowHpDamageMultiplier) {
+    damage *= -(skillUser.currentStatus.HP / skillUser.defaultStatus.HP) + 2;
+  }
+  // skill特有の特殊計算（反射特効含む）
+  if (executingSkill.damageMultiplier) {
+    damage *= executingSkill.damageMultiplier(skillUser, skillTarget, isReflection) || 1;
+  }
+
+  // 乗算装備
+  if (skillTarget.gear?.name === "トリリオンダガー") {
+    damage *= 1.3;
+  }
+  if (skillTarget.gear?.name === "ファラオの腕輪" && skillTarget.race.includes("ゾンビ")) {
+    damage *= 2;
+  }
+
+  // 以下加算処理
+  let damageModifier = 0;
+
+  // skillUser対象バフ
+  // 装備 錬金が一意に定まるように注意
+  if (skillUser.gear) {
+    const gearName = skillUser.gear.name;
+    // 装備本体 - 竜神のツメ
+    if (gearName === "竜神のツメ" && (skillTarget.race.includes("???") || skillTarget.race.includes("ドラゴン"))) {
+      damageModifier += 0.1;
+    }
+    // 装備本体 - ドラゴンクロー
+    if (gearName === "ドラゴンクロー" && skillTarget.race.includes("ドラゴン")) {
+      damageModifier += 0.17;
+    }
+    // 装備本体 - 強戦士ハート・闇
+    if (gearName === "強戦士ハート・闇" && skillUser.race.includes("悪魔") && executingSkill.type === "spell") {
+      damageModifier += 0.15;
+    }
+    // 装備本体 - 武闘家ハート・鋼
+    if (gearName === "武闘家ハート・鋼" && skillUser.race.includes("物質") && executingSkill.type === "martial") {
+      damageModifier += 0.2;
+    }
+    // 装備本体 - 武闘家ハート・竜
+    if (gearName === "武闘家ハート・竜" && skillUser.race.includes("ドラゴン") && executingSkill.type === "martial") {
+      damageModifier += 0.2;
+    }
+    // 装備本体&錬金 - かがやく魔神剣
+    if (gearName === "かがやく魔神剣" && executingSkill.type === "slash") {
+      damageModifier += 0.05;
+      if (skillTarget.race.includes("???")) {
+        damageModifier += 0.1;
+      }
+    }
+    // 装備錬金 - 砕き昇天のドラゴン息10, ギラ息10, 体技5%錬金
+    if (gearName === "心砕きのヤリ" || gearName === "昇天のヤリ") {
+      if (skillUser.race.includes("ドラゴン")) {
+        if (executingSkill.type === "breath") {
+          damageModifier += 0.1;
+        }
+      } else if (skillUser.race.includes("スライム")) {
+        if (executingSkill.type === "breath" && executingSkill.element === "thunder") {
+          damageModifier += 0.1;
+        }
+      } else if (executingSkill.type === "martial") {
+        damageModifier += 0.05;
+      }
+    }
+    // 装備錬金 - 竜神のツメ
+    if (gearName === "竜神のツメ") {
+      if (executingSkill.type === "slash" && executingSkill.element === "wind") {
+        // バギ斬撃10%
+        damageModifier += 0.1;
+      } else if (!["魔獣", "ドラゴン", "物質", "ゾンビ"].some((targetRace) => skillUser.race.includes(targetRace)) && executingSkill.type === "slash") {
+        // 竜神のツメの斬撃5%錬金(S5%錬金対象の系統を除く) todo: 本当は魔獣パの狭間は系統S錬金なので非適用、スラパの狭間には適用すべき
+        damageModifier += 0.05;
+      }
+    }
+    // 装備錬金 - 源氏小手の体技5%斬撃3%錬金
+    if (gearName === "源氏の小手") {
+      if (executingSkill.type === "martial") {
+        damageModifier += 0.05;
+      } else if (executingSkill.type === "slash") {
+        damageModifier += 0.03;
+      }
+    }
+    // 装備錬金 - 水着の真夏の誘惑とバギ呪文10
+    if (gearName === "あぶない水着") {
+      if (executingSkill.name === "真夏の誘惑") {
+        damageModifier += 0.25;
+      } else if (skillUser.name === "涼風の魔女グレイツェル" && executingSkill.type === "spell" && executingSkill.element === "wind") {
+        damageModifier += 0.1;
+      }
+    }
+    // 装備錬金 - 金槌踊り3%
+    if (gearName === "魔神のかなづち" && executingSkill.type === "dance") {
+      damageModifier += 0.03;
+    }
+    // 装備錬金 - 系統爪超魔王錬金
+    if (gearName === "系統爪超魔王錬金" && skillTarget.race.includes("超魔王")) {
+      damageModifier += 0.3;
+    }
+    // 装備錬金 - おうごんのツメ ゾンビ息10%
+    if (gearName === "おうごんのツメ" && skillUser.race.includes("ゾンビ") && executingSkill.type === "breath") {
+      damageModifier += 0.1;
+    }
+    // 装備錬金 - ハザードネイルのあらしの乱舞25・バギ呪文10
+    if (gearName === "ハザードネイル") {
+      if (executingSkill.name === "あらしの乱舞") {
+        damageModifier += 0.25;
+      } else if (skillUser.name === "凶ライオネック" && executingSkill.type === "spell" && executingSkill.element === "wind") {
+        damageModifier += 0.1;
+      }
+    }
+    // 装備錬金 - ギラ杖
+    if (gearName === "いかずちの杖") {
+      if (executingSkill.name === "ギラマータ") {
+        damageModifier += 0.32;
+      } else if (executingSkill.type === "spell" && executingSkill.element === "thunder") {
+        damageModifier += 0.27;
+      }
+    }
+    // 装備錬金 - イオ杖
+    if (gearName === "賢者の杖") {
+      if (executingSkill.name === "イオマータ") {
+        damageModifier += 0.32;
+      } else if (executingSkill.type === "spell" && executingSkill.element === "io") {
+        damageModifier += 0.27;
+      }
+    }
+    // 装備錬金 - ドルマ杖
+    if (gearName === "まがんの杖") {
+      if (executingSkill.name === "ドルモーア") {
+        damageModifier += 0.37;
+      } else if (executingSkill.type === "spell" && executingSkill.element === "dark") {
+        damageModifier += 0.27;
+      }
+    }
+    // 装備錬金 - にちりんこん
+    if (gearName === "にちりんのこん") {
+      if (executingSkill.element === "light") {
+        damageModifier += 0.15;
+        if (executingSkill.type === "spell" || executingSkill.type === "breath") {
+          damageModifier += 0.1;
+        }
+      }
+    }
+    // 装備錬金 - デイン杖
+    if (gearName === "ようせいの杖" && executingSkill.type === "spell" && executingSkill.element === "light") {
+      damageModifier += 0.23;
+    }
+    // 装備錬金 - メラ杖
+    if (gearName === "マグマの杖" && executingSkill.type === "spell" && executingSkill.element === "fire") {
+      damageModifier += 0.21;
+    }
+    // 装備錬金 - ヒャド杖
+    if (gearName === "うみなりの杖" && executingSkill.type === "spell" && executingSkill.element === "ice") {
+      damageModifier += 0.23;
+    }
+    // 装備錬金 - ヒャド杖悪魔錬金
+    if (gearName === "うみなりの杖悪魔錬金" && executingSkill.type === "spell" && executingSkill.element === "ice") {
+      damageModifier += 0.13;
+    }
+    // 装備錬金 - バギ杖
+    if (gearName === "さばきの杖") {
+      if (executingSkill.name === "バギクロス") {
+        damageModifier += 0.28;
+      } else if (executingSkill.type === "spell" && executingSkill.element === "wind") {
+        damageModifier += 0.21;
+      }
+    }
+    // 装備錬金 - りゅうおう杖 バーン
+    if (skillUser.name === "魔界の神バーン" && gearName === "りゅうおうの杖非素早さ錬金" && executingSkill.type === "spell" && executingSkill.element === "fire") {
+      damageModifier += 0.1;
+    }
+    // 装備本体 - 凶帝王のつるぎ
+    if (gearName === "凶帝王のつるぎ" && executingSkill.element === "io") {
+      damageModifier += 0.25;
+    }
+    // 装備本体 - ミルドラースのローブ
+    if ((gearName === "ミルドラースのローブ体技錬金" || gearName === "ミルドラースのローブ素早さ20%減錬金") && executingSkill.element === "thunder") {
+      damageModifier += 0.25;
+    }
+    // 装備錬金 - ミルドラースのローブ体技錬金
+    if (gearName === "ミルドラースのローブ体技錬金" && executingSkill.type === "martial") {
+      damageModifier += 0.05;
+    }
+
+    // 特技錬金の反映
+    const skillAlchemyTarget = skillUser.gear.skillAlchemy;
+    if (skillAlchemyTarget) {
+      // 特定の錬金に対する追加ターゲットの定義
+      const alchemyAdditionalTargets = {
+        必殺の双撃: ["必殺の双撃後半"],
+        咆哮: ["追加用咆哮"],
+      }[skillAlchemyTarget];
+      // 通常のターゲット判定
+      if (skillAlchemyTarget === executingSkill.name || (alchemyAdditionalTargets && alchemyAdditionalTargets.includes(executingSkill.name))) {
+        damageModifier += skillUser.gear.skillAlchemyStrength;
+      }
+    }
+  }
+
+  // 全属性バフ
+  if (skillUser.buffs.allElementalBoost && ALL_ELEMENTS.includes(executingSkill.element)) {
+    damageModifier += skillUser.buffs.allElementalBoost.strength;
+  }
+  // 爆発の導き
+  if (skillUser.buffs.ioBoost && executingSkill.element === "io") {
+    damageModifier += skillUser.buffs.ioBoost.strength;
+  }
+  // 領界
+  const targetDomain = `${executingSkill.element}Domain`;
+  if (skillUser.buffs[targetDomain]) {
+    damageModifier += 0.3;
+  }
+
+  // デュラン
+  if (skillUser.id === "dhuran" && (skillTarget.race.includes("超魔王") || skillTarget.race.includes("超伝説")) && hasEnoughMonstersOfType(skillUser.allies, "悪魔", 5)) {
+    damageModifier += 0.5;
+  }
+  // 禁忌の封印
+  if (skillUser.race.includes("悪魔") && skillUser.allies.some((monster) => monster.id === "tanisu")) {
+    damageModifier += 0.5;
+  }
+  if (skillUser.buffs.tabooSeal) {
+    damageModifier -= 0.5;
+  }
+  // 一族のつるぎ
+  if (skillUser.buffs.weaponBuff) {
+    damageModifier += skillUser.buffs.weaponBuff.strength;
+  }
+  // リズ
+  if (skillUser.buffs.rizuIceBuff && executingSkill.element === "ice") {
+    damageModifier += 0.4;
+  }
+
+  // world反撃ののろし
+  if (skillUser.buffs.worldBuff) {
+    damageModifier += skillUser.buffs.worldBuff.strength;
+  }
+  // dark闇の増幅
+  if (skillUser.buffs.darkBuff) {
+    damageModifier += skillUser.buffs.darkBuff.strength;
+  }
+  // dream
+  if (skillUser.buffs.dreamBuff && executingSkill.element === "none") {
+    damageModifier += 0.15;
+  }
+  // バラゾン
+  if (skillUser.name === "怨恨の骸バラモスゾンビ" && skillTarget.buffs.poisoned) {
+    damageModifier += 0.5;
+  }
+
+  // 魔壊
+  if (skillUser.buffs.makaiBoost && executingSkill.element === "dark") {
+    damageModifier += skillUser.buffs.makaiBoost.strength;
+  }
+
+  // skillUserのLSによる補正
+  const allyLeaderName = skillUser.allies[0].name;
+  const { type, element, targetType } = executingSkill;
+  const isZombie = skillUser.race.includes("ゾンビ");
+
+  // リーダーごとの補正計算テーブル
+  const LEADER_SKILL_MODIFIERS = {
+    "闇竜シャムダ": () => (element === "dark" && type === "slash" ? 0.25 : 0),
+    "万物の王オルゴ・デミーラ": () => (type === "martial" ? 0.2 : 0),
+    "剛拳の姫と獅子王": () => (type === "martial" ? 0.2 : 0),
+    "死を統べる者ネルゲル": () => (type === "martial" || type === "slash" ? 0.2 : 0),
+    "天空竜と夢の魔女": () => (type === "breath" ? 0.2 : 0),
+    "ゴア・しんりゅうおう": () => (type === "breath" ? 0.2 : 0) + (element === "fire" ? 0.2 : 0),
+    "剣神ピサロ": () => (type === "slash" ? 0.3 : 0),
+    "そして伝説へ": () => (type === "spell" ? 0.2 : 0) + (element === "light" ? 0.2 : 0),
+    "魔界の神バーン": () => (type === "spell" ? 0.25 : 0),
+    "支配王レゾム・レザーム": () => (type === "breath" ? 0.25 : 0) + (targetType === "random" ? 0.1 : 0),
+    "ラザマナス": () => (isZombie && (type === "slash" || type === "breath") ? 0.1 : 0),
+    "スカルスパイダー": () => (isZombie && skillTarget.buffs.poisoned ? 0.1 : 0),
+    "降臨しんりゅう": () => (skillUser.race.includes("ドラゴン") && type === "spell" ? 0.18 : 0),
+  };
+  damageModifier += LEADER_SKILL_MODIFIERS[allyLeaderName]?.() ?? 0;
+
+  // skillTarget対象バフ
+  // 装備 錬金が一意に定まるように注意
+  if (skillTarget.gear) {
+    const gearName = skillTarget.gear.name;
+    // 装備錬金 - 竜王杖体技10%軽減
+    if ((gearName === "りゅうおうの杖" || gearName === "りゅうおうの杖非素早さ錬金") && executingSkill.type === "martial") {
+      damageModifier -= 0.1;
+    }
+    // 斬撃10%軽減は素早さ錬金がない場合に限定
+    if (gearName === "りゅうおうの杖非素早さ錬金" && executingSkill.type === "slash") {
+      damageModifier -= 0.1;
+    }
+    // 装備錬金 - 呪盾体技5%軽減
+    if (gearName === "呪われし盾" && executingSkill.type === "martial") {
+      damageModifier -= 0.05;
+    }
+    // 装備効果・錬金 - 聖王の大盾デイン60+5軽減
+    if (gearName === "聖王の大盾" && executingSkill.element === "light") {
+      damageModifier -= 0.65;
+    }
+    // 装備効果・錬金 - プラチナシールドメラ息40+10軽減
+    if (gearName === "プラチナシールド" && executingSkill.element === "fire" && executingSkill.type === "breath") {
+      damageModifier -= 0.5;
+    }
+    // 狭間系 - 35%軽減
+    if (gearName === "狭間の闇の大剣" && executingSkill.type === "slash") {
+      damageModifier -= 0.35;
+    }
+    if (gearName === "狭間の闇のヤリ" && executingSkill.type === "martial") {
+      damageModifier -= 0.35;
+    }
+    if (gearName === "狭間の闇の盾" && executingSkill.type === "spell") {
+      damageModifier -= 0.35;
+    }
+    if (gearName === "狭間の闇のうでわ" && executingSkill.type === "breath") {
+      damageModifier -= 0.35;
+    }
+  }
+
+  // skillTargetのLSによる軽減
+  const enemyLeaderName = skillTarget.allies[0].name;
+  // 属性30軽減など
+  if (ALL_ELEMENTS.includes(executingSkill.element)) {
+    if (enemyLeaderName === "メタルゴッデス" && skillTarget.race.includes("スライム")) {
+      damageModifier -= 0.3;
+    }
+    if (enemyLeaderName === "ガルマッゾ" && isBreakMonster(skillTarget)) {
+      damageModifier -= 0.3;
+    }
+    if (enemyLeaderName === "かみさま") {
+      damageModifier -= 0.05;
+    }
+  }
+  if (enemyLeaderName === "神獣王ケトス" && skillUser.race.includes("???")) {
+    damageModifier -= 0.05;
+  }
+
+  // 超セイントボディ
+  if (skillTarget.name === "神獣王ケトス" && skillUser.race.includes("???")) {
+    damageModifier -= 0.5;
+  }
+
+  // 全属性軽減
+  if (ALL_ELEMENTS.includes(executingSkill.element)) {
+    // 全属性軽減
+    if (skillTarget.buffs.allElementalBarrier) {
+      damageModifier -= skillTarget.buffs.allElementalBarrier.strength;
+    }
+    // 目覚めの聖印
+    if (skillTarget.buffs.ramiaElementalGuard) {
+      damageModifier -= skillTarget.buffs.ramiaElementalGuard.strength;
+    }
+    if (skillTarget.buffs.ramiaElementalGuardSuppression) {
+      damageModifier -= skillTarget.buffs.ramiaElementalGuardSuppression.strength;
+    }
+  }
+  // 無属性軽減
+  if (skillTarget.buffs.nonElementalReduction && executingSkill.element === "none") {
+    damageModifier -= skillTarget.buffs.nonElementalReduction.strength;
+  }
+
+  // 全ダメージ軽減
+  if (skillTarget.buffs.sinriReduction) {
+    damageModifier -= 0.3;
+  }
+  if (skillTarget.buffs.fireGuard && executingSkill.element === "fire") {
+    damageModifier -= skillTarget.buffs.fireGuard.strength;
+  }
+  // 被ダメージ増加
+  if (skillTarget.buffs.controlOfRapu) {
+    damageModifier += 0.2;
+  }
+  if (skillTarget.buffs.murakumo && executingSkill.type === "breath") {
+    damageModifier += 0.5;
+  }
+  // 一族のつるぎ
+  if (skillTarget.buffs.weaponBuff) {
+    damageModifier += skillTarget.buffs.weaponBuff.strength;
+  }
+  // バラゾン
+  if (skillTarget.name === "怨恨の骸バラモスゾンビ") {
+    damageModifier += 0.5;
+  }
+  // 特殊系
+  // 天使のしるしデフォルト
+  if (skillTarget.enemies.some((monster) => monster.name === "憎悪のエルギオス") && executingSkill.element === "light") {
+    damageModifier += 0.3;
+  }
+  // 天使のしるし
+  if (skillTarget.buffs.angelMark && executingSkill.element === "light") {
+    damageModifier -= 0.3;
+  }
+
+  // skill特有の特殊計算
+  if (executingSkill.damageModifier) {
+    damageModifier += executingSkill.damageModifier(skillUser, skillTarget);
+  }
+
+  // MP依存ではなくかつ完全固定でもないとき、加減算・そしでんバリア・新たなる神・バーン魔獣化・退廃のかぜを反映
+  if (executingSkill.scalingStat !== "MP" && !executingSkill.isFixedDamage) {
+    // 加減算を反映
+    if (executingSkill.name === "混沌のキバ") {
+      damageModifier *= 2;
+    }
+    damage *= damageModifier + 1;
+    // そしでん・新たなる神・バーン魔獣化を反映
+    let sosidenBarrierMultiplier = 1;
+    let garumaBarrierMultiplier = 1;
+    let vearnBarrierMultiplier = 1;
+    if (skillTarget.buffs.sosidenBarrier) {
+      if (["???", "超魔王", "超伝説"].some((targetRace) => skillUser.race.includes(targetRace))) {
+        sosidenBarrierMultiplier = 0.2;
+      } else {
+        sosidenBarrierMultiplier = 0.5;
+      }
+    }
+    // 新たなる神
+    if (skillTarget.buffs.garumaBarrier && skillUser.buffs.maso) {
+      garumaBarrierMultiplier = 0.6;
+    }
+    // バーン魔獣化
+    if (skillTarget.buffs.vearnBarrier) {
+      vearnBarrierMultiplier = 0.25;
+    }
+    // 一応競合させておく
+    damage *= Math.min(sosidenBarrierMultiplier, garumaBarrierMultiplier, vearnBarrierMultiplier);
+    // ヘルクラウダー退廃のかぜ 反射時の挙動は不明であり対象外とした HP50%で0.8倍、HP28%で0.63倍、HP1%で0.5倍から逆算
+    if (!isReflection && skillUser.buffs.hellclouderDebuff) {
+      damage *= Math.min(1, (skillUser.currentStatus.HP / skillUser.defaultStatus.HP) * 0.6 + 0.5);
+    }
+  }
+  // やみのころも時ダメージ半減 マダンテにも効く
+  if (skillTarget.name === "闇の大魔王ゾーマ" && skillTarget.gear && skillTarget.gear.name === "ゾーマのローブ") {
+    damage *= 0.5;
+  }
+
+  // ダメージ付与処理
+  damage = Math.floor(damage);
+  // damage上限
+  if (skillTarget.buffs.damageLimit && damage > skillTarget.buffs.damageLimit.strength) {
+    damage = skillTarget.buffs.damageLimit.strength;
+  }
+  return { damage, isCriticalHit };
+}
+
+// 耐性ダウン 氷の王国・フロスペ・氷縛等属性処理 通常状態異常耐性判定 通常属性耐性判定(AI2種) ザキ 実際の通常属性耐性判定 耐性表示で実行 　耐性ダウン確率判定などではskillUserをnull指定
+// 通常属性耐性判定とAIシミュ、耐性表示(うち通常属性耐性判定)のみ、skillInfoを指定
+// skillUser使用時はnullチェック(耐性ダウン計算などではnullのため)
+function calculateResistance(skillUser, executingSkillElement, skillTarget, distorted = false, skillInfo = null) {
+  const element = executingSkillElement;
+  const executingSkillType = skillInfo?.type ?? null;
+  const isDamageExisting = skillInfo && skillInfo.scalingStat !== "none" ? true : false;
+  const baseResistance = skillTarget.resistance[element] ?? 1;
+  const resistanceValues = [-1, 0, 0.25, 0.5, 0.75, 1, 1.5];
+  const distortedResistanceValues = [1.5, 1.5, 1.5, 1, 1, 0, -1];
+  let isHazamaReduction = false;
+  let isSlashBreak = false;
+  // skillInfo存在時(かつ念の為damage存在時)のみ反映
+  if (executingSkillType && isDamageExisting && (element === "none" || ALL_ELEMENTS.includes(element))) {
+    // 狭間装備有効判定
+    if (skillTarget.gear) {
+      const gearName = skillTarget.gear.name;
+      if (
+        (gearName === "狭間の闇の大剣" && executingSkillType === "slash") ||
+        (gearName === "狭間の闇のヤリ" && executingSkillType === "martial") ||
+        (gearName === "狭間の闇の盾" && executingSkillType === "spell") ||
+        (gearName === "狭間の闇のうでわ" && executingSkillType === "breath")
+      ) {
+        isHazamaReduction = true;
+      }
+    }
+    // 斬撃ブレイク有効判定
+    if (executingSkillType === "slash" && skillUser && skillUser.buffs.slashBreak) {
+      isSlashBreak = true;
+    }
+  }
+
+  // --- 無属性の処理 ---
+  if (element === "notskill") {
+    return 1;
+  }
+  if (element === "none") {
+    let noneResistance = 1; // 初期値
+
+    // 念の為skillInfo存在時かつdamage存在時のみ無属性耐性変化を反映
+    if (isDamageExisting) {
+      if (skillTarget.name === "ダグジャガルマ") {
+        if (distorted) {
+          noneResistance = 1.5; // 歪曲
+        } else {
+          noneResistance = -1; // 非歪曲
+        }
+      } else if (skillTarget.buffs.nonElementalResistance) {
+        noneResistance = 0;
+      } else if (isSlashBreak) {
+        noneResistance = 1.5; // 斬撃ブレイク・狭間同時は結局弱点
+      } else if (isHazamaReduction) {
+        noneResistance = 0.75;
+      }
+    }
+    return noneResistance;
+  }
+
+  // --- 属性歪曲時 かつ歪曲対象の7属性の処理 ---
+  if (distorted && ALL_ELEMENTS.includes(element)) {
+    let distortedResistanceIndex = resistanceValues.indexOf(baseResistance);
+
+    // 装備効果・属性耐性バフデバフ効果 反転後に無効吸収になる弱点普通は変化させない
+    if (distortedResistanceIndex !== 5 && distortedResistanceIndex !== 6) {
+      // 装備効果
+      if (skillTarget.gear?.[element + "GearResistance"]) {
+        distortedResistanceIndex -= skillTarget.gear[element + "GearResistance"];
+      }
+      // 狭間装備
+      if (isHazamaReduction) {
+        distortedResistanceIndex -= 1;
+      }
+      // 属性耐性バフデバフ効果
+      if (skillTarget.buffs[element + "Resistance"]) {
+        distortedResistanceIndex -= skillTarget.buffs[element + "Resistance"].strength;
+      }
+      // プリズムヴェール
+      if (skillTarget.buffs.prismVeil) {
+        distortedResistanceIndex -= skillTarget.buffs.prismVeil.strength;
+      }
+    }
+    // インデックスの範囲を制限
+    distortedResistanceIndex = Math.max(0, Math.min(distortedResistanceIndex, 6));
+    // ここまでの処理の結果を変換後に格納
+    let distortedResistance = distortedResistanceValues[distortedResistanceIndex];
+
+    // skillUserが渡された場合のみ使い手効果を適用 (反転)
+    if (skillUser) {
+      if (skillUser.buffs[element + "Break"]) {
+        // 変換後の耐性値からresistanceValuesのインデックスを取得 変換後の耐性値を本来の耐性表のindexに変えてから操作
+        distortedResistanceIndex = resistanceValues.indexOf(distortedResistance);
+        // インデックスに対する操作
+        distortedResistanceIndex -= skillUser.buffs[element + "Break"].strength;
+        // ブレイク深化も同様
+        if (skillUser.buffs[element + "BreakBoost"]) {
+          distortedResistanceIndex -= skillUser.buffs[element + "BreakBoost"].strength;
+        }
+        // インデックスの範囲を制限
+        distortedResistanceIndex = Math.max(0, Math.min(distortedResistanceIndex, 6));
+        // distortedResistanceを更新
+        distortedResistance = resistanceValues[distortedResistanceIndex];
+      } else if (skillUser.buffs.allElementalBreak) {
+        distortedResistanceIndex = resistanceValues.indexOf(distortedResistance);
+        distortedResistanceIndex -= skillUser.buffs.allElementalBreak.strength;
+        distortedResistanceIndex = Math.max(0, Math.min(distortedResistanceIndex, 6));
+        distortedResistance = resistanceValues[distortedResistanceIndex];
+      }
+    }
+
+    return distortedResistance;
+  } else {
+    // --- 通常時 または状態異常耐性の処理 ---
+    let normalResistanceIndex = resistanceValues.indexOf(baseResistance);
+
+    // もともと無効や吸収のときは処理せずにそのまま格納 それ以外の場合はバフ等があれば反映した後、最大でも無効止まりにする
+    if (normalResistanceIndex !== 0 && normalResistanceIndex !== 1) {
+      // 装備効果
+      if (skillTarget.gear?.[element + "GearResistance"]) {
+        normalResistanceIndex -= skillTarget.gear[element + "GearResistance"];
+      }
+      // 狭間装備
+      if (isHazamaReduction) {
+        normalResistanceIndex -= 1;
+      }
+      // 属性耐性バフデバフ効果
+      if (skillTarget.buffs[element + "Resistance"]) {
+        normalResistanceIndex -= skillTarget.buffs[element + "Resistance"].strength;
+      }
+      // プリズムヴェール
+      if (skillTarget.buffs.prismVeil && ALL_ELEMENTS.includes(element)) {
+        normalResistanceIndex -= skillTarget.buffs.prismVeil.strength;
+      }
+      // インデックスの範囲を制限 最大でも無効
+      normalResistanceIndex = Math.max(1, Math.min(normalResistanceIndex, 6));
+    }
+    // ここまでの処理の結果を格納
+    let normalResistance = resistanceValues[normalResistanceIndex];
+
+    // skillUserが渡された場合のみ使い手効果を適用
+    if (skillUser) {
+      if (isSlashBreak) {
+        normalResistanceIndex += 2;
+      } else if (skillUser.buffs[element + "Break"]) {
+        // 通常ブレイク こちらは状態異常使い手なども反映
+        normalResistanceIndex += skillUser.buffs[element + "Break"].strength;
+        if (skillUser.buffs[element + "BreakBoost"]) {
+          normalResistanceIndex += skillUser.buffs[element + "BreakBoost"].strength;
+        }
+      } else if (skillUser.buffs.allElementalBreak && ALL_ELEMENTS.includes(element)) {
+        // 全属性の使い手 こちらは状態異常以外の7属性に限定
+        normalResistanceIndex += skillUser.buffs.allElementalBreak.strength;
+      }
+      normalResistanceIndex = Math.max(0, Math.min(normalResistanceIndex, 6));
+      normalResistance = resistanceValues[normalResistanceIndex];
+      // 大弱点・超弱点処理
+      if (normalResistance === 1.5 && skillUser.buffs[element + "SuperBreak"]) {
+        normalResistance = 2;
+      } else if (normalResistance === 1.5 && skillUser.buffs[element + "UltraBreak"]) {
+        normalResistance = 2.5;
+      }
+    }
+    return normalResistance;
+  }
+}
+
+function applyMetalReduction(damage, skillTarget, skillUser = null, applyMetalKiller = true) {
+  let calculatedDamage = damage;
+  if (skillTarget.buffs.metal) {
+    calculatedDamage *= skillTarget.buffs.metal.strength;
+    // メタルキラー処理
+    if (applyMetalKiller && skillUser && skillUser.buffs.metalKiller && skillTarget.buffs.metal.isMetalKillerTarget) {
+      calculatedDamage *= skillUser.buffs.metalKiller.strength;
+    }
+  } else if (skillTarget.buffs.goddessLightMetal) {
+    calculatedDamage *= 0.75;
+  }
+  return calculatedDamage;
+}
+
+// 障壁によるダメージ軽減処理
+async function applyElementalShield(skillTarget, executingSkill, damage, isReflection) {
+  const shield = skillTarget.buffs.elementalShield;
+  const isTargetElement = shield && (shield.targetElement === executingSkill.element || (shield.targetElement === "all" && ALL_ELEMENTS.includes(executingSkill.element)));
+
+  if (isReflection || damage <= 0 || !isTargetElement) {
+    return { damage, reducedByElementalShield: false };
+  }
+
+  if (shield.remain <= damage) {
+    // 障壁が割れる場合
+    damage -= shield.remain;
+    delete skillTarget.buffs.elementalShield;
+    await updateMonsterBuffsDisplay(skillTarget);
+    addHexagonShine(skillTarget.iconElementId, true);
+  } else {
+    shield.remain -= damage;
+    damage = 0;
+    addHexagonShine(skillTarget.iconElementId, false);
+  }
+
+  return { damage, reducedByElementalShield: true };
+}
+
+// ダメージを適用
+function applyDamage(target, damage, resistance = 1, isMPdamage = false, reducedByElementalShield = false, isCriticalHit = false, skipDeathAbility = false, perpetrator = null) {
+  // 石化はミス表示して終了
+  if (target.buffs.stoned) {
+    displayMiss(target);
+    return;
+  }
+  if (resistance === -1) {
+    // 死者は終了
+    if (target.flags.isDead) {
+      return;
+    }
+    // 亡者はミス表示して終了
+    if (target.flags.isZombie) {
+      displayMiss(target);
+      return;
+    }
+    // 回復処理 基礎値を用意
+    let healAmount = Math.floor(Math.abs(damage)); // 小数点以下切り捨て＆絶対値
+    // 回復封じ処理
+    if (target.buffs.healBlock || target.buffs.specialHealBlock) {
+      displayDamage(target, 0, -1, isMPdamage);
+      return;
+    }
+    if (isMPdamage) {
+      // MP回復
+      healAmount = Math.min(healAmount, target.defaultStatus.MP - target.currentStatus.MP);
+      target.currentStatus.MP += healAmount;
+      console.log(`${target.name}のMPが${healAmount}回復！`);
+      displayMessage(`${target.name}の`, `MPが ${healAmount}回復した！`);
+      displayDamage(target, -healAmount, -1, true); // MP回復は負の数で表示
+    } else {
+      // HP回復
+      healAmount = Math.min(healAmount, target.defaultStatus.HP - target.currentStatus.HP);
+      target.currentStatus.HP += healAmount;
+      console.log(`${target.name}のHPが${healAmount}回復！`);
+      displayMessage(`${target.name}の`, `HPが ${healAmount}回復した！`);
+      displayDamage(target, -healAmount, -1); // HP回復は負の数で表示
+    }
+
+    updateMonsterBar(target);
+    return;
+  } else {
+    // ダメージ処理
+    if (isMPdamage) {
+      // MP 死者は終了
+      if (target.flags.isDead) {
+        return;
+      }
+      // MP 亡者には実行
+      // MPダメージ 現状値が最大ダメージ
+      let mpDamage = Math.min(target.currentStatus.MP, Math.floor(damage));
+      target.currentStatus.MP -= mpDamage;
+      console.log(`${target.name}に${mpDamage}のMPダメージ！`);
+      displayMessage(`${target.name}の`, "MPが さがった！");
+      // displayMessage(`${target.name}は MPダメージを受けている！`); 継続MPダメージ
+      displayDamage(target, mpDamage, resistance, true);
+      updateMonsterBar(target);
+      return;
+    } else {
+      // HPダメージ 表示はオーバーフロー可
+      const hpDamage = Math.floor(damage); // 小数点以下切り捨て
+      target.currentStatus.HP = Math.max(target.currentStatus.HP - hpDamage, 0);
+      console.log(`${target.name}に${hpDamage}のダメージ！`);
+      if (hpDamage === 0 && !reducedByElementalShield) {
+        displayMessage(`ミス！ダメージをあたえられない！`);
+      } else {
+        displayMessage(`${target.name}に`, `${hpDamage}のダメージ！！`);
+      }
+      // HPかつダメージのときのみ、reducedByElementalShieldを渡して0ダメ表示対応 会心フラグも渡す
+      displayDamage(target, hpDamage, resistance, false, reducedByElementalShield, isCriticalHit);
+
+      // 亡者はダメージ表示(と無意味なcurrentの更新)のみ updateMonsterBarやくじけぬは実行せず終了
+      if (target.flags.isZombie) {
+        return;
+      }
+      // updateMonsterBarはくじけぬ未所持判定後か、くじけぬ処理の分岐内で実行
+      if (target.currentStatus.HP === 0 && !target.flags.isDead) {
+        // くじけぬ処理
+        if (target.buffs.isUnbreakable) {
+          if (target.buffs.isUnbreakable.isToukon) {
+            if (Math.random() < 0.75) {
+              target.buffs.isUnbreakable.left--;
+              handleUnbreakable(target);
+              // とうこんの場合のみ、確定枠を消費したら削除
+              if (target.buffs.isUnbreakable.left <= 0) {
+                delete target.buffs.isUnbreakable;
+              }
+            } else {
+              handleDeath(target, false, skipDeathAbility, perpetrator);
+            }
+          } else {
+            if (target.buffs.isUnbreakable.left > 0 && !target.buffs.autoRevive) {
+              // 確定枠がありかつリザオがない場合、確定枠を消費して耐える
+              target.buffs.isUnbreakable.left--;
+              handleUnbreakable(target);
+            } else {
+              // 確定枠がないまたはリザオありの場合、確定枠は無視
+              if (Math.random() < 0.75) {
+                handleUnbreakable(target);
+              } else {
+                handleDeath(target, false, skipDeathAbility, perpetrator);
+              }
+            }
+          }
+        } else {
+          // くじけぬなしは確定死亡
+          handleDeath(target, false, skipDeathAbility, perpetrator);
+        }
+      } else {
+        updateMonsterBar(target, true); // 赤いバー表示
+        return;
+      }
+    }
+  }
+}
+
+// 吸収以外の錬金が乗る回復
+function applyHeal(target, healAmount, isMPheal = false, ignoreHealBoost = false) {
+  let calculatedHealAmount = healAmount;
+  if (!ignoreHealBoost && target.gear && target.gear.healBoost) {
+    calculatedHealAmount *= target.gear.healBoost;
+  }
+  applyDamage(target, calculatedHealAmount, -1, isMPheal);
+}
+
+function executeHealSkill(skillUser, skillTarget, minInt, minIntHealAmount, maxInt, maxIntHealAmount, skillPlus = 1.15) {
+  const int = skillUser.currentStatus.int;
+  const randomMultiplier = Math.floor(Math.random() * 11) * 0.01 + 0.95;
+  let healAmount;
+  if (int < minInt) {
+    healAmount = minIntHealAmount;
+  } else if (int > maxInt) {
+    healAmount = maxIntHealAmount;
+  } else {
+    healAmount = ((int - minInt) * (maxIntHealAmount - minIntHealAmount)) / (maxInt - minInt) + Number(minIntHealAmount);
+  }
+  healAmount *= skillPlus;
+  healAmount *= randomMultiplier;
+  // 回復のコツ
+  if (skillUser.buffs.healEnhancement) {
+    healAmount *= 1.15;
+  }
+  applyHeal(skillTarget, healAmount);
+}
+
+// ==========================================
+// MARK: 死亡・くじけぬ・蘇生・亡者
+// ==========================================
+
+function handleUnbreakable(target) {
+  target.currentStatus.HP = 1;
+  updateMonsterBar(target, true); // 赤いバー表示
+  console.log(`${target.name}の特性、${target.buffs.isUnbreakable.name}が発動！`);
+  displayMessage(`${target.name}の特性 ${target.buffs.isUnbreakable.name}が発動！`);
+  if (target.buffs.isUnbreakable.left > 0) {
+    console.log(`残り${target.buffs.isUnbreakable.left}回`);
+    displayMessage(`残り${target.buffs.isUnbreakable.left}回`);
+  }
+}
+
+function handleDeath(target, hideDeathMessage = false, applySkipDeathAbility = false, perpetrator = null, isCountDown = false) {
+  if (target.flags.isZombie) {
+    return;
+  }
+  target.currentStatus.HP = 0;
+  target.flags.isDead = true;
+  target.flags.recentlyKilled = true;
+  target.flags.beforeDeathActionCheck = true;
+  delete target.flags.guard;
+  delete target.flags.hazamaNeverKilled;
+  deleteSubstitute(target);
+  // 毒 供物 反射でskipDeathAbilityが渡された場合、processDeathAction内で死亡時発動を実行しないマーカーを付与
+  if (applySkipDeathAbility) {
+    target.flags.skipDeathAbility = true;
+  }
+  // 加害者が存在して敵teamの場合のみ記録 handleDeath実行のたびに更新
+  const validPerpetrator = perpetrator && target.teamID !== perpetrator.teamID ? perpetrator : null;
+  target.flags.perpetrator = validPerpetrator;
+
+  // 死亡時のバフを記録 都度更新
+  target.flags.buffKeysOnDeath = Object.keys(target.buffs);
+  delete target.buffs.countDown;
+
+  ++fieldState.deathCount[target.teamID];
+  // タッグおよびリザオ蘇生予定がない場合、完全死亡カウントを増加
+  if (!target.buffs.tagTransformation && !(target.buffs.autoRevive && !target.buffs.reviveBlock)) {
+    ++fieldState.completeDeathCount[target.teamID];
+    // 支配持ちが蘇生予定なしで完全死亡した場合、rapu変身フラグを立てる
+    if (target.buffs.controlOfRapu) {
+      const enemyRapus = target.enemies.filter((member) => member.name === "新たなる神ラプソーン");
+      for (const eachRapu of enemyRapus) {
+        eachRapu.flags.rapuTransformTurn = fieldState.turnNum + 1;
+      }
+    }
+  }
+  console.log(`party${target.teamID}の${target.name}の死亡でカウントが${fieldState.deathCount[target.teamID]}になった`);
+
+  // 供物を戻す
+  if (target.skill[3] === "供物をささげる") {
+    target.skill[3] = target.defaultSkill[3];
+  }
+  // 自身が吸収中のHP・MP吸収を解除 タッグやリザオの挙動は不明だが解除することとした
+  for (const party of parties) {
+    for (const monster of party) {
+      let isUpdated = false;
+      if (monster.buffs.HPabsorption?.absorber === target) {
+        delete monster.buffs.HPabsorption;
+        isUpdated = true;
+      }
+      if (monster.buffs.MPabsorption?.absorber === target) {
+        delete monster.buffs.MPabsorption;
+        isUpdated = true;
+      }
+      if (isUpdated) updateMonsterBuffsDisplay(monster);
+    }
+  }
+
+  // リザオ蘇生もtag変化もリザオ蘇生もしない かつ亡者化予定の場合flagを付与 applySkipDeathAbilityがtrue指定(毒 供物 反射)の場合は亡者化しない
+  if (
+    !target.buffs.tagTransformation &&
+    !(target.buffs.autoRevive && !target.buffs.reviveBlock) &&
+    (!target.buffs.zombifyBlock || target.flags.isUnAscensionable) &&
+    (!applySkipDeathAbility || isCountDown || target.name === "非道兵器超魔ゾンビ" || target.name === "万物の王オルゴ・デミーラ") &&
+    (target.buffs.zombification || (target.flags.zombieProbability && Math.random() < target.flags.zombieProbability))
+  ) {
+    target.flags.willZombify = true;
+  }
+
+  // 蘇生封じ tag変身時は削除 それ以外はpropertyを削除して永久確定化(ただし光の波動解除可能は残すため、亡者化中の光の波動や死者の解放は有効)
+  if (target.buffs.reviveBlock && !target.buffs.reviveBlock.unDispellableByRadiantWave) {
+    if (target.buffs.tagTransformation) {
+      delete target.buffs.reviveBlock;
+    } else {
+      // nameは残し、亡者化予定の場合に鎮魂を解除する
+      delete target.buffs.reviveBlock.duration;
+      delete target.buffs.reviveBlock.durationPolicy;
+    }
+  }
+
+  // tag変化もゾンビ化もしない場合のみ、コマンドスキップ
+  if (!target.buffs.tagTransformation && !target.flags.willZombify) {
+    target.commandInput = "skipThisTurn";
+    // 次のhitSequenceも実行しない
+  }
+
+  // tag変化・リザオ・ゾンビ化・供物による(リザオ所持・未所持にかかわらず)確定蘇生など、当該monsterが蘇生系により戦闘継続する場合、戦闘継続判定のためのflagを付与
+  // 供物は既に付与済 それぞれの実行直前に削除
+  if (target.buffs.tagTransformation || (target.buffs.autoRevive && !target.buffs.reviveBlock) || target.flags.willZombify) {
+    target.flags.waitingForRevive = true;
+  }
+  // 戦闘終了判定 flag所持時は継続と判定する 超魔ゾンビ自傷によるhandleDeath実行後によって戦闘終了しないようここでは実行しない
+  // updateIsBattleOver();
+
+  // keepOnDeathを持たないバフと異常を削除 (zombifyBlockの消滅を防ぐため亡者判定後に)
+  const newBuffs = {};
+  for (const buffKey in target.buffs) {
+    if (target.buffs[buffKey].keepOnDeath) {
+      newBuffs[buffKey] = target.buffs[buffKey];
+    }
+  }
+  target.buffs = newBuffs;
+
+  updateMonsterBar(target, true); // isDead付与後にupdateでbar非表示化
+  updateBattleIcons(target);
+  updateCurrentStatus(target);
+  // TODO:仮置き ここで明示的に buffContainer を削除する
+  let wrapper = document.getElementById(target.iconElementId).parentElement;
+  const buffContainer = wrapper.querySelector(".buffContainer");
+  if (buffContainer) {
+    buffContainer.remove();
+  }
+  updateMonsterBuffsDisplay(target);
+  document.getElementById(target.iconElementId).parentNode.classList.remove("stickOut");
+  document.getElementById(target.iconElementId).parentNode.classList.remove("recede");
+  if (!hideDeathMessage) {
+    if (target.teamID === 0) {
+      console.log(`${target.name}はちからつきた！`);
+      displayMessage(`${target.name}は ちからつきた！`);
+    } else {
+      console.log(`${target.name}をたおした！`);
+      displayMessage(`${target.name}を たおした！`);
+    }
+  }
+}
+
+// recentlyを持っているmonsterをkilledに追加して回収、ついでに反射死判定
+function checkRecentlyKilledFlag(skillUser, executingSkill, skillTarget, excludedTargets, killedByThisSkill, isReflection) {
+  if (skillTarget.flags.recentlyKilled) {
+    if (!excludedTargets.has(skillTarget)) {
+      excludedTargets.add(skillTarget);
+      killedByThisSkill.add(skillTarget);
+      if (skillUser) {
+        // ドレアム判定 skillTargetが死亡してかつリザオではない場合、フラグを立てる(リザオ・変身等判定前に判別) 現状ざんよによる倒しは対象外
+        if (skillUser.name === "魔神ダークドレアム") {
+          // autoReviveしないならば
+          if (!(skillTarget.buffs.autoRevive && !skillTarget.buffs.reviveBlock && !skillTarget.buffs.tagTransformation)) {
+            skillUser.flags.thisTurn.applyDreamEvasion = true;
+          }
+        }
+        // 超ドレアム 殺りくの雷刃連続判定
+        if (executingSkill?.name === "殺りくの雷刃" && !isReflection) {
+          skillUser.flags.thisTurn.executeNextHit = true;
+        }
+      }
+      // エルギ判定 自分以外の味方のエルギのカウントを増やす
+      // 通常ダメージ 供物(ダメージなしact) ザキ 反射でカウント増加 カウント刻印毒継続は対象外
+      const targetMonsters = skillTarget.allies.filter(
+        (monster) => monster.name === "憎悪のエルギオス" && !monster.flags.hasTransformed && !monster.flags.isDead && !monster.flags.isZombie && monster.monsterId !== skillTarget.monsterId,
+      );
+      for (const targetErugi of targetMonsters) {
+        targetErugi.flags.transformationCount = Math.min((targetErugi.flags.transformationCount || 0) + 1, 2);
+      }
+    }
+    delete skillTarget.flags.recentlyKilled;
+  }
+}
+
+// カウントダウン・刻印・毒・継続で死亡時に、recentlyKilledを回収して死亡時発動を実行する
+async function checkRecentlyKilledFlagForPoison(monster) {
+  if (monster.flags.recentlyKilled) {
+    delete monster.flags.recentlyKilled;
+    const excludedTargets = new Set();
+    excludedTargets.add(monster);
+    await processDeathAction(monster, excludedTargets);
+  }
+}
+
+// deathActionQueue および processDeathActionの実行中かどうかを示すフラグ: isProcessingDeathActionを使用
+// 死亡時発動能力の処理
+async function processDeathAction(skillUser, excludedTargets) {
+  // キューに死亡時発動能力を持つモンスターを追加する関数
+  function enqueueDeathAction(monster) {
+    if (monster.flags.beforeDeathActionCheck && !deathActionQueue.includes(monster)) {
+      deathActionQueue.unshift(monster);
+    }
+  }
+  // 敵逆順処理
+  for (const monster of [...skillUser.enemies].reverse()) {
+    if (excludedTargets.has(monster)) {
+      enqueueDeathAction(monster);
+    }
+  }
+  // 味方逆順処理
+  for (const monster of [...skillUser.allies].reverse()) {
+    if (excludedTargets.has(monster)) {
+      enqueueDeathAction(monster);
+    }
+  }
+
+  if (isProcessingDeathAction) {
+    // すでに processDeathAction が実行中の場合は、キューに追加するだけで処理を終了
+    return;
+  }
+  // processDeathAction の実行開始フラグを立てる
+  isProcessingDeathAction = true;
+
+  while (deathActionQueue.length > 0) {
+    const monster = deathActionQueue.shift();
+    delete monster.flags.beforeDeathActionCheck;
+    // 亡者化または復活処理に先んじて蘇生待機状態一時フラグを削除 供物のみ、死亡部分の死亡時発動で削除すると変身前に停止してしまうのを防止
+    if (!monster.flags.willTransformNerugeru) {
+      delete monster.flags.waitingForRevive;
+    }
+
+    // 死亡時発動能力の前に亡者化処理を実行 リザオや変身しない場合のみ
+    if ((monster.buffs.autoRevive && !monster.buffs.reviveBlock) || monster.buffs.tagTransformation) {
+    } else if (monster.flags.willZombify) {
+      await zombifyMonster(monster);
+    }
+
+    // 死亡時発動能力の実行
+    await executeDeathAbilities(monster);
+    // 処理後に、死亡時発動を実行しないマーカーを削除
+    delete monster.flags.skipDeathAbility;
+
+    // 復活処理
+    if ((monster.buffs.autoRevive && !monster.buffs.reviveBlock) || monster.buffs.tagTransformation) {
+      await reviveMonster(monster);
+    }
+  }
+  isProcessingDeathAction = false;
+}
+
+// 死亡時発動能力を実行する関数
+async function executeDeathAbilities(monster) {
+  const abilitiesToExecute = [];
+  // 復活とタグ変化が予定されているか判定
+  let isReviving = (monster.buffs.autoRevive && !monster.buffs.reviveBlock) || monster.buffs.tagTransformation;
+  // 各ability配列の中身を展開して追加
+  abilitiesToExecute.push(...(monster.abilities.deathAbilities ?? []));
+  abilitiesToExecute.push(...(monster.abilities.additionalDeathAbilities ?? []));
+  // finalAbilityを持つものを分離
+  const finalAbilities = abilitiesToExecute.filter((ability) => ability.finalAbility);
+  const normalAbilities = abilitiesToExecute.filter((ability) => !ability.finalAbility);
+
+  // ability実行部分の関数
+  const executeAbility = async (ability) => {
+    // 実行済 または 蘇生かつ常に実行ではない能力 または使用不可能条件に引っかかった場合はcontinue
+    if (
+      monster.flags.executedAbilities.includes(ability.name) ||
+      (isReviving && !ability.executeOnRevive) ||
+      (monster.flags.skipDeathAbility && !ability.ignoreSkipDeathAbilityFlag) ||
+      (ability.unavailableIf && ability.unavailableIf(monster))
+    ) {
+      return;
+    }
+    await sleep(500);
+    if (!ability.disableMessage) {
+      if (ability.hasOwnProperty("message")) {
+        ability.message(monster);
+        await sleep(300);
+      } else if (ability.hasOwnProperty("name")) {
+        displayMessage(`${monster.name}の特性 ${ability.name}が発動！`);
+        await sleep(300);
+      }
+    }
+    await ability.act(monster);
+    // 実行後の記録
+    if (ability.isOneTimeUse) {
+      monster.flags.executedAbilities.push(ability.name);
+    }
+    await sleep(200);
+  };
+
+  // 通常のabilityを実行
+  for (const ability of normalAbilities) {
+    await executeAbility(ability);
+  }
+  // finalAbilityを持つabilityを実行
+  for (const ability of finalAbilities) {
+    await executeAbility(ability);
+  }
+  await sleep(150);
+}
+
+// モンスターを蘇生させる関数
+async function reviveMonster(monster, HPratio = 1, ignoreReviveBlock = false, skipSleep = false, skipMessage = false) {
+  if (!skipSleep) {
+    await sleep(400);
+  }
+  // 亡者含め、死亡してない場合は失敗
+  if (!monster.flags.isDead) {
+    displayMiss(monster);
+    return false;
+  }
+  if (monster.buffs.tagTransformation) {
+    // tag変化は最優先で消費 蘇生封じ無関係
+    monster.currentStatus.HP = monster.defaultStatus.HP;
+    delete monster.flags.isDead;
+    console.log(`なんと${monster.name}が変身した！`);
+    if (monster.buffs.tagTransformation.act) {
+      await monster.abilities.tagTransformationAct(monster, monster.buffs.tagTransformation.act);
+    }
+    delete monster.buffs.tagTransformation;
+  } else {
+    // リザオまたは通常蘇生時、蘇生封じ持ちの場合はreturn
+    if (monster.buffs.reviveBlock && !ignoreReviveBlock) {
+      delete monster.buffs.autoRevive;
+      displayMiss(monster);
+      return false;
+    }
+    // 蘇生封じなしの場合は蘇生
+    delete monster.flags.isDead;
+    console.log(`なんと${monster.name}が生き返った！`);
+    if (!skipMessage) {
+      displayMessage(`なんと${monster.name}が生き返った！`);
+    }
+
+    // リザオの場合の処理
+    if (monster.buffs.autoRevive) {
+      monster.currentStatus.HP = Math.ceil(monster.defaultStatus.HP * monster.buffs.autoRevive.strength);
+      // abilities.reviveActにmonsterとact: 名前を渡して、abilities内の名前と一致した場合にのみ実行
+      if (monster.buffs.autoRevive.act && monster.abilities.reviveAct) {
+        // act実行でautoReviveを再付与してから削除してしまわないよう、nameを保存、バフ削除してからactで再付与
+        const oldReviveBuffName = monster.buffs.autoRevive.act;
+        delete monster.buffs.autoRevive;
+        await monster.abilities.reviveAct(monster, oldReviveBuffName);
+      } else {
+        delete monster.buffs.autoRevive;
+      }
+    } else {
+      // リザオ以外の通常蘇生の場合の処理
+      monster.currentStatus.HP = Math.ceil(monster.defaultStatus.HP * HPratio);
+    }
+  }
+  updateMonsterBar(monster);
+  updateBattleIcons(monster);
+  await updateMonsterBuffsDisplay(monster);
+  if (!skipSleep) {
+    await sleep(300);
+  }
+  return true;
+}
+
+// 蘇生スキルの実行処理
+async function executeReviveSkill(skillUser, buffTarget, executingSkill) {
+  const params = executingSkill.reviveParams;
+  const isField = executingSkill.targetType === "field";
+  const targets = isField ? skillUser.allies : [buffTarget];
+
+  for (const target of targets) {
+    if (!target) continue;
+
+    // 系統条件・成功率判定で弾く
+    if ((params.condition && !params.condition(target)) || (params.probability !== undefined && Math.random() >= params.probability)) {
+      displayMiss(target);
+      continue;
+    }
+
+    // 生存者への回復処理（healLivingがある場合）
+    if (params.healLiving && !target.flags.isDead) {
+      applyHeal(target, target.defaultStatus.HP, false, false);
+      continue;
+    }
+
+    // 蘇生実行（全体蘇生の場合はskipSleep: trueで送る）
+    const isSuccess = await reviveMonster(target, params.hpRate ?? 1, false, isField);
+    if (isSuccess) {
+      if (params.healLiving) {
+        displayDamage(target, target.defaultStatus.HP, -1);
+      }
+      if (params.appliedBuff) {
+        applyBuff(target, structuredClone(params.appliedBuff));
+      }
+      if (params.onSuccess) {
+        await params.onSuccess(target, skillUser);
+      }
+    }
+  }
+  if (isField) {
+    await sleep(params.healLiving ? 400 : 740);
+  }
+}
+
+// モンスターを亡者化させる関数
+async function zombifyMonster(monster) {
+  await sleep(400);
+  delete monster.flags.isDead;
+  delete monster.flags.willZombify;
+  monster.flags.isZombie = true;
+  if (monster.flags.zombifyActName && monster.abilities.zombifyAct) {
+    await monster.abilities.zombifyAct(monster, monster.flags.zombifyActName);
+  }
+  updateBattleIcons(monster);
+  await updateMonsterBuffsDisplay(monster);
+  await sleep(300);
+}
+
+// 昇天
+function ascension(monster, ignoreUnAscensionable = false) {
+  if (!monster.flags.isZombie) {
+    return false;
+  }
+  if (!ignoreUnAscensionable && monster.flags.isUnAscensionable) {
+    displayMiss(monster);
+    return false;
+  }
+  delete monster.flags.isZombie;
+  // zombieBuffableのバフの一部を個別に削除  全削除：封印(黄泉・神獣・氷の王国)  個別削除：亡者の怨嗟鏡 死肉の怨嗟 憎悪の怨嗟 // 反撃ののろし 超魔改良 蘇生封じの術 グランドアビス 修羅の闇は残す
+  delete monster.buffs.sealed;
+  ["slashReflection", "baiki", "paralyzedBreak"].forEach((key) => {
+    if (monster.buffs[key]?.zombieBuffable) delete monster.buffs[key];
+  });
+  monster.flags.isDead = true;
+  monster.commandInput = "skipThisTurn";
+  updateMonsterBar(monster); // isDead付与後にupdateでbar非表示化
+  updateBattleIcons(monster);
+  /*
+  let wrapper = document.getElementById(target.iconElementId).parentElement;
+  const buffContainer = wrapper.querySelector(".buffContainer");
+  if (buffContainer) {
+    buffContainer.remove();
+  }*/
+  updateMonsterBuffsDisplay(monster);
+  document.getElementById(monster.iconElementId).parentNode.classList.remove("stickOut");
+  document.getElementById(monster.iconElementId).parentNode.classList.remove("recede");
+  return true;
+}
+
+// 継続回復
+async function executeContinuousHealing(monster) {
+  if (monster.buffs.continuousHealing) {
+    await sleep(200);
+    applyHeal(monster, monster.buffs.continuousHealing.strength);
+    await sleep(200);
+  }
+}
+
+// ==========================================
+// MARK: 波動・みがわり・フィールド
+// ==========================================
+
+// keepOnDeath・状態異常フラグ2種・かみは解除不可・(かみは限定解除)は解除しない  別途指定: 非keepOnDeathバフ 力ため 行動早い 無属性無効 会心完全ガード // これは石化でのkeep処理と共通
+async function executeWave(monster, isDivine = false, isDamageExisting = false) {
+  const keepKeys = ["powerCharge", "manaBoost", "breathCharge", "statusLock", "preemptiveAction", "anchorAction"];
+  const newBuffs = {};
+  let buffRemoved = false; // バフが削除されたかどうかを追跡するフラグ
+  for (const key in monster.buffs) {
+    const value = monster.buffs[key];
+    // keepOnDeathでも削除するバフ群 竜王杖や極天地のようなunDispellable指定以外は削除
+    const deleteKeys = ["counterAttack", "autoRevive", "tabooSeal", "angelMark"];
+    if (deleteKeys.includes(key) && !value.unDispellable && (!value.divineDispellable || isDivine)) {
+      buffRemoved = true; // バフが削除されたことを記録
+      continue;
+    }
+
+    if (keepKeys.includes(key) || value.keepOnDeath || value.unDispellable || value.dispellableByRadiantWave || value.unDispellableByRadiantWave || (!isDivine && value.divineDispellable)) {
+      newBuffs[key] = value;
+    } else {
+      buffRemoved = true; // 上記の条件に当てはまらない場合も削除扱い
+    }
+  }
+  monster.buffs = newBuffs;
+
+  if (!buffRemoved && !isDamageExisting) {
+    displayMiss(monster); // バフが削除されなかった場合にdisplayMiss関数を呼び出す
+  }
+  updateCurrentStatus(monster);
+  await updateMonsterBuffsDisplay(monster);
+}
+
+// 光の波動 dispellableByRadiantWave指定以外を残す
+async function executeRadiantWave(monster, skipMissDisplay = false, removeMaso = false, removeSeal = false) {
+  const newBuffs = {};
+  let debuffRemoved = false; // バフが削除されたかどうかを追跡するフラグ
+  for (const key in monster.buffs) {
+    const value = monster.buffs[key];
+    if (value.dispellableByRadiantWave) {
+      debuffRemoved = true;
+    } else {
+      newBuffs[key] = value;
+    }
+  }
+  monster.buffs = newBuffs;
+  // マ素解除判定
+  if (removeMaso && monster.buffs.maso && monster.buffs.maso.strength !== 5) {
+    delete monster.buffs.maso;
+    debuffRemoved = true;
+  }
+  // 封印解除判定
+  if (removeSeal && monster.buffs.sealed) {
+    delete monster.buffs.sealed;
+    debuffRemoved = true;
+  }
+  // ひれつによる強制みがわり中の場合、みがわりを解除
+  if (monster.flags.isSubstituting && monster.flags.isSubstituting.isBoogie) {
+    deleteSubstitute(monster);
+  }
+
+  if (!debuffRemoved && !skipMissDisplay) {
+    displayMiss(monster);
+  }
+  updateCurrentStatus(monster);
+  await updateMonsterBuffsDisplay(monster);
+}
+
+// みがわり系の処理
+function applySubstitute(skillUser, skillTarget, isAll = false, isCover = false, isBoogie = false) {
+  // 自分がみがわりや仁王・覆う中は発動しない isAllの場合for文内の途中でisSubstitutingが付与されるので、あらかじめここで弾く
+  // 仁王立ち後のみがわりは使用者targetともに外れてないとreturn 覆う中の仁王は覆う・覆われ以外に対して仁王付与
+  if (skillUser.flags.isSubstituting || skillUser.flags.hasSubstitute) {
+    return;
+  }
+  if (isAll) {
+    for (const target of skillUser.allies) {
+      processSubstitute(skillUser, target, isAll, isCover, isBoogie);
+    }
+  } else {
+    processSubstitute(skillUser, skillTarget, isAll, isCover, isBoogie);
+  }
+}
+
+// みがわり系の付与
+function processSubstitute(skillUser, skillTarget, isAll, isCover, isBoogie) {
+  // processを経ていないので石化判定なども実行
+  if (
+    skillTarget.flags.isDead ||
+    skillTarget.flags.isZombie ||
+    skillUser.flags.isDead ||
+    skillUser.flags.isZombie ||
+    skillUser.monsterId === skillTarget.monsterId // 自分自身は仁王立ちの対象にしない
+  ) {
+    return;
+  }
+  // みがわり中 またはuser targetいずれかにみがわり封じでmiss
+  if (skillTarget.buffs.stoned || skillTarget.buffs.substituteSeal || skillUser.buffs.substituteSeal || skillTarget.flags.isSubstituting || skillTarget.flags.hasSubstitute) {
+    displayMiss(skillTarget);
+    return;
+  }
+  // みがわり仁王成功時
+  skillTarget.flags.hasSubstitute = {};
+  skillTarget.flags.hasSubstitute.targetMonsterId = skillUser.monsterId;
+  // 初回のみ生成
+  if (!skillUser.flags.hasOwnProperty("isSubstituting")) {
+    skillUser.flags.isSubstituting = {};
+    skillUser.flags.isSubstituting.targetMonsterId = [];
+  }
+  // みがわり先をpush
+  skillUser.flags.isSubstituting.targetMonsterId.push(skillTarget.monsterId);
+  // 覆う
+  if (isCover) {
+    skillTarget.flags.hasSubstitute.cover = true;
+    skillUser.flags.isSubstituting.cover = true;
+  }
+  // ブギーフラグ(光の波動解除可能)
+  if (isBoogie) {
+    skillUser.flags.isSubstituting.isBoogie = true;
+    updateMonsterBuffsDisplay(skillTarget); // ブギーも必要
+  }
+  if (isAll) {
+    displayMessage("モンスターたちは", "敵の行動をうけなくなった！");
+    updateMonsterBuffsDisplay(skillTarget); // isallのときだけfieldなので必要
+  } else {
+    displayMessage(`${skillTarget.name}は`, "敵の行動をうけなくなった！");
+  }
+}
+
+function deleteSubstitute(target) {
+  const allMonsters = parties.flat();
+  if (target.flags.isSubstituting) {
+    // targetがみがわり中の場合 targetがみがわっている相手(hasSubstituteのtargetが死亡者と一致)からみがわり所持を削除 その後targetのみがわり中も削除
+    for (const monster of allMonsters) {
+      if (monster.flags.hasSubstitute && monster.flags.hasSubstitute.targetMonsterId === target.monsterId) {
+        delete monster.flags.hasSubstitute;
+        updateMonsterBuffsDisplay(monster);
+      }
+    }
+    delete target.flags.isSubstituting;
+    updateMonsterBuffsDisplay(target);
+  }
+  if (target.flags.hasSubstitute) {
+    // targetがみがわられ中の場合 みがわり中の相手のみがわり先一覧からtargetを削除 もし空になったら完全削除 その後targetのみがわられ中を削除
+    const substitutingMonster = allMonsters.find((monster) => monster.monsterId === target.flags.hasSubstitute.targetMonsterId);
+    if (substitutingMonster) {
+      // その要素のflags.isSubstituting.targetMonsterIdの配列内から、target.monsterIdと等しい文字列を削除する。
+      substitutingMonster.flags.isSubstituting.targetMonsterId = substitutingMonster.flags.isSubstituting.targetMonsterId.filter((id) => id !== target.monsterId);
+      // 空になったら削除・みがわり表示更新
+      if (substitutingMonster.flags.isSubstituting.targetMonsterId.length === 0) {
+        delete substitutingMonster.flags.isSubstituting;
+        updateMonsterBuffsDisplay(substitutingMonster);
+      }
+    }
+    delete target.flags.hasSubstitute;
+    updateMonsterBuffsDisplay(target);
+  }
+}
+
+/**
+ * フィールド効果を展開・変更する
+ * @param {string} newFieldKey - 展開するフィールドのキー ("psychoField" | "isReverse" | "isDistorted" | "disableReverse" | "stonedBlock")
+ * @param {number|null} customDuration - 持続ターン数
+ * @returns {Promise<boolean>} - 展開に成功したかどうか
+ */
+async function changeField(newFieldKey, customDuration = 1) {
+  const fieldDefinitions = {
+    psychoField: {
+      canApply: () => true, // 常に上書き可能
+      message: "フィールド効果が無効化された！",
+      onApply: async () => {
+        const otherKeys = ["isReverse", "isDistorted", "disableReverse", "stonedBlock"];
+        for (const key of otherKeys) {
+          delete fieldState[key];
+        }
+      },
+    },
+    isReverse: {
+      canApply: (fs) => !fs.psychoField && !fs.disableReverse,
+      message: "全員の 行動順と素早さが\n逆転した！",
+      onApply: null,
+    },
+    isDistorted: {
+      canApply: (fs) => !fs.psychoField,
+      message: null,
+      onApply: async () => {
+        // 属性歪曲時は全モンスターの属性耐性バフ/デバフを解除
+        await deleteElementalBuffs();
+      },
+    },
+    disableReverse: {
+      canApply: (fs) => !fs.psychoField,
+      message: null,
+      onApply: async () => {
+        // リバース無効展開時、すでにリバース状態であれば解除
+        delete fieldState.isReverse;
+      },
+    },
+    stonedBlock: {
+      canApply: (fs) => !fs.psychoField,
+      message: "アストロンを ふうじられた！",
+      onApply: async () => {
+        // 全体の石化封じアイコン表示を更新
+        for (const party of parties) {
+          for (const monster of party) {
+            await updateMonsterBuffsDisplay(monster);
+          }
+        }
+      },
+    },
+  };
+
+  const fieldDef = fieldDefinitions[newFieldKey];
+  if (!fieldDef) {
+    console.error(`未定義のフィールド効果: ${newFieldKey}`);
+    return false;
+  }
+
+  // 1. 展開可能条件のチェック
+  if (!fieldDef.canApply(fieldState)) {
+    return false;
+  }
+
+  // 2. メッセージ表示
+  if (fieldDef.message) {
+    const lines = fieldDef.message.split("\n");
+    displayMessage(lines[0], lines[1] || "");
+    await sleep(200);
+  }
+
+  // 3. 展開・付随処理（既に展開されている場合は長い方を採用）
+  const currentDuration = fieldState[newFieldKey];
+  fieldState[newFieldKey] = currentDuration != null ? Math.max(currentDuration, customDuration) : customDuration;
+
+  if (fieldDef.onApply) {
+    await fieldDef.onApply();
+  }
+
+  adjustFieldStateDisplay();
+  return true;
+}
+
+// ==========================================
+// MARK: バフ操作
+// ==========================================
+
+// 属性関連バフの自動生成
 // 1. 重ねがけ属性耐性バフ
 const elementResistanceBuffs = Object.fromEntries(
   ELEMENTS.map(({ id, name }) => [
@@ -2419,7 +7352,7 @@ const BUFF_MASTER = {
   isUnbreakable: {},
 };
 
-// バフ追加用関数
+// バフ付与処理
 /**
  * @param {AppliedEffect} newBuff
  */
@@ -2772,6 +7705,20 @@ function applyBuff(buffTarget, newBuff, skillUser = null, isReflection = false, 
   }
 }
 
+// buffの直接挿入 死亡や石化相手でも強制的に追加後、updateする propertyの自動補完がないので注意
+function insertBuff(buffTarget, newBuff) {
+  buffTarget.buffs = { ...buffTarget.buffs, ...structuredClone(newBuff) };
+  updateMonsterBuffsDisplay(buffTarget);
+}
+
+function insertAll(newBuff) {
+  for (const party of parties) {
+    for (const monster of party) {
+      insertBuff(monster, newBuff);
+    }
+  }
+}
+
 async function cleanupMonsterBuffs(monster, isTurnStart = false) {
   // roundLimited: ラウンド開始時削除 ラウンド経過デクリメント e.g. 蘇生封じ、行動早い、石化、天界/大樹、予測系
   // turnBased: 行動前削除 ラウンド経過デクリメント e.g. isStackable、スキルターン系
@@ -2806,8 +7753,7 @@ async function cleanupMonsterBuffs(monster, isTurnStart = false) {
   }
 }
 
-// currentStatusを更新する関数
-// applyBuffの追加時および持続時間切れ、解除時に起動
+// currentStatusを更新、applyBuffの追加時および持続時間切れ、解除時に起動
 function updateCurrentStatus(monster) {
   const STANDARD_BUFF_TABLES = {
     def: { "-2": 0.6, "-1": 0.8, "1": 1.2, "2": 1.4 },
@@ -2837,2955 +7783,6 @@ function updateCurrentStatus(monster) {
   }
 }
 
-function displayBuffMessage(buffTarget, buffName, buffData) {
-  const masterData = BUFF_MASTER[buffName] || {};
-  const getMessage = buffData.getMessage || masterData.getMessage;
-
-  if (getMessage) {
-    const { start, message } = getMessage(buffTarget, buffData);
-    displayMessage(start, message);
-  } else if (masterData.isStackable && masterData.name) {
-    const suffix = buffData.strength < 0 ? "さがった！！" : "あがった！！";
-    displayMessage(`${buffTarget.name}の`, `${masterData.name}が ${suffix}`);
-  }
-}
-
-// 行動順を決定する関数 コマンド決定後にstartBattleで起動
-function decideTurnOrder(parties) {
-  // 全てのモンスターを1つの配列にまとめる
-  let allMonsters = parties.flat();
-
-  // 各行動順のモンスターを格納する配列を定義
-  let preemptiveSupportMonsters = [];
-  let preemptiveAttackMonsters = [];
-  let preemptiveActionMonsters = [];
-  let normalMonsters = [];
-  let anchorActionMonsters = [];
-  let anchorMonsters = [];
-
-  // 各モンスターの行動順を分類 (skillのorderと行動早い・遅いの重複所持時はskillのorder優先で分類)
-  allMonsters.forEach((monster) => {
-    const skillInfo = findSkillByName(monster.commandInput);
-    if (skillInfo?.order === "preemptive" && (skillInfo.preemptiveGroup === 7 || skillInfo.preemptiveGroup === 8)) {
-      preemptiveAttackMonsters.push(monster);
-    } else if (skillInfo?.order === "preemptive") {
-      preemptiveSupportMonsters.push(monster);
-    } else if (skillInfo?.order === "anchor") {
-      anchorMonsters.push(monster);
-    } else if (monster.buffs.preemptiveAction) {
-      preemptiveActionMonsters.push(monster);
-    } else if (monster.buffs.anchorAction) {
-      anchorActionMonsters.push(monster);
-    } else {
-      normalMonsters.push(monster);
-    }
-  });
-  //死亡もしくはAIのモンスターも行動しないだけでpreemptiveActionMonsters, anchorActionMonsters, normalMonstersのいずれかに格納される
-
-  //初期化
-  turnOrder = [];
-
-  // preemptiveSupportMonsters用 preemptiveGroupが小さい順にsort 同じ場合左から (リバース通常共通)
-  const sortByPreemptiveGroup = (a, b) => {
-    const skillA = findSkillByName(a.commandInput);
-    const skillB = findSkillByName(b.commandInput);
-    return skillA?.preemptiveGroup - skillB?.preemptiveGroup;
-  };
-
-  if (fieldState.isReverse) {
-    // --- リバース状態の処理 ---
-    // 各グループのソート処理を関数化 遅い順
-    const sortByPreemptiveGroupAndReverseSpeed = (a, b) => {
-      const skillA = findSkillByName(a.commandInput);
-      const skillB = findSkillByName(b.commandInput);
-      if (skillA?.preemptiveGroup !== skillB?.preemptiveGroup) {
-        return skillA?.preemptiveGroup - skillB?.preemptiveGroup;
-      } else if (a.modifiedSpeed !== b.modifiedSpeed) {
-        return a.modifiedSpeed - b.modifiedSpeed;
-      } else {
-        return Math.random() - 0.5; // 同じ場合はランダム
-      }
-    };
-
-    // speedでソートし、同じspeedの場合はランダムにするヘルパー関数
-    const sortBySpeedReverseRandom = (a, b) => {
-      if (a.currentStatus.spd !== b.currentStatus.spd) {
-        return a.currentStatus.spd - b.currentStatus.spd; // 遅い順
-      } else {
-        return Math.random() - 0.5; // 同じ場合はランダム
-      }
-    };
-    const sortByModifiedSpeedReverseRandom = (a, b) => {
-      if (a.modifiedSpeed !== b.modifiedSpeed) {
-        return a.modifiedSpeed - b.modifiedSpeed; // 遅い順
-      } else {
-        return Math.random() - 0.5; // 同じ場合はランダム
-      }
-    };
-
-    // 1. preemptiveGroup 1-6 を追加 (preemptiveGroupの小さい順、modifiedSpeedソートやランダム化はせず左から順)
-    turnOrder.push(...preemptiveSupportMonsters.sort(sortByPreemptiveGroup));
-
-    // 2. アンカー技を使うモンスターを追加 (anchorAction所持, 特性未所持, preemptiveAction所持の順、各グループ内ではspdの遅い順)
-    turnOrder.push(
-      ...anchorMonsters.filter((monster) => monster.buffs.anchorAction).sort(sortBySpeedReverseRandom),
-      ...anchorMonsters.filter((monster) => !monster.buffs.anchorAction && !monster.buffs.preemptiveAction).sort(sortByModifiedSpeedReverseRandom),
-      ...anchorMonsters.filter((monster) => monster.buffs.preemptiveAction).sort(sortBySpeedReverseRandom),
-    );
-
-    // 3. anchorActionを持つモンスターを追加 (currentStatus.spdの遅い順)
-    turnOrder.push(...anchorActionMonsters.sort(sortBySpeedReverseRandom));
-
-    // 4. 通常の行動順のモンスターを追加 (modifiedSpeedの遅い順)
-    turnOrder.push(...normalMonsters.sort(sortByModifiedSpeedReverseRandom));
-
-    // 5. preemptiveActionを持つモンスターを追加 (currentStatus.spdの遅い順)
-    turnOrder.push(...preemptiveActionMonsters.sort(sortBySpeedReverseRandom));
-
-    // 6. preemptiveGroup 7-8 を追加 (preemptiveGroupの小さい順、modifiedSpeedの遅い順) 行動早い持ちの先制特技は加味していない
-    turnOrder.push(...preemptiveAttackMonsters.sort(sortByPreemptiveGroupAndReverseSpeed));
-  } else {
-    // --- 通常状態の処理 ---
-    // 各グループのソート処理を関数化 早い順
-    const sortByPreemptiveGroupAndSpeed = (a, b) => {
-      const skillA = findSkillByName(a.commandInput);
-      const skillB = findSkillByName(b.commandInput);
-      if (skillA?.preemptiveGroup !== skillB?.preemptiveGroup) {
-        return skillA?.preemptiveGroup - skillB?.preemptiveGroup;
-      } else if (a.modifiedSpeed !== b.modifiedSpeed) {
-        return b.modifiedSpeed - a.modifiedSpeed;
-      } else {
-        return Math.random() - 0.5; // 同じ場合はランダム
-      }
-    };
-    // speedでソートし、同じspeedの場合はランダムにするヘルパー関数
-    const sortBySpeedRandom = (a, b) => {
-      if (a.currentStatus.spd !== b.currentStatus.spd) {
-        return b.currentStatus.spd - a.currentStatus.spd; // 早い順
-      } else {
-        return Math.random() - 0.5; // 同じ場合はランダム
-      }
-    };
-    const sortByModifiedSpeedRandom = (a, b) => {
-      if (a.modifiedSpeed !== b.modifiedSpeed) {
-        return b.modifiedSpeed - a.modifiedSpeed; // 早い順
-      } else {
-        return Math.random() - 0.5; // 同じ場合はランダム
-      }
-    };
-
-    // 1. preemptiveGroup 1-6 を追加 (preemptiveGroupの小さい順、modifiedSpeedソートやランダム化はせず左から順)
-    turnOrder.push(...preemptiveSupportMonsters.sort(sortByPreemptiveGroup));
-
-    // 2. preemptiveGroup 7-8 を追加 (preemptiveGroupの小さい順、modifiedSpeedの早い順) 行動早い持ちの先制特技は加味していない
-    turnOrder.push(...preemptiveAttackMonsters.sort(sortByPreemptiveGroupAndSpeed));
-
-    // 3. preemptiveActionを持つモンスターを追加 (currentStatus.spdの早い順)
-    turnOrder.push(...preemptiveActionMonsters.sort(sortBySpeedRandom));
-
-    // 4. 通常の行動順のモンスターを追加 (modifiedSpeedの早い順)
-    turnOrder.push(...normalMonsters.sort(sortByModifiedSpeedRandom));
-
-    // 5. anchorActionを持つモンスターを追加 (currentStatus.spdの早い順)
-    turnOrder.push(...anchorActionMonsters.sort(sortBySpeedRandom));
-
-    // 6. アンカー技を使うモンスターを追加 (preemptiveAction持ち-> 通常行動 -> anchorAction持ち)
-    turnOrder.push(
-      ...anchorMonsters.filter((monster) => monster.buffs.preemptiveAction).sort(sortBySpeedRandom),
-      ...anchorMonsters.filter((monster) => !monster.buffs.anchorAction && !monster.buffs.preemptiveAction).sort(sortByModifiedSpeedRandom),
-      ...anchorMonsters.filter((monster) => monster.buffs.anchorAction).sort(sortBySpeedRandom),
-    );
-  }
-  console.log(turnOrder);
-  return turnOrder;
-}
-
-// 各monsterの行動を実行する関数
-async function processMonsterAction(skillUser) {
-  // damagedMonstersを用意
-  const damagedMonsters = {};
-  // 1. バフ持続時間のデクリメント（行動後）
-  await cleanupMonsterBuffs(skillUser, false);
-
-  removeAllStickOut();
-
-  // 2. 死亡確認
-  if (skillUser.commandInput === "skipThisTurn") {
-    return; // 行動前に一回でも死んでいたら処理をスキップ
-  }
-
-  // 行動skip確認
-  if (isBattleOver()) {
-    removeAllStickOut();
-    return;
-  } else if (hasAbnormality(skillUser)) {
-    // 状態異常の場合は7. 行動後処理にスキップ
-    document.getElementById(skillUser.iconElementId).parentNode.classList.add("stickOut");
-    const abnormalityMessage = hasAbnormality(skillUser);
-    console.log(`${skillUser.name}は${abnormalityMessage}`);
-    displayMessage(`${skillUser.name}は`, `${abnormalityMessage}`);
-    await postActionProcess(skillUser, null, null, damagedMonsters);
-    return;
-  } else if (skipThisMonsterAction(skillUser)) {
-    // 行動skipの場合は7. 行動後処理にスキップ
-    document.getElementById(skillUser.iconElementId).parentNode.classList.add("stickOut");
-    waitingMessage(skillUser);
-    await sleep(200);
-    await postActionProcess(skillUser, null, null, damagedMonsters);
-    return;
-  }
-
-  let executingSkill;
-
-  // 状態異常判定をクリア後、normalAICommandの場合はAIタイプごとに応じて特技とtargetを設定
-  if (skillUser.commandInput === "normalAICommand") {
-    const result = getMonsterAiCommand(skillUser);
-    executingSkill = result[0];
-    skillUser.commandTargetInput = result[1] ? result[1].index : null;
-    col(`AI${skillUser.currentAiType}で${executingSkill.name}を選択`);
-  } else {
-    executingSkill = findSkillByName(skillUser.commandInput);
-  }
-
-  if (executingSkill.name === "ぼうぎょ") {
-    document.getElementById(skillUser.iconElementId).parentNode.classList.add("recede");
-  } else {
-    document.getElementById(skillUser.iconElementId).parentNode.classList.add("stickOut");
-  }
-
-  // 4. 特技封じ確認 封じられている場合はmessageを表示して 7. 行動後処理にスキップ
-  if (isSkillSealed(skillUser, executingSkill, true)) {
-    await postActionProcess(skillUser, null, null, damagedMonsters);
-    return;
-  }
-
-  // 5. 消費MP確認
-  const MPused = calculateMPcost(skillUser, executingSkill);
-  if (hasEnoughMpForSkill(skillUser, executingSkill)) {
-    skillUser.currentStatus.MP -= MPused;
-    updateMonsterBar(skillUser);
-  } else {
-    console.log("MPが足りない！");
-    displayMessage("MPが足りない！");
-    // MP不足の場合は7. 行動後処理にスキップ
-    await postActionProcess(skillUser, null, null, damagedMonsters);
-    return;
-  }
-
-  // 6. スキル実行処理の前に連携状態を確認
-  const currentTeamID = skillUser.teamID;
-  const previousTeamID = fieldState.cooperation.lastTeamID;
-  const previousSkillType = fieldState.cooperation.lastSkillType;
-  const isCooperationValid = fieldState.cooperation.isValid;
-  // 前回の行動と同じチームID・typeかつ、通常攻撃やダメージ無しではないときに連携
-  if (isCooperationValid && currentTeamID === previousTeamID && executingSkill.type === previousSkillType && executingSkill.type !== "notskill" && executingSkill.scalingStat !== "none") {
-    // 100%連携継続
-    fieldState.cooperation.count++;
-    console.log("100%の連携継続が発生");
-    console.log(`${fieldState.cooperation.count}連携!`);
-    showCooperationEffect(currentTeamID, fieldState.cooperation.count);
-  } else if (isCooperationValid && currentTeamID === previousTeamID && executingSkill.type !== "notskill" && executingSkill.scalingStat !== "none" && Math.random() < 0.33) {
-    // 33%の確率で連携継続
-    fieldState.cooperation.count++;
-    console.log("33%の連携継続が発生");
-    console.log(`${fieldState.cooperation.count}連携!`);
-    showCooperationEffect(currentTeamID, fieldState.cooperation.count);
-  } else {
-    // 連携リセット
-    fieldState.cooperation.count = 1;
-    console.log("連携reset");
-  }
-  // スキル実行前に連携情報を更新
-  fieldState.cooperation.lastTeamID = currentTeamID;
-  fieldState.cooperation.lastSkillType = executingSkill.type;
-  // ダメージなしやskill以外のときはfalseに設定し、ダメージなし等から連携が継続しないように
-  if (executingSkill.type === "notskill" || executingSkill.scalingStat === "none") {
-    fieldState.cooperation.isValid = false;
-  } else {
-    fieldState.cooperation.isValid = true;
-  }
-
-  // 6. スキル実行処理
-  console.log(`${skillUser.name}のコマンド行動: ${executingSkill.name}を使用`);
-  displaySkillExecutionMessage(skillUser, executingSkill);
-  if (executingSkill.name !== "ぼうぎょ") {
-    await sleep(200); // スキル実行前に待機時間を設ける
-  }
-  const skillTargetTeam = executingSkill.targetTeam === "enemy" ? skillUser.enemies : skillUser.allies;
-  let executedSkills = [];
-  const commandTarget = skillUser.commandTargetInput === null ? null : skillTargetTeam[skillUser.commandTargetInput];
-  executedSkills = await executeSkill(skillUser, executingSkill, commandTarget, false, false, damagedMonsters, MPused, true, false);
-
-  // 7. 行動後処理 かつ状態異常や特技封じ、MP確認で離脱せず正常に特技を実行した時のみ実行する処理
-  if (executingSkill.isOneTimeUse) {
-    skillUser.flags.unavailableSkills.push(executingSkill.name);
-  }
-  // オムド処理 特技実行後、全てのmonsterのwillTransformを削除
-  for (const party of parties) {
-    for (const monster of party) {
-      delete monster.flags.willTransformOmudo;
-    }
-  }
-  if (skillUser.name === "魔扉の災禍オムド・レクス" && executingSkill.type !== "notskill") {
-    skillUser.flags.willTransformOmudo = true;
-  }
-
-  await postActionProcess(skillUser, executingSkill, executedSkills, damagedMonsters);
-}
-
-function displaySkillExecutionMessage(skillUser, executingSkill) {
-  const skillName = executingSkill.displayName || executingSkill.name;
-  if (executingSkill.specialMessage) {
-    displayMessage(...executingSkill.specialMessage(skillUser.name));
-  } else if (executingSkill.isCounterSkill) {
-    displayMessage(`${skillUser.name}の 反撃！`);
-  } else if (executingSkill.type === "spell") {
-    displayMessage(`${skillUser.name}は`, `${skillName}を となえた！`);
-  } else if (executingSkill.type === "slash") {
-    displayMessage(`${skillUser.name}は`, `${skillName}を はなった！`);
-  } else if (executingSkill.name === "ぼうぎょ") {
-    displayMessage(`${skillUser.name}は身を守っている！`);
-  } else if (executingSkill.type === "notskill") {
-    displayMessage(`${skillUser.name}の攻撃！`);
-  } else {
-    displayMessage(`${skillUser.name}の`, `${skillName}！`);
-  }
-}
-
-// 行動後処理  正常実行後だけでなく 状態異常 特技封じ MP不足等executingSkill未実行でnullの時にerrorにならないよう注意 特にunavailableIf
-async function postActionProcess(skillUser, executingSkill = null, executedSkills = null, damagedMonsters) {
-  // 7-1. 死亡確認 各処理の前にskipThisTurn所持確認を行う todo: 超伝説の自動MP回復は実行する可能性あり
-  if (skillUser.commandInput === "skipThisTurn") {
-    return;
-  }
-
-  // 7-2. ナドラガ領界判定 skill実行が行われており、かつ対応したdomainの場合にtrueフラグを立てておく 死亡判定は後で
-  let domainCheck = false;
-  if (skillUser.name === "邪竜神ナドラガ" && executingSkill) {
-    if (skillUser.buffs[executingSkill.domainElement]) {
-      domainCheck = true;
-    }
-  }
-
-  if (isBattleOver()) return; // 処理全体の実行前に戦闘終了check 毒や継続を実行せず即時return
-  // 7-3. AI追撃処理 処理全体の実行前に初回skip確認
-  if (skillUser.AINormalAttack && !skipThisMonsterAction(skillUser) && skillUser.commandInput !== "skipThisTurn" && !hasAbnormality(skillUser)) {
-    const skillsWithoutPursuit = ["黄泉の封印", "神獣の封印", "けがれの封印", "雪だるま", "氷の王国", "封印の光", "しはいのさくせん", "供物をささげる", "超魔改良", "ひかりの旋風"]; // 神獣の氷縛等ゴルアスは追撃あり
-    const skillsWithPursuit = ["火竜変化呪文先制", "オーバーホール", "狩人のまなざし", "属性代償の刻印", "体技代償の刻印", "キルトラップ", "諸刃の刻印"];
-    // executingSkillが存在しなければ常にAIを出す それ以外の場合は特技の性質に依存
-    if (
-      !executingSkill ||
-      skillsWithPursuit.includes(executingSkill.name) ||
-      (!skillsWithoutPursuit.includes(executingSkill.name) && !(executingSkill.order && !isDamageExistingSkill(executingSkill)))
-    ) {
-      let attackTimes =
-        skillUser.AINormalAttack.length === 1
-          ? skillUser.AINormalAttack[0] - 1
-          : Math.floor(Math.random() * (skillUser.AINormalAttack[1] - skillUser.AINormalAttack[0] + 1)) + skillUser.AINormalAttack[0] - 1;
-      if (skillUser.buffs.aiExtraAttacks) {
-        attackTimes += skillUser.buffs.aiExtraAttacks.strength;
-      }
-      if (isBreakMonster(skillUser) && skillUser.gear && skillUser.gear.name === "ハザードネイル") {
-        attackTimes++;
-      }
-      if (attackTimes > 0) {
-        await sleep(300);
-      }
-      for (let i = 0; i < attackTimes; i++) {
-        await sleep(270); // 追撃ごとに待機時間
-        // 追撃の種類とtargetを決定
-        let pursuitSkillInfo = findSkillByName(getNormalAttackName(skillUser));
-        let pursuitTarget = decideNormalAttackTarget(skillUser);
-        // 通常攻撃が変化していない場合のみ、さくせん行動判定をして上書き
-        if (pursuitSkillInfo.name === "通常攻撃" && skillUser.buffs.aiPursuitCommand) {
-          const result = getMonsterAiCommand(skillUser);
-          pursuitSkillInfo = result[0];
-          pursuitTarget = result[1];
-          // MP消費(MP不足の特技はAI選択内で弾かれているので、単純にMP消費のみ実行)
-          const MPcost = calculateMPcost(skillUser, pursuitSkillInfo);
-          skillUser.currentStatus.MP -= MPcost;
-          updateMonsterBar(skillUser);
-          // さくせん行動は特殊message表示
-          displaySkillExecutionMessage(skillUser, pursuitSkillInfo);
-          col(`${skillUser.name}の追撃${i + 1}回目(さくせん行動) AI${skillUser.currentAiType}により${pursuitSkillInfo.name}で追撃`);
-          await sleep(120);
-        } else {
-          displayMessage(`${skillUser.name}の攻撃！`);
-          col(`${skillUser.name}の追撃${i + 1}回目 ${pursuitSkillInfo.name}で追撃`);
-        }
-
-        await sleep(150);
-        // 通常攻撃を実行 (反撃対象, damagedMonstersとisAI: trueを渡す)
-        await executeSkill(skillUser, pursuitSkillInfo, pursuitTarget, false, false, damagedMonsters, null, false, true);
-        // skill実行完了のたびに確認
-        if (isBattleOver()) {
-          return; // 毒や継続を実行せず即時return
-        } else if (skipThisMonsterAction(skillUser)) {
-          break; // skip状態の場合は毒や継続を続けて実行
-        }
-      }
-    }
-  }
-
-  if (isBattleOver()) return; // 処理全体の実行前に戦闘終了check 毒や継続を実行せず即時return
-  // 7-4. AI追撃後発動skill (非反撃対象 非断罪対象) executingSkillがnullの場合は実行しない 処理全体の実行前に初回skip確認
-  if (!skipThisMonsterAction(skillUser) && skillUser.commandInput !== "skipThisTurn" && executingSkill) {
-    const skillsToExecute = [];
-    // 殺りくの雷刃の連続push用関数を抽出 そのターンに敵を倒してexecuteNextHitフラグを付与された場合のみ、フラグを削除して実行する 実行中に再度フラグを付与されればそれを繰り返す
-    function pushSatsuriku(skillUser, executingSkill) {
-      if (skillUser.flags.thisTurn.executeNextHit && ["殺りくの雷刃"].includes(executingSkill.name) && skillUser.commandInput !== "skipThisTurn") {
-        delete skillUser.flags.thisTurn.executeNextHit;
-        skillsToExecute.push({ skillInfo: executingSkill, firstMessage: `もう一度 ${executingSkill.name}を はなった！`, lastMessage: "" });
-      }
-    }
-    // skill本体の性質によって追加される特技 反射で状態異常になっても発動 反射死しても使用する模様?
-    if (skillUser.flags.revivedByDestructiveImpulse && ["昏睡のカギ爪"].includes(executingSkill.name)) {
-      skillsToExecute.push({ skillInfo: executingSkill, firstMessage: "破壊衝動の効果により", lastMessage: `もう一度 ${executingSkill.name}を はなった！` });
-    } else if (["クアトロマダンテ"].includes(executingSkill.name)) {
-      // クアトロマダンテは3回追加
-      for (let i = 0; i < 3; i++) {
-        skillsToExecute.push({ skillInfo: executingSkill, firstMessage: "", lastMessage: "" });
-      }
-    } else {
-      // それ以外の場合、殺りくの雷刃追加可否を判定
-      pushSatsuriku(skillUser, executingSkill);
-    }
-
-    // 錬金依存の追加特技: 追加で咆哮など
-    //if (skillUser.gear?.alchemy?.some((alchemy) => alchemy.additionalSkillName === executingSkill.name)) {
-    if ((skillUser.gear?.skillAlchemy === executingSkill.name && executingSkill.name === "咆哮") || (executingSkill.name === "凶帝王の双閃" && skillUser.gear?.name === "凶帝王のつるぎ")) {
-      const followingSkillData = executingSkill.additionalVersion ? findSkillByName(executingSkill.additionalVersion) : executingSkill;
-      skillsToExecute.push({ skillInfo: followingSkillData, firstMessage: "装備品の効果により", lastMessage: `${executingSkill.name}を もう一度はなった！` });
-    }
-    // 条件付き追加特技: 状態異常でも発動(可能性あり)・体技封じ有効  双璧の幻獣・改 悪魔衆の踊り 体技攻撃でなめまわし 教団の光 HP半分ではやての息吹 うさぎドロップキック
-    const targetAbility = skillUser.abilities.followingAbilities;
-    // 各種availableIf内でexecutingSkill.typeがnotskill以外の場合のみ発動するよう指定、通常攻撃で追加特技が発動しないようにしている
-    if (targetAbility && targetAbility.availableIf(skillUser, executingSkill)) {
-      // executingSkillを渡してskillNameを返り値でもらう
-      const skillName = targetAbility.getFollowingSkillName(executingSkill);
-      skillsToExecute.push({ skillInfo: findSkillByName(skillName), firstMessage: `${skillUser.name}の特性により`, lastMessage: `${skillName} が発動！` });
-    }
-    // 直接指定する追加特技: 同上 王のつるぎ
-    if (
-      skillUser.buffs.pharaohPower &&
-      skillUser.allies.some((monster) => monster.name === "ファラオ・カーメン") &&
-      executingSkill.type !== "notskill" && // notskill以外であることを直接指定
-      executedSkills.some((skill) => isDamageExistingSkill(skill) && skill.targetTeam === "enemy")
-    ) {
-      skillsToExecute.push({ skillInfo: findSkillByName("ファラオの幻刃"), firstMessage: `${skillUser.name}は`, lastMessage: "ファラオの幻刃 をはなった！" });
-    }
-
-    for (const skill of skillsToExecute) {
-      const { skillInfo, firstMessage, lastMessage } = skill;
-      await sleep(250);
-      displayMessage(firstMessage, lastMessage);
-      await sleep(400);
-      col(`${skillUser.name}が追加特技を実行: ${skillInfo.name}`);
-      // skill実行 非反撃・連携対象なので damagedMonstersとisProcess, isAIはnullまたはfalse
-      await executeSkill(skillUser, skillInfo, null, true, false); // 状態異常check無視 封じcheck有効
-      await sleep(200);
-      // skill実行完了のたびに確認
-      if (isBattleOver()) {
-        return; // 毒や継続を実行せず即時return
-      } else if (skipThisMonsterAction(skillUser)) {
-        break; // skip状態の場合は毒や継続を続けて実行
-      }
-      pushSatsuriku(skillUser, skillInfo);
-    }
-  }
-
-  // 7-5. 行動後発動特性の処理 //executingSkillがnullの場合に要注意
-  async function executeAfterActionAbilities(monster) {
-    const abilitiesToExecute = [];
-    // 各ability配列の中身を展開して追加
-    abilitiesToExecute.push(...(monster.abilities.afterActionAbilities ?? []));
-    abilitiesToExecute.push(...(monster.abilities.additionalAfterActionAbilities ?? []));
-    for (const ability of abilitiesToExecute) {
-      // oneTimeUseで実行済 または発動不可能条件に当てはまった場合次のabilityへ
-      if (monster.flags.executedAbilities.includes(ability.name) || (ability.unavailableIf && ability.unavailableIf(monster, executingSkill, executedSkills))) {
-        continue;
-      }
-      await sleep(300);
-      if (!ability.disableMessage) {
-        if (ability.hasOwnProperty("message")) {
-          ability.message(monster);
-          await sleep(300);
-        } else if (ability.hasOwnProperty("name")) {
-          displayMessage(`${monster.name}の特性 ${ability.name}が発動！`);
-          await sleep(300);
-        }
-      }
-      //実行済skillを渡して実行 最初の要素が選択したskill
-      await ability.act(monster, executingSkill, executedSkills);
-      //実行後の記録
-      if (ability.isOneTimeUse) {
-        monster.flags.executedAbilities.push(ability.name);
-      }
-      await sleep(200);
-    }
-  }
-  if (skillUser.commandInput !== "skipThisTurn") {
-    await executeAfterActionAbilities(skillUser);
-  }
-
-  // 7-6. 属性断罪の刻印処理
-  if (
-    skillUser.commandInput !== "skipThisTurn" &&
-    skillUser.buffs.elementalRetributionMark &&
-    executedSkills &&
-    executedSkills.some((skill) => skill.element !== "none" && skill.type !== "notskill")
-  ) {
-    await applyDotDamage(skillUser, 0.7, "ダメージをうけた！", true);
-  }
-  if (isBattleOver()) return; // 処理全体の実行前に戦闘終了check 毒や継続を実行せず即時return
-
-  // 7-7. 自動HPMP回復
-  async function executeAfterActionHealAbilities(monster) {
-    const abilitiesToExecute = [];
-    // 各ability配列の中身を展開して追加
-    abilitiesToExecute.push(...(monster.abilities.afterActionHealAbilities ?? []));
-    abilitiesToExecute.push(...(monster.abilities.additionalAfterActionHealAbilities ?? []));
-    for (const ability of abilitiesToExecute) {
-      // 発動不可能条件に当てはまった場合次のabilityへ
-      if (ability.unavailableIf && ability.unavailableIf(monster)) {
-        continue;
-      }
-      await sleep(200);
-      await ability.act(monster);
-      await sleep(200);
-    }
-    if (monster.buffs.continuousMPHealing) {
-      await sleep(300);
-      let healAmount = 50;
-      if (monster.buffs.continuousMPHealing.strength) {
-        healAmount = monster.buffs.continuousMPHealing.strength * monster.defaultStatus.MP;
-      }
-      applyHeal(monster, healAmount, true);
-      await sleep(200);
-    }
-  }
-  if (skillUser.commandInput !== "skipThisTurn") {
-    await executeAfterActionHealAbilities(skillUser);
-  }
-
-  // 7-8. 特殊追加skillの実行 (ナドラガ竜の心臓による同じ特技追撃)
-  if (!isBattleOver() && !skipThisMonsterAction(skillUser) && skillUser.commandInput !== "skipThisTurn" && domainCheck) {
-    await sleep(150);
-    displayMessage("竜の心臓の効果により", `もう一度 ${executingSkill.name}を はなった！`);
-    await sleep(300);
-    await executeSkill(skillUser, executingSkill);
-  }
-
-  // 7-9〜11. 各種継続ダメージ・吸収処理（登録順に実行）
-  for (const key of Object.keys(skillUser.buffs)) {
-    // 1. 毒処理
-    if (key === "poisoned") {
-      if (isBattleOver()) return;
-      if (skillUser.commandInput === "skipThisTurn") break;
-      const poison = skillUser.buffs.poisoned;
-      const baseRatio = poison.isLight ? 0.0625 : 0.125;
-      const poisonMessage = poison.isLight ? "どくにおかされている！" : "もうどくにおかされている！";
-      const poisonDepth = skillUser.buffs.poisonDepth?.strength ?? 1;
-      await applyDotDamage(skillUser, baseRatio * poisonDepth, poisonMessage);
-    }
-    // 2. 継続HPダメージ処理
-    else if (key === "dotDamage") {
-      if (isBattleOver()) return;
-      if (skillUser.commandInput === "skipThisTurn") break;
-      const dot = skillUser.buffs.dotDamage;
-      await applyDotDamage(skillUser, dot.ratio, "HPダメージを受けている！", false, dot.fixedDamage);
-    }
-    // 3. HP吸収処理
-    else if (key === "HPabsorption") {
-      if (isBattleOver()) return;
-      if (skillUser.commandInput === "skipThisTurn") break;
-      const abs = skillUser.buffs.HPabsorption;
-      const absorber = abs.absorber; // applyDotDamageで死亡しHP吸収状態が削除されるより前に取得
-      const dotDamageValue = await applyDotDamage(skillUser, null, "HPを吸収された！", false, abs.fixedDamage);
-      await sleep(250);
-      applyDamage(absorber, dotDamageValue / 2, -1); // 回復量は悪夢のさん奪・超はどうほうともにダメージの半分
-    }
-  }
-  // 7-12. 継続MPダメージ処理
-  if (isBattleOver()) return; // 処理全体の実行前に戦闘終了check 毒や継続を実行せず即時return
-  if (skillUser.commandInput !== "skipThisTurn" && skillUser.buffs.dotMPDamage) {
-    const dotMP = skillUser.buffs.dotMPDamage;
-    const dotDamageValue = dotMP.strength;
-    await sleep(400);
-    displayMessage(`${skillUser.name}は`, "MPダメージを受けている！");
-    await sleep(200);
-    applyDamage(skillUser, dotDamageValue, 1, true);
-  }
-  // 7-13. MP吸収処理
-  if (skillUser.commandInput !== "skipThisTurn" && skillUser.buffs.MPabsorption) {
-    const absMP = skillUser.buffs.MPabsorption;
-    const absorber = absMP.absorber;
-    const dotDamageValue = absMP.strength;
-    await sleep(400);
-    displayMessage(`${skillUser.name}は`, "MPを吸収された！");
-    await sleep(200);
-    applyDamage(skillUser, dotDamageValue, 1, true);
-    await sleep(250);
-    applyDamage(absorber, dotDamageValue, -1, true);
-  }
-
-  // 刻印・毒・継続（HP）の共通処理
-  async function applyDotDamage(skillUser, damageRatio, message, isRetribution = false, fixedDamage = null) {
-    await sleep(400);
-    let dotDamageValue = fixedDamage ?? (damageRatio ? Math.floor(skillUser.defaultStatus.HP * damageRatio) : 0);
-
-    // 固定ダメージ（fixedDamage）が指定されている場合のみメタル軽減を適用
-    if (fixedDamage) {
-      dotDamageValue = applyMetalReduction(dotDamageValue, skillUser, null, false);
-      dotDamageValue = Math.floor(dotDamageValue);
-    }
-    // damage上限
-    if (skillUser.buffs.damageLimit && dotDamageValue > skillUser.buffs.damageLimit.strength) {
-      dotDamageValue = skillUser.buffs.damageLimit.strength;
-    }
-    const firstMessage = isRetribution ? `${skillUser.name}は 刻印の効果で` : `${skillUser.name}は`;
-    displayMessage(firstMessage, `${message}`);
-    col(`${firstMessage}${message}${dotDamageValue}ダメージ`);
-    await sleep(200);
-    applyDamage(skillUser, dotDamageValue, 1, false, false, false, true, null); // skipDeathAbility
-    // recentlyKilledを回収して死亡時発動を実行
-    await checkRecentlyKilledFlagForPoison(skillUser);
-    return dotDamageValue;
-  }
-
-  // 7-14. 被ダメージ時発動skill処理 反撃はリザオ等で蘇生しても発動するし、反射や死亡時で死んでも他に飛んでいくので制限はなし 敵限定で左から順に発動
-  for (const monster of skillUser.enemies) {
-    if (!isBattleOver() && damagedMonsters[monster.monsterId]) {
-      await executeCounterAbilities(monster, damagedMonsters[monster.monsterId]);
-    }
-  }
-  // 優先度: 装備 特性 特技の順で一つだけ実行 counter本体: 特性を初期値として装備存在時は関数内で上書き additional: 特技を一時的に格納
-  async function executeCounterAbilities(monster, receivedSkill) {
-    // 反撃者が死亡時はまたは亡者は反撃しない リザオなどで蘇生してたら反撃  被反撃者の生死は考慮しない(リザオ等で蘇生しても発動,反射や死亡時で死んでも他に飛んでいくので制限なし)
-    if (monster.flags.isDead || monster.flags.isZombie) {
-      return;
-    }
-    await sleep(300);
-    const abilitiesToExecute = [];
-    // 各ability配列の中身を展開して追加 もともとのcounterAbilitiesが優先されるように順番にpush
-    // 現状additionalCounterAbilities付与特技は、additionalを上書きしている 本来はpushして複数のabilityを保持するべき(天風のたずななどが残らず上書きされてしまう)
-    abilitiesToExecute.push(...(monster.abilities.counterAbilities ?? []));
-    abilitiesToExecute.push(...(monster.abilities.additionalCounterAbilities ?? []));
-    for (const ability of abilitiesToExecute) {
-      // oneTimeUseで実行済 または発動不可能条件に当てはまった場合次のabilityへ
-      if (monster.flags.executedAbilities.includes(ability.name) || (ability.unavailableIf && ability.unavailableIf(monster, receivedSkill))) {
-        continue;
-      }
-      await sleep(300);
-      if (!ability.disableMessage) {
-        if (ability.hasOwnProperty("message")) {
-          ability.message(monster);
-          await sleep(300);
-        } else if (ability.hasOwnProperty("name")) {
-          displayMessage(`${monster.name}の特性 ${ability.name}が発動！`);
-          await sleep(300);
-        }
-      }
-      //実行済skillを渡して実行 最初の要素が選択したskill  反撃先としてskillUserを渡す
-      await ability.act(monster, skillUser, receivedSkill);
-      //実行後の記録
-      if (ability.isOneTimeUse) {
-        monster.flags.executedAbilities.push(ability.name);
-      }
-      await sleep(200); //多め
-      return; // 1つだけ実行
-    }
-  }
-}
-
-function decideAICommandShowNoMercy(skillUser) {
-  const availableSkills = [];
-  const validTargets = skillUser.aliveEnemies;
-  if (validTargets.length === 0) {
-    return [null, null];
-  } else {
-    validTargets.sort((a, b) => {
-      const ratioA = a.currentStatus.HP / a.defaultStatus.HP;
-      const ratioB = b.currentStatus.HP / b.defaultStatus.HP;
-      return ratioA === ratioB ? a.currentStatus.HP - b.currentStatus.HP : ratioA - ratioB;
-    });
-  }
-
-  for (const skillName of skillUser.skill) {
-    const skillInfo = findSkillByName(skillName);
-    if (
-      !skillUser.availableSkillsOnAIthisTurn.includes(skillName) ||
-      isSkillUnavailableForAI(skillName) ||
-      skillUser.disabledSkillsByPlayer.includes(skillName) ||
-      cannotUseSkill(skillUser, skillInfo) ||
-      skillInfo.scalingStat === "none" ||
-      skillInfo.targetTeam !== "enemy"
-    ) {
-      continue;
-    }
-
-    let killableCount = 0;
-    let totalDamage = 0;
-    let target = null;
-    let skipSkill = false; // Flag to skip the current skill
-
-    // allの場合 killableCountとtotalDamageは累計 targetは未指定
-    if (skillInfo.targetType === "all") {
-      for (const target of validTargets) {
-        const resistance = calculateResistance(skillUser, skillInfo.element, target, fieldState.isDistorted, skillInfo);
-        // ひとつでも吸収反射ならばbreak後に次skillにcontinue
-        if (resistance < 0 || isSkillReflected(skillInfo, target)) {
-          skipSkill = true;
-          break;
-        }
-        const { damage: damagePerHit } = calculateDamage(skillUser, skillUser, skillInfo, target, resistance, true, true, false, null, 1, null);
-        const damage = damagePerHit * (skillInfo.hitCount || 1);
-        totalDamage += damage;
-        if (damage >= target.currentStatus.HP) {
-          killableCount++;
-        }
-      }
-    } else {
-      // single randomの場合 killableCountとtotalDamageは個別 target指定
-      let bestTargetDamage = 0;
-      for (const potentialTarget of validTargets) {
-        const resistance = calculateResistance(skillUser, skillInfo.element, potentialTarget, fieldState.isDistorted, skillInfo);
-        if (resistance < 0 || isSkillReflected(skillInfo, potentialTarget)) {
-          // randomの場合、ひとつでも吸収反射ならばbreak後に次skillにcontinue
-          if (skillInfo.targetType === "random") {
-            skipSkill = true;
-            break;
-          }
-          continue;
-        }
-        // 倒せる敵を最終決定済の場合、反射吸収判定だけループを継続してランダム特技の使用禁止条件をcheck
-        if (killableCount === 1) {
-          continue;
-        }
-        const { damage: damagePerHit } = calculateDamage(skillUser, skillUser, skillInfo, potentialTarget, resistance, true, true, false, null, 1, null);
-        const damage = damagePerHit * (skillInfo.hitCount || 1);
-
-        // 倒せる場合 既にHP低い順にsortされているので、このpotentialTargetに最終決定 ただしランダム特技の反射吸収防止のため、breakはせず反射吸収判定のみ継続
-        if (damage >= potentialTarget.currentStatus.HP) {
-          killableCount = 1;
-          totalDamage = damage; // killableCountは最大で1 totalDamageは個別
-          target = potentialTarget;
-        } else if (damage > bestTargetDamage) {
-          // 倒せない場合 これまでのbestTargetDamageより大きければ更新して次の判定へ 初回は0なのでダメージが通りさえすれば確定更新
-          bestTargetDamage = damage;
-          totalDamage = bestTargetDamage;
-          target = potentialTarget;
-        }
-      }
-
-      // singleで、もし全てのpotentialTargetに対して反射吸収によるcontinueし続けたならば
-      if (!target) {
-        skipSkill = true;
-      }
-    }
-
-    // 次skillに移行
-    if (skipSkill) continue;
-    // 全ての相手にダメージが通らない場合 (allの累計が0 または single randomで個別の相手に対するdamageが全ての0) 通常攻撃のほうがダメージが出るのでcontinue
-    if (killableCount === 0 && totalDamage === 0) continue;
-
-    availableSkills.push({
-      skillInfo,
-      killableCount,
-      totalDamage,
-      target,
-    });
-  }
-
-  availableSkills.sort((a, b) => {
-    if (a.killableCount !== b.killableCount) {
-      return b.killableCount - a.killableCount;
-    } else {
-      return b.totalDamage - a.totalDamage;
-    }
-  });
-
-  if (availableSkills.length > 0) {
-    const bestSkill = availableSkills[0];
-    return [bestSkill.skillInfo, bestSkill.target];
-  } else {
-    // 全部ダメなら通常攻撃
-    return decideAICommandNoSkillUse(skillUser);
-  }
-}
-
-function decideAICommandFocusOnHeal(skillUser) {
-  let executingSkill = null;
-  const availableReviveSkills = [];
-  const availableAllHealSkills = [];
-  const availableSingleHealSkills = [];
-  for (const skillName of skillUser.skill) {
-    const skillInfo = findSkillByName(skillName);
-    // 除外条件のいずれかを満たすとき次へ送る 蘇生か回復技のみに選定
-    if (
-      !skillUser.availableSkillsOnAIthisTurn.includes(skillName) ||
-      isSkillUnavailableForAI(skillName) ||
-      skillUser.disabledSkillsByPlayer.includes(skillName) ||
-      cannotUseSkill(skillUser, skillInfo)
-    ) {
-      continue;
-    }
-    // 分けて格納
-    if (skillInfo.targetType === "dead") {
-      availableReviveSkills.push(skillInfo);
-    } else if (skillInfo.isHealSkill && skillInfo.targetType === "all") {
-      availableAllHealSkills.push(skillInfo);
-    } else if (skillInfo.isHealSkill) {
-      availableSingleHealSkills.push(skillInfo); //randomも可能性はある
-    }
-  }
-  // 蘇生技所持時 かつ 蘇生target存在時に蘇生を指定
-  if (availableReviveSkills.length > 0) {
-    const validTargets = skillUser.allies.filter((monster) => monster.flags.isDead && !monster.flags.isZombie && !monster.buffs.reviveBlock);
-    let fastestTarget = null;
-    // validTargetsが存在するとき、targetを決定してそこに蘇生技を打ってreturn
-    if (validTargets.length > 0) {
-      fastestTarget = validTargets[0];
-      for (let i = 1; i < validTargets.length; i++) {
-        // ランクが高い または 同ランクかつ素早さが高い場合更新
-        if (validTargets[i].rank > fastestTarget.rank) {
-          fastestTarget = validTargets[i];
-        } else if (validTargets[i].rank === fastestTarget.rank && validTargets[i].modifiedSpeed > fastestTarget.modifiedSpeed) {
-          fastestTarget = validTargets[i];
-        }
-      }
-      // 決定したtargetに蘇生技を撃つ commandInputはそのまま
-      executingSkill = availableReviveSkills[0];
-      return [executingSkill, fastestTarget];
-    }
-  }
-  // 蘇生技未所持 または 有効なtargetがいなかった場合
-  const validHealTargets = skillUser.allies.filter((monster) => !monster.flags.isDead && !monster.flags.isZombie && monster.currentStatus.HP !== monster.defaultStatus.HP);
-  // 回復可能な味方がいる場合は回復技を撃つ
-  if (validHealTargets.length > 0) {
-    // 全体回復技所持時はそれを選んでreturn
-    if (availableAllHealSkills.length > 0) {
-      executingSkill = availableAllHealSkills[0];
-      return [executingSkill, null];
-    }
-    // 単体乱打回復技所持時
-    if (availableSingleHealSkills.length > 0) {
-      let lowestTarget = null;
-      lowestTarget = validHealTargets[0];
-      for (let i = 1; i < validHealTargets.length; i++) {
-        const currentTarget = validHealTargets[i];
-        // 最低値のmonsterに更新
-        if (currentTarget.currentStatus.HP / currentTarget.defaultStatus.HP < lowestTarget.currentStatus.HP / lowestTarget.defaultStatus.HP) {
-          lowestTarget = currentTarget;
-        }
-      }
-      // 決定したtargetに回復技を撃つ commandInputはそのまま
-      executingSkill = availableSingleHealSkills[0];
-      return [executingSkill, lowestTarget];
-    }
-  }
-  // 全部ダメなら通常攻撃
-  return decideAICommandNoSkillUse(skillUser);
-}
-
-// とくぎつかうな
-function decideAICommandNoSkillUse(skillUser) {
-  let executingSkill;
-  let targetMonster = decideNormalAttackTarget(skillUser);
-  // 反射持ちをなるべく選択しないようにして選出された返り値さえ反射持ち(つまり全員反射持ち)の場合、防御に設定
-  if (targetMonster && targetMonster.buffs.slashReflection && targetMonster.buffs.slashReflection.isKanta) {
-    executingSkill = findSkillByName("ぼうぎょ");
-    targetMonster = null;
-  } else {
-    // それ以外の場合は通常攻撃を選択 targetはそのまま
-    executingSkill = findSkillByName(getNormalAttackName(skillUser));
-  }
-  return [executingSkill, targetMonster];
-}
-
-function getMonsterAiCommand(skillUser) {
-  if (skillUser.currentAiType === "いのちだいじに") {
-    return decideAICommandFocusOnHeal(skillUser);
-  } else if (skillUser.currentAiType === "ガンガンいこうぜ") {
-    return decideAICommandShowNoMercy(skillUser);
-  } else if (skillUser.currentAiType === "とくぎつかうな") {
-    return decideAICommandNoSkillUse(skillUser);
-  }
-}
-
-// カウントダウン・刻印・毒・継続で死亡時に、recentlyKilledを回収して死亡時発動を実行する
-async function checkRecentlyKilledFlagForPoison(monster) {
-  if (monster.flags.recentlyKilled) {
-    delete monster.flags.recentlyKilled;
-    const excludedTargets = new Set();
-    excludedTargets.add(monster);
-    await processDeathAction(monster, excludedTargets);
-  }
-}
-
-function isDead(monster) {
-  return Boolean(monster.flags?.isDead);
-}
-
-// 状態異常判定を行う関数
-const ABNORMALITY_MESSAGES = {
-  stoned: "鉄のようになり みがまえている！",
-  paralyzed: "からだがしびれて動けない！",
-  asleep: "ねむっている！",
-  confused: "こんらんしている！",
-  fear: "動きを ふうじられている！",
-  tempted: "動きを ふうじられている！",
-  sealed: "動きを ふうじられている！",
-  boogieCurseSubstituting: "動きを ふうじられている！",
-};
-
-function hasAbnormality(monster) {
-  for (const key in ABNORMALITY_MESSAGES) {
-    if (monster.buffs[key]) return ABNORMALITY_MESSAGES[key];
-  }
-  return false;
-}
-
-//吸収以外の錬金が乗る回復
-function applyHeal(target, healAmount, isMPheal = false, ignoreHealBoost = false) {
-  let calculatedHealAmount = healAmount;
-  if (!ignoreHealBoost && target.gear && target.gear.healBoost) {
-    calculatedHealAmount *= target.gear.healBoost;
-  }
-  applyDamage(target, calculatedHealAmount, -1, isMPheal);
-}
-
-// ダメージを適用する関数
-function applyDamage(target, damage, resistance = 1, isMPdamage = false, reducedByElementalShield = false, isCriticalHit = false, skipDeathAbility = false, perpetrator = null) {
-  // 石化はミス表示して終了
-  if (target.buffs.stoned) {
-    displayMiss(target);
-    return;
-  }
-  if (resistance === -1) {
-    // 死者は終了
-    if (target.flags.isDead) {
-      return;
-    }
-    // 亡者はミス表示して終了
-    if (target.flags.isZombie) {
-      displayMiss(target);
-      return;
-    }
-    // 回復処理 基礎値を用意
-    let healAmount = Math.floor(Math.abs(damage)); // 小数点以下切り捨て＆絶対値
-    // 回復封じ処理
-    if (target.buffs.healBlock || target.buffs.specialHealBlock) {
-      displayDamage(target, 0, -1, isMPdamage);
-      return;
-    }
-    if (isMPdamage) {
-      // MP回復
-      healAmount = Math.min(healAmount, target.defaultStatus.MP - target.currentStatus.MP);
-      target.currentStatus.MP += healAmount;
-      console.log(`${target.name}のMPが${healAmount}回復！`);
-      displayMessage(`${target.name}の`, `MPが ${healAmount}回復した！`);
-      displayDamage(target, -healAmount, -1, true); // MP回復は負の数で表示
-    } else {
-      // HP回復
-      healAmount = Math.min(healAmount, target.defaultStatus.HP - target.currentStatus.HP);
-      target.currentStatus.HP += healAmount;
-      console.log(`${target.name}のHPが${healAmount}回復！`);
-      displayMessage(`${target.name}の`, `HPが ${healAmount}回復した！`);
-      displayDamage(target, -healAmount, -1); // HP回復は負の数で表示
-    }
-
-    updateMonsterBar(target);
-    return;
-  } else {
-    // ダメージ処理
-    if (isMPdamage) {
-      // MP 死者は終了
-      if (target.flags.isDead) {
-        return;
-      }
-      // MP 亡者には実行
-      // MPダメージ 現状値が最大ダメージ
-      let mpDamage = Math.min(target.currentStatus.MP, Math.floor(damage));
-      target.currentStatus.MP -= mpDamage;
-      console.log(`${target.name}に${mpDamage}のMPダメージ！`);
-      displayMessage(`${target.name}の`, "MPが さがった！");
-      // displayMessage(`${target.name}は MPダメージを受けている！`); 継続MPダメージ
-      displayDamage(target, mpDamage, resistance, true);
-      updateMonsterBar(target);
-      return;
-    } else {
-      // HPダメージ 表示はオーバーフロー可
-      const hpDamage = Math.floor(damage); // 小数点以下切り捨て
-      target.currentStatus.HP = Math.max(target.currentStatus.HP - hpDamage, 0);
-      console.log(`${target.name}に${hpDamage}のダメージ！`);
-      if (hpDamage === 0 && !reducedByElementalShield) {
-        displayMessage(`ミス！ダメージをあたえられない！`);
-      } else {
-        displayMessage(`${target.name}に`, `${hpDamage}のダメージ！！`);
-      }
-      // HPかつダメージのときのみ、reducedByElementalShieldを渡して0ダメ表示対応 会心フラグも渡す
-      displayDamage(target, hpDamage, resistance, false, reducedByElementalShield, isCriticalHit);
-
-      // 亡者はダメージ表示(と無意味なcurrentの更新)のみ updateMonsterBarやくじけぬは実行せず終了
-      if (target.flags.isZombie) {
-        return;
-      }
-      //updateMonsterBarはくじけぬ未所持判定後か、くじけぬ処理の分岐内で実行
-      if (target.currentStatus.HP === 0 && !target.flags.isDead) {
-        // くじけぬ処理
-        if (target.buffs.isUnbreakable) {
-          if (target.buffs.isUnbreakable.isToukon) {
-            if (Math.random() < 0.75) {
-              target.buffs.isUnbreakable.left--;
-              handleUnbreakable(target);
-              //とうこんの場合のみ、確定枠を消費したら削除
-              if (target.buffs.isUnbreakable.left <= 0) {
-                delete target.buffs.isUnbreakable;
-              }
-            } else {
-              handleDeath(target, false, skipDeathAbility, perpetrator);
-            }
-          } else {
-            if (target.buffs.isUnbreakable.left > 0 && !target.buffs.autoRevive) {
-              //確定枠がありかつリザオがない場合、確定枠を消費して耐える
-              target.buffs.isUnbreakable.left--;
-              handleUnbreakable(target);
-            } else {
-              //確定枠がないまたはリザオありの場合、確定枠は無視
-              if (Math.random() < 0.75) {
-                handleUnbreakable(target);
-              } else {
-                handleDeath(target, false, skipDeathAbility, perpetrator);
-              }
-            }
-          }
-        } else {
-          // くじけぬなしは確定死亡
-          handleDeath(target, false, skipDeathAbility, perpetrator);
-        }
-      } else {
-        updateMonsterBar(target, true); //赤いバー表示
-        return;
-      }
-    }
-  }
-}
-
-function handleUnbreakable(target) {
-  target.currentStatus.HP = 1;
-  updateMonsterBar(target, true); //赤いバー表示
-  console.log(`${target.name}の特性、${target.buffs.isUnbreakable.name}が発動！`);
-  displayMessage(`${target.name}の特性 ${target.buffs.isUnbreakable.name}が発動！`);
-  if (target.buffs.isUnbreakable.left > 0) {
-    console.log(`残り${target.buffs.isUnbreakable.left}回`);
-    displayMessage(`残り${target.buffs.isUnbreakable.left}回`);
-  }
-}
-
-function handleDeath(target, hideDeathMessage = false, applySkipDeathAbility = false, perpetrator = null, isCountDown = false) {
-  if (target.flags.isZombie) {
-    return;
-  }
-  target.currentStatus.HP = 0;
-  target.flags.isDead = true;
-  target.flags.recentlyKilled = true;
-  target.flags.beforeDeathActionCheck = true;
-  delete target.flags.guard;
-  delete target.flags.hazamaNeverKilled;
-  deleteSubstitute(target);
-  // 毒 供物 反射でskipDeathAbilityが渡された場合、processDeathAction内で死亡時発動を実行しないマーカーを付与
-  if (applySkipDeathAbility) {
-    target.flags.skipDeathAbility = true;
-  }
-  // 加害者が存在して敵teamの場合のみ記録 handleDeath実行のたびに更新
-  const validPerpetrator = perpetrator && target.teamID !== perpetrator.teamID ? perpetrator : null;
-  target.flags.perpetrator = validPerpetrator;
-
-  // 死亡時のバフを記録 都度更新
-  target.flags.buffKeysOnDeath = Object.keys(target.buffs);
-  delete target.buffs.countDown;
-
-  ++fieldState.deathCount[target.teamID];
-  // タッグおよびリザオ蘇生予定がない場合、完全死亡カウントを増加
-  if (!target.buffs.tagTransformation && !(target.buffs.autoRevive && !target.buffs.reviveBlock)) {
-    ++fieldState.completeDeathCount[target.teamID];
-    // 支配持ちが蘇生予定なしで完全死亡した場合、rapu変身フラグを立てる
-    if (target.buffs.controlOfRapu) {
-      const enemyRapus = target.enemies.filter((member) => member.name === "新たなる神ラプソーン");
-      for (const eachRapu of enemyRapus) {
-        eachRapu.flags.rapuTransformTurn = fieldState.turnNum + 1;
-      }
-    }
-  }
-  console.log(`party${target.teamID}の${target.name}の死亡でカウントが${fieldState.deathCount[target.teamID]}になった`);
-
-  // 供物を戻す
-  if (target.skill[3] === "供物をささげる") {
-    target.skill[3] = target.defaultSkill[3];
-  }
-  // 自身が吸収中のHP・MP吸収を解除 タッグやリザオの挙動は不明だが解除することとした
-  for (const party of parties) {
-    for (const monster of party) {
-      let isUpdated = false;
-      if (monster.buffs.HPabsorption?.absorber === target) {
-        delete monster.buffs.HPabsorption;
-        isUpdated = true;
-      }
-      if (monster.buffs.MPabsorption?.absorber === target) {
-        delete monster.buffs.MPabsorption;
-        isUpdated = true;
-      }
-      if (isUpdated) updateMonsterBuffsDisplay(monster);
-    }
-  }
-
-  // リザオ蘇生もtag変化もリザオ蘇生もしない かつ亡者化予定の場合flagを付与 applySkipDeathAbilityがtrue指定(毒 供物 反射)の場合は亡者化しない
-  if (
-    !target.buffs.tagTransformation &&
-    !(target.buffs.autoRevive && !target.buffs.reviveBlock) &&
-    (!target.buffs.zombifyBlock || target.flags.isUnAscensionable) &&
-    (!applySkipDeathAbility || isCountDown || target.name === "非道兵器超魔ゾンビ" || target.name === "万物の王オルゴ・デミーラ") &&
-    (target.buffs.zombification || (target.flags.zombieProbability && Math.random() < target.flags.zombieProbability))
-  ) {
-    target.flags.willZombify = true;
-  }
-
-  // 蘇生封じ tag変身時は削除 それ以外はpropertyを削除して永久確定化(ただし光の波動解除可能は残すため、亡者化中の光の波動や死者の解放は有効)
-  if (target.buffs.reviveBlock && !target.buffs.reviveBlock.unDispellableByRadiantWave) {
-    if (target.buffs.tagTransformation) {
-      delete target.buffs.reviveBlock;
-    } else {
-      // nameは残し、亡者化予定の場合に鎮魂を解除する
-      delete target.buffs.reviveBlock.duration;
-      delete target.buffs.reviveBlock.durationPolicy;
-    }
-  }
-
-  // tag変化もゾンビ化もしない場合のみ、コマンドスキップ
-  if (!target.buffs.tagTransformation && !target.flags.willZombify) {
-    target.commandInput = "skipThisTurn";
-    //次のhitSequenceも実行しない
-  }
-
-  // tag変化・リザオ・ゾンビ化・供物による(リザオ所持・未所持にかかわらず)確定蘇生など、当該monsterが蘇生系により戦闘継続する場合、戦闘継続判定のためのflagを付与
-  // 供物は既に付与済 それぞれの実行直前に削除
-  if (target.buffs.tagTransformation || (target.buffs.autoRevive && !target.buffs.reviveBlock) || target.flags.willZombify) {
-    target.flags.waitingForRevive = true;
-  }
-  // 戦闘終了判定 flag所持時は継続と判定する 超魔ゾンビ自傷によるhandleDeath実行後によって戦闘終了しないようここでは実行しない
-  // updateIsBattleOver();
-
-  // keepOnDeathを持たないバフと異常を削除 (zombifyBlockの消滅を防ぐため亡者判定後に)
-  const newBuffs = {};
-  for (const buffKey in target.buffs) {
-    if (target.buffs[buffKey].keepOnDeath) {
-      newBuffs[buffKey] = target.buffs[buffKey];
-    }
-  }
-  target.buffs = newBuffs;
-
-  updateMonsterBar(target, true); //isDead付与後にupdateでbar非表示化
-  updateBattleIcons(target);
-  updateCurrentStatus(target);
-  // TODO:仮置き ここで明示的に buffContainer を削除する
-  let wrapper = document.getElementById(target.iconElementId).parentElement;
-  const buffContainer = wrapper.querySelector(".buffContainer");
-  if (buffContainer) {
-    buffContainer.remove();
-  }
-  updateMonsterBuffsDisplay(target);
-  document.getElementById(target.iconElementId).parentNode.classList.remove("stickOut");
-  document.getElementById(target.iconElementId).parentNode.classList.remove("recede");
-  if (!hideDeathMessage) {
-    if (target.teamID === 0) {
-      console.log(`${target.name}はちからつきた！`);
-      displayMessage(`${target.name}は ちからつきた！`);
-    } else {
-      console.log(`${target.name}をたおした！`);
-      displayMessage(`${target.name}を たおした！`);
-    }
-  }
-}
-
-const DEATH_DAMAGE_SKILLS = ["起爆装置", "トラウマトラップ爆発"];
-
-/**
- * 行動不能・死亡・反撃フラグを踏まえてスキル実行可能か判定する
- */
-function canActByTurnState(skillUser, skill) {
-  return skillUser.commandInput !== "skipThisTurn" || skill.skipDeathCheck || (skill.isCounterSkill && !skillUser.flags.isDead);
-}
-
-/**
- * 戦闘終了や敵全滅によりスキル処理を中断すべきか判定する
- */
-function shouldAbortSkillExecution(skillUser, skill) {
-  return isAllEnemyDead(skillUser) || (isBattleOver() && !DEATH_DAMAGE_SKILLS.includes(skill.name));
-}
-
-/**
- * みがわり対象を解決する（味方補助・みがわり無視でない場合のみ）
- */
-function resolveSubstituteTarget(target, executingSkill) {
-  const isAllySupport = executingSkill.scalingStat === "none" && executingSkill.targetTeam === "ally";
-  if (target.flags.hasSubstitute && !executingSkill.ignoreSubstitute && !isAllySupport) {
-    return parties.flat().find((monster) => monster.monsterId === target.flags.hasSubstitute.targetMonsterId);
-  }
-  return target;
-}
-
-/**
- * 候補リストから除外対象を除いてランダムに1体選出する
- */
-function pickRandomValidTarget(monsters, excludedTargets) {
-  const validTargets = monsters.filter((monster) => !excludedTargets.has(monster));
-  if (validTargets.length === 0) {
-    return null;
-  }
-  return validTargets[Math.floor(Math.random() * validTargets.length)];
-}
-
-/**
- * スキル完了後のafterEffectsを付与する
- */
-async function applyAfterEffects(skillUser, currentSkill) {
-  const afterEffects = currentSkill.afterEffects;
-  if (!afterEffects || !canActByTurnState(skillUser, currentSkill)) {
-    return;
-  }
-
-  if (afterEffects.allies) {
-    await sleep(150);
-    for (const buffTarget of skillUser.allies) {
-      applyBuff(buffTarget, structuredClone(afterEffects.allies), skillUser);
-    }
-  }
-  if (afterEffects.enemies) {
-    await sleep(150);
-    for (const buffTarget of skillUser.enemies) {
-      applyBuff(buffTarget, structuredClone(afterEffects.enemies), skillUser);
-    }
-  }
-  // 全体→selfの順（精霊の愛用）
-  if (afterEffects.self) {
-    await sleep(150);
-    applyBuff(skillUser, structuredClone(afterEffects.self), skillUser);
-  }
-}
-
-async function executeSkill(
-  skillUser,
-  executingSkill,
-  assignedTarget = null,
-  ignoreAbnormalityCheck = false,
-  ignoreSkillSealCheck = false,
-  damagedMonsters = null,
-  MPused = null,
-  isMonsterAction = false,
-  isAIattack = false,
-) {
-  let currentSkill = executingSkill;
-  const executedSkills = [];
-  let isFollowingSkill = false;
-  const executedSingleSkillTarget = [];
-
-  // このターンに死んでない場合常に実行 死亡時能力は常に実行 反撃で死んでない このいずれかを満たす場合に実行
-  // 状態異常check無視: 特技自体への指定は廃止し引数指定 AI後追加skill 自動発動skill(真いては アスゼロ 堕天使 ブレイクシステム 原始の嵐) バフあり反撃以外の反撃skill(反撃の雪玉 グレイトアックス) 一応死亡時(起爆装置 トラウマ 邪悪な残り火)
-  while (
-    currentSkill &&
-    canActByTurnState(skillUser, currentSkill) &&
-    (ignoreAbnormalityCheck || !hasAbnormality(skillUser)) &&
-    (currentSkill.skipSkillSealCheck || ignoreSkillSealCheck || !isSkillSealed(skillUser, currentSkill, true))
-  ) {
-    // 6. スキル実行処理
-    // 戦闘終了またはskip時は特に表示せず即時return ただしisBattleOverでも、敵が生存していて起爆装置等ならば実行する
-    if (shouldAbortSkillExecution(skillUser, currentSkill) || skipThisMonsterAction(skillUser)) {
-      break;
-    }
-    // executedSingleSkillTargetの中身=親skillの最終的なskillTargetがisDeadで、かつsingleのfollowingSkillならばreturn
-    if (isFollowingSkill && currentSkill.targetType === "single" && executedSingleSkillTarget.length > 0 && executedSingleSkillTarget[0].flags.isDead) {
-      break;
-    }
-
-    // skill変更条件を確認
-    if (currentSkill.reviseIf) {
-      const revisedSkillName = currentSkill.reviseIf(skillUser);
-      if (revisedSkillName) {
-        currentSkill = findSkillByName(revisedSkillName);
-      }
-    }
-
-    executedSkills.push(currentSkill);
-
-    // スキル実行中に死亡したモンスターを追跡 (skill開始時に既に死亡しているものは含めず、純粋に倒した敵を記録)
-    const killedByThisSkill = new Set();
-    // スキル実行中に死亡したモンスターを追跡 (skill開始時に既に死亡しているものも含め、skillTargetから外す)
-    const excludedTargets = new Set(parties.flat().filter((monster) => monster.flags.isDead));
-
-    // ヒット処理前に一括で実行する処理
-    if (currentSkill.onStart) {
-      await currentSkill.onStart(skillUser);
-    }
-
-    // ヒット処理の実行
-    console.log(`${skillUser.name}が${currentSkill.name}を実行`);
-    await processHitSequence(skillUser, currentSkill, assignedTarget, excludedTargets, killedByThisSkill, 0, null, executedSingleSkillTarget, isMonsterAction, damagedMonsters, isAIattack, MPused);
-
-    // 自傷処理（親スキルを参照） 敵を全滅させた後でも自傷・蘇生は実行される
-    if (executingSkill.selfDamage) {
-      await sleep(200);
-      const randomMultiplier = executingSkill.selfDamage.isRandomDamage ? Math.floor(Math.random() * 11) * 0.01 + 0.95 : 1;
-      applyDamage(skillUser, executingSkill.selfDamage.damage * randomMultiplier, 1, false, false, false, false, null);
-      await checkRecentlyKilledFlagForPoison(skillUser);
-    }
-
-    // ヒット処理後に一括で実行する処理 生存にかかわらず、行動skip判定前に実行
-    if (currentSkill.onComplete) {
-      await currentSkill.onComplete(skillUser, isMonsterAction);
-    }
-    if (currentSkill.transformTo) {
-      for (let i = 0; i < skillUser.skill.length; i++) {
-        if (skillUser.skill[i] === currentSkill.name) {
-          skillUser.skill[i] = currentSkill.transformTo;
-        }
-      }
-    }
-
-    // onComplete実行後に全滅判定を行い、全滅時は即時にwhile文ごとbreakしてexecutedSkillsを返す afterEffects・followingSkillは実行しない
-    // 起爆装置等は全滅時も実行するskillであるが、followingSkillを持たないため現状の処理でOK
-    if (isBattleOver()) {
-      break;
-    }
-
-    if (!skipThisMonsterAction(skillUser)) {
-      // 全滅判定と行動スキップ判定をクリアした場合のみafterEffectsを付与
-      // followingSkillとは異なり、AI使用を妨げないほか、反射・みがわり・種別無効判定等をスルーして付与
-      await applyAfterEffects(skillUser, currentSkill);
-    }
-
-    // followingSkillが存在する場合、次のスキルを代入してループ
-    if (currentSkill.followingSkill) {
-      await sleep(350);
-      if (skipThisMonsterAction(skillUser)) {
-        waitingMessage(skillUser);
-        break;
-      }
-      currentSkill = findSkillByName(currentSkill.followingSkill);
-      isFollowingSkill = true;
-    } else {
-      break;
-    }
-  }
-  return executedSkills;
-}
-
-/**
- * ヒット間の変身・蘇生封じ解除判定を実行する
- */
-async function processMidHitFieldChecks() {
-  // 死亡時発動前なので、リザオ処理やゾンビ処理がまだ行われていないタイミング
-  // エルギ変身判定
-  for (const party of parties) {
-    const targetMonsters = party.filter(
-      (monster) => monster.name === "憎悪のエルギオス" && !monster.flags.hasTransformed && !monster.flags.isDead && !monster.flags.isZombie && monster.flags.transformationCount === 2,
-    );
-    for (const targetErugi of targetMonsters) {
-      await transformTyoma(targetErugi);
-    }
-  }
-
-  // シンリ解除
-  for (let i = 0; i < 2; i++) {
-    if (fieldState.completeDeathCount[i] > 0) {
-      for (const monster of parties[i]) {
-        // 生存しているあるいは亡者化予定のtargetから蘇生封じを削除
-        if ((!monster.flags.isDead || monster.flags.willZombify) && monster.buffs.reviveBlock && monster.buffs.reviveBlock.name === "竜衆の鎮魂") {
-          delete monster.buffs.reviveBlock;
-          await updateMonsterBuffsDisplay(monster);
-        }
-      }
-    }
-  }
-}
-
-// ヒットシーケンスを処理する関数
-async function processHitSequence(
-  skillUser,
-  executingSkill,
-  assignedTarget,
-  excludedTargets,
-  killedByThisSkill,
-  currentHit,
-  singleSkillTarget = null,
-  executedSingleSkillTarget = null,
-  isProcessMonsterAction = false,
-  damagedMonsters = null,
-  isAIattack = false,
-  MPused,
-) {
-  const minHitCount = executingSkill.hitCount ?? 1;
-  const maxHitCount = executingSkill.maxHitCount;
-  const hitCount = maxHitCount != null && maxHitCount > minHitCount ? Math.floor(Math.random() * (maxHitCount - minHitCount + 1)) + minHitCount : minHitCount;
-
-  let activeSingleTarget = singleSkillTarget;
-
-  for (let hit = currentHit; hit < hitCount; hit++) {
-    // 戦闘終了時のみ即時return skip判定はしない
-    if (shouldAbortSkillExecution(skillUser, executingSkill)) {
-      return;
-    }
-    // hitSequenceごとに、途中で死亡時発動によってskillUserが死亡していたらreturnする
-    if (!canActByTurnState(skillUser, executingSkill)) {
-      return;
-    }
-
-    let skillTarget;
-
-    // ターゲットタイプに応じたターゲット決定処理
-    switch (executingSkill.targetType) {
-      case "all": {
-        const aliveMonsters = (executingSkill.targetTeam === "ally" ? skillUser.aliveAllies : skillUser.aliveEnemies).filter((monster) => !excludedTargets.has(monster));
-        if (aliveMonsters.length === 0) {
-          return;
-        }
-        for (const target of aliveMonsters) {
-          const eachTarget = resolveSubstituteTarget(target, executingSkill);
-          await processHit(skillUser, executingSkill, eachTarget, excludedTargets, killedByThisSkill, isProcessMonsterAction, damagedMonsters, isAIattack, MPused);
-        }
-        break;
-      }
-      case "single":
-        if (hit === 0) {
-          // 双撃などのfollowingの場合
-          if (executedSingleSkillTarget && executedSingleSkillTarget.length > 0) {
-            skillTarget = executedSingleSkillTarget[0];
-            if (!skillTarget) return;
-          } else {
-            // 最初のヒット時のみターゲットを決定
-            skillTarget = determineSingleTarget(assignedTarget, skillUser, executingSkill, excludedTargets);
-            if (!skillTarget) return;
-            skillTarget = resolveSubstituteTarget(skillTarget, executingSkill);
-            // 初回hitのみ実行 singleのみ、最終的なみがわり処理後のskillTargetをexecutedSingleSkillTargetに格納
-            if (executedSingleSkillTarget) {
-              executedSingleSkillTarget.push(skillTarget);
-            }
-          }
-          activeSingleTarget = skillTarget;
-        } else {
-          // 2回目以降のヒットの場合、最初のヒットで決定したターゲットを引き継ぐ
-          skillTarget = activeSingleTarget;
-          // ターゲットが死亡しているかリザオ等した場合に処理を中断
-          if (skillTarget.flags.isDead || excludedTargets.has(skillTarget)) {
-            return;
-          }
-        }
-        await processHit(skillUser, executingSkill, skillTarget, excludedTargets, killedByThisSkill, isProcessMonsterAction, damagedMonsters, isAIattack, MPused);
-        break;
-      case "random":
-        skillTarget = determineRandomTarget(assignedTarget, skillUser, executingSkill, excludedTargets, hit);
-        if (!skillTarget) return;
-        skillTarget = resolveSubstituteTarget(skillTarget, executingSkill);
-        await processHit(skillUser, executingSkill, skillTarget, excludedTargets, killedByThisSkill, isProcessMonsterAction, damagedMonsters, isAIattack, MPused);
-        break;
-      case "self":
-      case "field":
-        skillTarget = skillUser;
-        await processHit(skillUser, executingSkill, skillTarget, excludedTargets, killedByThisSkill, isProcessMonsterAction, damagedMonsters, isAIattack, MPused);
-        break;
-      case "dead":
-        skillTarget = assignedTarget;
-        await processHit(skillUser, executingSkill, skillTarget, excludedTargets, killedByThisSkill, isProcessMonsterAction, damagedMonsters, isAIattack, MPused);
-        break;
-      default:
-        console.error("無効なターゲットタイプ:", executingSkill.targetType);
-    }
-
-    await processMidHitFieldChecks();
-
-    // 死亡時発動能力の処理
-    await processDeathAction(skillUser, excludedTargets);
-
-    // もしexcludedTargetsにskillUserが含まれていたら、反射死と判定して次のヒットを実行せず終了
-    if (excludedTargets.has(skillUser)) {
-      return;
-    }
-
-    if (!(executingSkill.targetType === "all" && executingSkill.targetTeam === "enemy" && executingSkill.hitCount)) {
-      await sleep(70);
-    }
-  }
-}
-
-// 単体攻撃のターゲットを決定する関数
-function determineSingleTarget(target, skillUser, executingSkill, excludedTargets) {
-  const aliveMonsters = executingSkill.targetTeam === "ally" ? skillUser.aliveAllies : skillUser.aliveEnemies;
-  if (target && !excludedTargets.has(target) && aliveMonsters.includes(target)) {
-    return target;
-  }
-  return pickRandomValidTarget(aliveMonsters, excludedTargets);
-}
-
-function determineRandomTarget(target, skillUser, executingSkill, excludedTargets, currentHit) {
-  if (currentHit === 0) {
-    return determineSingleTarget(target, skillUser, executingSkill, excludedTargets);
-  }
-  const aliveMonsters = (executingSkill.targetTeam === "ally" ? skillUser.allies : skillUser.enemies).filter((monster) => !monster.flags.isDead);
-  return pickRandomValidTarget(aliveMonsters, excludedTargets);
-}
-
-/**
- * 種別無効（回避）判定を行い、回避時はダメージ0表示を実行する
- */
-function checkSkillTypeEvasion(skillUser, skillTarget, executingSkill, ignoreIfWave = false) {
-  if (executingSkill.targetTeam !== "enemy" || executingSkill.ignoreTypeEvasion) {
-    return false;
-  }
-  if (ignoreIfWave && executingSkill.waveEffect) {
-    return false;
-  }
-
-  const isSkillEvaded = skillTarget.buffs.skillEvasion && executingSkill.type !== "notskill" && Math.random() < skillTarget.buffs.skillEvasion.strength;
-  const isSpecificTypeEvaded = skillTarget.buffs[executingSkill.type + "Evasion"] && !skillTarget.buffs.skillEvasion;
-
-  if (isSkillEvaded || isSpecificTypeEvaded) {
-    col(`${skillUser.name}の${skillTarget.name}に対する${executingSkill.name}は種別無効により回避`);
-    applyDamage(skillTarget, 0);
-    return true;
-  }
-  return false;
-}
-
-/**
- * WaveEffectによる波動処理
- */
-async function processWaveEffect(buffTarget, executingSkill, isDamageExisting = false) {
-  const isDivine = {
-    divineWave: true,
-    disruptiveWave: false,
-  }[executingSkill.waveEffect];
-  if (isDivine === undefined) return;
-  await executeWave(buffTarget, isDivine, isDamageExisting);
-}
-
-/**
- * 蘇生スキルの実行処理
- */
-async function executeReviveSkill(skillUser, buffTarget, executingSkill) {
-  const params = executingSkill.reviveParams;
-  const isField = executingSkill.targetType === "field";
-  const targets = isField ? skillUser.allies : [buffTarget];
-
-  for (const target of targets) {
-    if (!target) continue;
-
-    // 系統条件・成功率判定で弾く
-    if ((params.condition && !params.condition(target)) || (params.probability !== undefined && Math.random() >= params.probability)) {
-      displayMiss(target);
-      continue;
-    }
-
-    // 生存者への回復処理（healLivingがある場合）
-    if (params.healLiving && !target.flags.isDead) {
-      applyHeal(target, target.defaultStatus.HP, false, false);
-      continue;
-    }
-
-    // 蘇生実行（全体蘇生の場合はskipSleep: trueで送る）
-    const isSuccess = await reviveMonster(target, params.hpRate ?? 1, false, isField);
-    if (isSuccess) {
-      if (params.healLiving) {
-        displayDamage(target, target.defaultStatus.HP, -1);
-      }
-      if (params.appliedBuff) {
-        applyBuff(target, structuredClone(params.appliedBuff));
-      }
-      if (params.onSuccess) {
-        await params.onSuccess(target, skillUser);
-      }
-    }
-  }
-  if (isField) {
-    await sleep(params.healLiving ? 400 : 740);
-  }
-}
-
-/**
- * AppliedEffect（バフ付与・特殊効果・act）処理
- */
-async function processAppliedEffect(buffTarget, executingSkill, skillUser, isDamageExisting, isReflection) {
-  if (executingSkill.appliedEffect) {
-    applyBuff(buffTarget, structuredClone(executingSkill.appliedEffect), skillUser, isReflection, false, isDamageExisting);
-  }
-
-  let isBuffTargetChanged = false;
-  let isSkillUserChanged = false;
-
-  // フィールド変化
-  if (executingSkill.fieldEffect) {
-    await changeField(executingSkill.fieldEffect.type, executingSkill.fieldEffect.turns);
-  }
-
-  // みがわり実行
-  if (executingSkill.substituteParams) {
-    const effect = executingSkill.substituteParams;
-    if (!effect.condition || effect.condition(skillUser, buffTarget)) {
-      const isAll = effect.scope === "all";
-      const target = isAll ? null : buffTarget;
-      applySubstitute(skillUser, target, isAll, effect.isCover ?? false);
-
-      isSkillUserChanged = true;
-      if (!isAll && buffTarget) {
-        isBuffTargetChanged = true;
-      }
-    }
-  }
-
-  // くじけぬ解除実行
-  if (executingSkill.removeUnbreakableRate && buffTarget.buffs.isUnbreakable !== undefined && !buffTarget.flags.isDead && !buffTarget.flags.isZombie) {
-    if (Math.random() < executingSkill.removeUnbreakableRate) {
-      delete buffTarget.buffs.isUnbreakable;
-      isBuffTargetChanged = true;
-    }
-  }
-
-  // ため解除実行（亡者も適用対象とした）
-  if (executingSkill.tensionClearProbability && !buffTarget.flags.isDead) {
-    if (Math.random() < executingSkill.tensionClearProbability) {
-      for (const buffName of ["powerCharge", "manaBoost", "breathCharge"]) {
-        const buff = buffTarget.buffs[buffName];
-        if (buff && !buff.immuneToTensionClear) {
-          delete buffTarget.buffs[buffName];
-          isBuffTargetChanged = true;
-        }
-      }
-    }
-  }
-
-  // 昇天実行
-  if (executingSkill.isAscensionSkill) {
-    if (executingSkill.targetType === "all" && executingSkill.targetTeam === "ally" && !isReflection && buffTarget === skillUser) {
-      displayMiss(buffTarget);
-    } else if (ascension(buffTarget)) {
-      isBuffTargetChanged = true;
-    }
-  }
-
-  // 蘇生実行
-  if (executingSkill.reviveParams) {
-    await executeReviveSkill(skillUser, buffTarget, executingSkill);
-  }
-
-  // 回復実行
-  if (executingSkill.healParams) {
-    const { minInt, minIntHealAmount, maxInt, maxIntHealAmount, skillPlus = 1.15 } = executingSkill.healParams;
-    executeHealSkill(skillUser, buffTarget, minInt, minIntHealAmount, maxInt, maxIntHealAmount, skillPlus);
-  }
-
-  // 光のはどう実行（回復実行→光のはどう実行とすることで、回復封じ付与時は回復しないようにする）
-  if (executingSkill.hasRadiantWave) {
-    await executeRadiantWave(buffTarget, false, true, false); // 特技での実行時はマソ確定解除 ミス表示あり
-  }
-  // ミス表示なし（神秘のはごろも等）
-  if (executingSkill.clearSealed && buffTarget.buffs.sealed) {
-    delete buffTarget.buffs.sealed;
-    isBuffTargetChanged = true;
-  }
-  // ミス表示なし（防壁系・ハザードウェポン等）
-  if (executingSkill.clearMaso && buffTarget.buffs.maso && buffTarget.buffs.maso.strength < 5) {
-    delete buffTarget.buffs.maso;
-    isBuffTargetChanged = true;
-  }
-
-  // act処理を行い、barなどを更新
-  if (executingSkill.act) {
-    await executingSkill.act(skillUser, buffTarget);
-    updateCurrentStatus(skillUser);
-    updateCurrentStatus(buffTarget);
-    isSkillUserChanged = true;
-    isBuffTargetChanged = true;
-  }
-
-  // バフが変更された場合のみバフ表示を更新
-  if (isSkillUserChanged) {
-    await updateMonsterBuffsDisplay(skillUser);
-  }
-  if (isBuffTargetChanged) {
-    await updateMonsterBuffsDisplay(buffTarget);
-  }
-}
-
-/**
- * ザキ判定処理（即死成功してヒット処理を終了する場合は true を返す）
- */
-function tryExecuteZaki(assignedSkillUser, assignedSkillTarget, skillUser, skillTarget, executingSkill, excludedTargets, killedByThisSkill) {
-  if (!Object.prototype.hasOwnProperty.call(executingSkill, "zakiRate")) {
-    return false;
-  }
-
-  const zakiResistance = calculateResistance(assignedSkillUser, "zaki", assignedSkillTarget);
-  let zakiTarget = assignedSkillTarget;
-  let isZakiReflection = false;
-
-  if (isSkillReflected(executingSkill, skillTarget)) {
-    zakiTarget = assignedSkillUser;
-    isZakiReflection = true;
-  }
-
-  if (!zakiTarget.flags.isDead) {
-    if (Math.random() < zakiResistance * executingSkill.zakiRate) {
-      if (isZakiReflection) addMirrorEffect(assignedSkillTarget.iconElementId);
-      handleDeath(zakiTarget, false, isZakiReflection, null);
-      if (!isZakiReflection) displayMessage(`${zakiTarget.name}の`, "いきのねをとめた!!");
-      checkRecentlyKilledFlag(skillUser, executingSkill, zakiTarget, excludedTargets, killedByThisSkill, isZakiReflection);
-      return true;
-    } else if (executingSkill.scalingStat === "none") {
-      displayMiss(zakiTarget);
-    }
-  }
-  return false;
-}
-
-/**
- * ダメージなし特技のヒット処理
- */
-async function processNoDamageSkill(assignedSkillUser, skillUser, skillTarget, executingSkill, excludedTargets, killedByThisSkill) {
-  if (checkSkillTypeEvasion(skillUser, skillTarget, executingSkill, true)) {
-    return;
-  }
-
-  let isReflection = false;
-  if (isSkillReflected(executingSkill, skillTarget)) {
-    isReflection = true;
-    addMirrorEffect(skillTarget.iconElementId);
-    // 全ての場合でカンタと同様に、skillUserとskillTargetを入れ替え (applyBuff内での耐性処理のため)
-    skillUser = skillTarget;
-    skillTarget = assignedSkillUser;
-  }
-
-  await processWaveEffect(skillTarget, executingSkill, false);
-  await processAppliedEffect(skillTarget, executingSkill, skillUser, false, isReflection);
-
-  // damageなしactで死亡時も死亡時発動等を実行するため、recentlyを持っている敵を回収
-  checkRecentlyKilledFlag(skillUser, executingSkill, skillTarget, excludedTargets, killedByThisSkill, isReflection);
-  // 供物対応: actでネルを死亡させた場合、skillTarget以外なのでrecentlyが回収できないのを防止
-  for (const party of parties) {
-    for (const monster of party) {
-      checkRecentlyKilledFlag(null, executingSkill, monster, excludedTargets, killedByThisSkill, isReflection);
-    }
-  }
-}
-
-/**
- * 障壁によるダメージ軽減処理
- */
-async function applyElementalShield(skillTarget, executingSkill, damage, isReflection) {
-  const shield = skillTarget.buffs.elementalShield;
-  const isTargetElement = shield && (shield.targetElement === executingSkill.element || (shield.targetElement === "all" && ALL_ELEMENTS.includes(executingSkill.element)));
-
-  if (isReflection || damage <= 0 || !isTargetElement) {
-    return { damage, reducedByElementalShield: false };
-  }
-
-  if (shield.remain <= damage) {
-    // 障壁が割れる場合
-    damage -= shield.remain;
-    delete skillTarget.buffs.elementalShield;
-    await updateMonsterBuffsDisplay(skillTarget);
-    addHexagonShine(skillTarget.iconElementId, true);
-  } else {
-    shield.remain -= damage;
-    damage = 0;
-    addHexagonShine(skillTarget.iconElementId, false);
-  }
-
-  return { damage, reducedByElementalShield: true };
-}
-
-/**
- * 殴りによる眠り・混乱解除処理
- */
-function removeSleepAndConfusionOnHit(skillTarget, executingSkill) {
-  if (!isAvertableSkill(executingSkill)) return;
-
-  if (skillTarget.buffs.asleep && Math.random() < 0.6 && !executingSkill.appliedEffect?.asleep) {
-    delete skillTarget.buffs.asleep;
-    updateMonsterBuffsDisplay(skillTarget);
-    displayMessage(`${skillTarget.name}は`, `目をさました！`);
-    col(`${skillTarget.name}は殴られて目をさました！`);
-  }
-  if (skillTarget.buffs.confused && Math.random() < 0.6 && !executingSkill.appliedEffect?.confused) {
-    delete skillTarget.buffs.confused;
-    updateMonsterBuffsDisplay(skillTarget);
-    displayMessage(`${skillTarget.name}は`, `われにかえった！`);
-    col(`${skillTarget.name}はわれにかえった！`);
-  }
-}
-
-// ヒット処理を実行する関数
-async function processHit(assignedSkillUser, executingSkill, assignedSkillTarget, excludedTargets, killedByThisSkill, isProcessMonsterAction, damagedMonsters, isAIattack, MPused) {
-  let skillTarget = assignedSkillTarget;
-  let skillUser = assignedSkillUser;
-  let isReflection = false;
-  let reflectionType = "yosoku";
-
-  // 対象が石化かつ、石化付与でもダメージなしいてはでもなければ無効化
-  if (skillTarget.buffs.stoned && !executingSkill.ignorePetrification && !executingSkill.appliedEffect?.stoned?.isGolden && !isNoDamageWaveSkill(executingSkill)) {
-    applyDamage(skillTarget, 0); // "ダメージを与えられない"メッセージを表示するため、displayMissではダメ
-    return;
-  }
-
-  // 特定系統のみを対象とするskill（弾かれた場合appliedEffectやactも実行しない）
-  if (executingSkill.targetRace && !skillTarget.race.includes(executingSkill.targetRace)) {
-    displayMiss(skillTarget);
-    return;
-  }
-
-  // ザキ処理
-  if (tryExecuteZaki(assignedSkillUser, assignedSkillTarget, skillUser, skillTarget, executingSkill, excludedTargets, killedByThisSkill)) {
-    return;
-  }
-
-  // ダメージなし特技は、みがわり処理後に種別無効処理・反射処理を行ってprocessAppliedEffectに送る
-  if (executingSkill.scalingStat === "none") {
-    await processNoDamageSkill(assignedSkillUser, skillUser, skillTarget, executingSkill, excludedTargets, killedByThisSkill);
-    return;
-  }
-
-  // みかわし・マヌーサ処理
-  if (isAvertableSkill(executingSkill)) {
-    const isMissed = checkEvasionAndDazzle(assignedSkillUser, executingSkill, skillTarget);
-    if (isMissed === "miss") {
-      applyDamage(skillTarget, 0);
-      return;
-    }
-  }
-
-  // 耐性処理
-  let resistance = calculateResistance(assignedSkillUser, executingSkill.element, skillTarget, fieldState.isDistorted, executingSkill);
-
-  // 吸収以外の場合に、種別無効処理と反射処理
-  let skillUserForAppliedEffect = skillUser;
-  let reflectionStrength = 1;
-  if (resistance !== -1) {
-    if (checkSkillTypeEvasion(skillUser, skillTarget, executingSkill, false)) {
-      return;
-    }
-
-    if (isSkillReflected(executingSkill, skillTarget)) {
-      isReflection = true;
-      resistance = 1;
-      addMirrorEffect(skillTarget.iconElementId);
-
-      // 予測のとき: skillUserはそのまま カンタのとき: skillUserをskillTargetに変更 target自身が打ち返す
-      const skillType = executingSkill.type === "notskill" ? "slash" : executingSkill.type;
-      const reflectionBuff = skillTarget.buffs[skillType + "Reflection"];
-      reflectionStrength = reflectionBuff.strength || 1;
-      if (reflectionBuff.isKanta) {
-        skillUser = skillTarget;
-        reflectionType = "kanta";
-      }
-      // バフは予測カンタにかかわらず反転
-      skillUserForAppliedEffect = skillTarget;
-      skillTarget = assignedSkillUser;
-    }
-  }
-
-  // ダメージ計算
-  const damageResult = calculateDamage(skillUser, assignedSkillUser, executingSkill, skillTarget, resistance, isProcessMonsterAction, false, isReflection, reflectionType, reflectionStrength, MPused);
-  const { isCriticalHit } = damageResult;
-
-  // 障壁処理
-  const { damage, reducedByElementalShield } = await applyElementalShield(skillTarget, executingSkill, damageResult.damage, isReflection);
-  const hasHitDamage = reducedByElementalShield || damage > 0;
-
-  // applyDamage実行前に、いては系によるリザオ解除を実行
-  if (hasHitDamage && executingSkill.waveEffect && skillTarget.buffs.autoRevive && !skillTarget.buffs.autoRevive.unDispellable) {
-    if (executingSkill.waveEffect === "divineWave" || !skillTarget.buffs.autoRevive.divineDispellable) {
-      delete skillTarget.buffs.autoRevive;
-    }
-  }
-
-  applyDamage(skillTarget, damage, resistance, false, reducedByElementalShield, isCriticalHit, isReflection, skillUser);
-
-  // 殴りによる眠り・混乱解除処理
-  removeSleepAndConfusionOnHit(skillTarget, executingSkill);
-
-  // wave系はtargetの死亡にかかわらずダメージ存在時に確実に実行(死亡時発動によるリザオ蘇生前に解除)
-  if (hasHitDamage) {
-    await processWaveEffect(skillTarget, executingSkill, true);
-  }
-  // それ以外の追加効果はtarget生存かつdamageが0超え(または障壁貫通)のときに実行
-  if (!skillTarget.flags.recentlyKilled && hasHitDamage) {
-    await processAppliedEffect(skillTarget, executingSkill, skillUserForAppliedEffect, true, isReflection);
-  }
-
-  // monsterActionまたはAI追撃のとき、反撃対象にする monsterIdがkey, 受けたskillInfoがvalue
-  if ((isProcessMonsterAction || isAIattack) && hasHitDamage) {
-    damagedMonsters[skillTarget.monsterId] = damagedMonsters[skillTarget.monsterId] || [];
-    if (!damagedMonsters[skillTarget.monsterId].includes(executingSkill)) {
-      damagedMonsters[skillTarget.monsterId].push(executingSkill);
-    }
-  }
-
-  // 与ダメージ依存HP/MP吸収・累計与ダメージ記録
-  if (!isReflection && resistance !== -1 && damage > 0) {
-    if (executingSkill.HPabsorptionRatio) {
-      const absorptionAmount = Math.floor(damage * executingSkill.HPabsorptionRatio);
-      applyDamage(skillUser, absorptionAmount, -1);
-    }
-    if (executingSkill.MPabsorptionRatio) {
-      const absorptionAmount = Math.floor(damage * executingSkill.MPabsorptionRatio);
-      applyDamage(skillTarget, absorptionAmount, 1, true);
-      applyDamage(skillUser, absorptionAmount, -1, true);
-    }
-    if (skillUser.name === "殺りくの神ダークドレアム" && !skillUser.flags.hasTransformed && Object.prototype.hasOwnProperty.call(skillUser.flags, "damageDealt")) {
-      skillUser.flags.damageDealt += damage;
-    }
-  }
-
-  // ダメージと付属act処理直後にrecentlyを持っている敵を、渡されてきたexcludedTargetsに追加して回収
-  checkRecentlyKilledFlag(skillUser, executingSkill, skillTarget, excludedTargets, killedByThisSkill, isReflection);
-}
-
-function calculateDamage(
-  skillUser,
-  assignedSkillUser,
-  executingSkill,
-  skillTarget,
-  resistance,
-  isProcessMonsterAction = false,
-  isSimulatedCalculation = false,
-  isReflection = false,
-  reflectionType = null,
-  reflectionStrength = 1,
-  MPused = null,
-) {
-  let baseDamage = 0;
-  let randomMultiplier = 1;
-  let damage = 0;
-  let isCriticalHit = false;
-  if (executingSkill.scalingStat === "fix") {
-    baseDamage = executingSkill.damage;
-    if (!executingSkill.isFixedDamage) {
-      if (executingSkill.damageByLevel) {
-        randomMultiplier = Math.floor(Math.random() * 21) * 0.01 + 0.9;
-      } else {
-        randomMultiplier = Math.floor(Math.random() * 11) * 0.01 + 0.95;
-      }
-    }
-  } else if (executingSkill.scalingStat === "MP") {
-    // マダンテ系 呪文会心なし 乱数なし メタルボディの消費MP増加では増えない 連携倍率乗らない
-    const MPbase = MPused === null ? calculateMPcost(skillUser, executingSkill) : MPused;
-    baseDamage = Math.floor(executingSkill.MPDamageRatio * MPbase);
-  } else if (executingSkill.ratio) {
-    const status = {
-      atk: skillUser.currentStatus.atk,
-      def: skillUser.currentStatus.def,
-      spd: skillUser.currentStatus.spd,
-      int: skillUser.currentStatus.int,
-    }[executingSkill.scalingStat];
-
-    //魅了判定と超ドレアム判定 以下targetDefを用いる
-    let targetDef = skillTarget.currentStatus.def;
-    if (skillTarget.buffs.tempted) {
-      targetDef = 1;
-    } else if (skillUser.name === "殺りくの神ダークドレアム") {
-      targetDef *= 0.5;
-    }
-
-    // 会心の一撃判定
-    let critRate = executingSkill.critRate;
-    if (critRate !== undefined) {
-      // critRateが存在する場合
-      isCriticalHit = Math.random() < critRate;
-    } else if (executingSkill.scalingStat !== "int" && !isSimulatedCalculation) {
-      // critRateが存在せず、scalingStatがint(賢さ物理)ではない場合
-      isCriticalHit = Math.random() < 0.009;
-    }
-
-    if (isCriticalHit) {
-      // 会心の一撃成功時 (呪文暴走は別処理)
-      baseDamage = status;
-      randomMultiplier = Math.floor(Math.random() * 11) * 0.01 + 0.95;
-      if (skillUser.gear?.name === "魔神のかなづち") {
-        baseDamage *= 2;
-      } else if (skillUser.gear?.name === "ボーンクラッシャー") {
-        baseDamage *= 1.5;
-      }
-      if (!isSimulatedCalculation) col("かいしんのいちげき");
-    } else {
-      // 会心の一撃が発生しない場合
-      const statusRatio = targetDef / status;
-
-      if (statusRatio >= 0 && statusRatio < 1.75) {
-        // 割った値が0以上1.75未満の場合
-        baseDamage = status / 2 - targetDef / 4;
-        if (!isSimulatedCalculation) {
-          const randomOffset = (Math.random() * baseDamage) / 8 - baseDamage / 16 + Math.random() * 2 - 1;
-          baseDamage = Math.floor(baseDamage + randomOffset);
-        }
-      } else if (statusRatio >= 1.75 && statusRatio < 2) {
-        // 割った値が1.75以上2未満の場合
-        if (Math.random() < 0.75) {
-          baseDamage = Math.floor(Math.random() * (status / 16));
-        }
-      } else {
-        // 割った値が2以上の場合
-        if (Math.random() < 0.5) {
-          baseDamage = 1;
-        }
-      }
-    }
-    baseDamage *= executingSkill.ratio;
-  } else if (executingSkill.scalingStat === "int") {
-    // 賢さ物理はratio判定に分岐済
-    const { minInt, maxInt, minIntDamage, maxIntDamage } = executingSkill;
-    const int = skillUser.currentStatus.int;
-    if (int <= minInt) {
-      baseDamage = minIntDamage;
-    } else if (int >= maxInt) {
-      baseDamage = maxIntDamage;
-    } else {
-      baseDamage = Math.floor(((int - minInt) * (maxIntDamage - minIntDamage)) / (maxInt - minInt)) + Number(minIntDamage);
-    }
-    // 特技プラスと賢さ差ボーナスを乗算
-    const intDiff = skillUser.currentStatus.int - skillTarget.currentStatus.int;
-    const intBonus = intDiff >= 150 ? 1.25 : intDiff > 0 ? 1.09 + Math.floor(intDiff / 10) * 0.01 : 1;
-    baseDamage *= executingSkill.skillPlus * intBonus;
-    // 乗算ではなく加算となる特技プラスの場合
-    if (executingSkill.skillPlusFlat) {
-      baseDamage += executingSkill.skillPlusFlat;
-    }
-    randomMultiplier = Math.floor(Math.random() * 11) * 0.01 + 0.95;
-    // int依存で呪文会心がないもの
-    const noSpellSurgeList = [
-      "カオスストーム",
-      "クラックストーム",
-      "滅びの呪文",
-      "サイコストーム",
-      "メラゾストーム",
-      "メラゾスペル",
-      "メテオ",
-      "マヒャドストーム",
-      "メドローア",
-      "リーサルウェポン",
-      "破壊の魔砲",
-      "魔弾の流星",
-      "催眠の邪弾",
-      "奇襲の邪弾",
-      "闇討ちの魔弾",
-      "海冥の浸食",
-      "アルマゲスト",
-      "報復の大嵐",
-      "クラウンスパーク",
-      "グレイシャルサマー",
-    ];
-    if (executingSkill.type === "spell" && !noSpellSurgeList.includes(executingSkill.name) && !isSimulatedCalculation) {
-      isCriticalHit = Math.random() < 0.009;
-      if (isCriticalHit) {
-        // 暴走成功時
-        baseDamage *= 1.6;
-        col("呪文がぼうそうした");
-      }
-    }
-  }
-  // randomMultiplierを各所で設定(または初期値1) 実際のダメ計の場合のみ乱数をかける randomOffsetのみシミュレーション時以外の乱数振れ幅を既に設定済
-  if (!isSimulatedCalculation) {
-    damage = baseDamage * randomMultiplier;
-  } else {
-    damage = baseDamage;
-  }
-
-  // 反射倍率
-  if (isReflection) {
-    damage *= reflectionStrength;
-  }
-
-  // 会心完全ガード
-  if (isCriticalHit && skillTarget.buffs.criticalGuard) {
-    damage = 0;
-    col("会心完全ガード");
-  }
-
-  // 魔神斬りミス処理
-  if (executingSkill.missRate && Math.random() < executingSkill.missRate) {
-    damage = 0;
-  }
-
-  // 弱点1.8倍処理
-  if (resistance === 1.5 && executingSkill.hasEnhancedWeakness) {
-    damage *= 1.2;
-  }
-
-  // 種族数依存処理 反射時も元のskillUserを参照 対象系統が使用者含め0体の場合はダメージ1倍(本来はミスか？)
-  if (executingSkill.sameRaceDamageBonus) {
-    const sameRaceCount = countSameRaceMonsters(assignedSkillUser, executingSkill.sameRaceDamageBonus);
-    damage *= sameRaceCount || 1;
-  }
-
-  let masoDamageMultiplier = 1;
-  let abnormalityDamageMultiplier = 1;
-  // マソ深度特効 TODO: 反射時の対応
-  if (executingSkill.masoMultiplier && skillTarget.buffs.maso) {
-    const masoDepth = skillTarget.buffs.maso.strength === 5 ? 4 : skillTarget.buffs.maso.strength;
-    masoDamageMultiplier = executingSkill.masoMultiplier[masoDepth];
-  }
-  // skill特有の特殊計算 状態異常特効
-  if (executingSkill.abnormalityMultiplier) {
-    const mults = executingSkill.abnormalityMultiplier;
-    const targetBuffs = skillTarget.buffs;
-    for (const id in mults) {
-      // ターゲットがバフを持っており、かつ現在の最大値より大きい場合のみ更新
-      if (targetBuffs[id] && mults[id] > abnormalityDamageMultiplier) {
-        abnormalityDamageMultiplier = mults[id];
-      }
-    }
-  }
-  // どちらか高い方を適用
-  damage *= Math.max(masoDamageMultiplier, abnormalityDamageMultiplier);
-
-  //耐性処理
-  damage *= resistance;
-
-  //ぼうぎょ
-  if (!executingSkill.ignoreGuard && skillTarget.flags.guard) {
-    damage *= 0.5;
-  }
-
-  //連携
-  if (!isSimulatedCalculation && isProcessMonsterAction && executingSkill.scalingStat !== "MP") {
-    const cooperationDamageMultiplier = {
-      1: 1,
-      2: 1.2,
-      3: 1.3,
-      4: 1.4,
-      5: 1.5,
-      6: 1.5,
-    };
-    const multiplier = cooperationDamageMultiplier[fieldState.cooperation.count] || 1;
-    damage *= multiplier;
-  }
-
-  //乗算バフ
-  //バイキ
-  if (skillUser.buffs.baiki && executingSkill.scalingStat === "atk" && !executingSkill.ignoreBaiki) {
-    // strengthの値に応じた倍率を定義 (strength + 2 をkey)
-    const strengthMultipliersForBaiki = {
-      0: 0.6, // -2 + 2
-      1: 0.8, // -1 + 2
-      3: 1.2, //  1 + 2
-      4: 1.4, //  2 + 2
-    };
-    // strengthの値に対応する倍率を取得する
-    const strengthKey = skillUser.buffs.baiki.strength + 2;
-    const BaikiMultiplier = strengthMultipliersForBaiki[strengthKey];
-    if (BaikiMultiplier) {
-      damage *= BaikiMultiplier;
-    }
-  }
-
-  //力溜め系 カンタ系で反射して撃っているとき無効化
-  if (!(isReflection && reflectionType === "kanta")) {
-    //魔力覚醒 int依存以外も増加
-    if (!executingSkill.ignoreManaBoost && executingSkill.type === "spell" && !executingSkill.MPDamageRatio) {
-      if (skillUser.buffs.manaBoost) {
-        damage *= skillUser.buffs.manaBoost.strength;
-      } else if (skillUser.buffs.manaReduction) {
-        damage *= skillUser.buffs.manaReduction.strength;
-      }
-    }
-    //力ため 斬撃体技踊りまたは通常攻撃(現状全ての通常攻撃変化に有効)
-    if (!executingSkill.ignorePowerCharge && (executingSkill.type === "notskill" || executingSkill.type === "slash" || executingSkill.type === "martial" || executingSkill.type === "dance")) {
-      if (skillUser.buffs.powerCharge) {
-        damage *= skillUser.buffs.powerCharge.strength;
-      } else if (skillUser.buffs.powerWeaken) {
-        damage *= skillUser.buffs.powerWeaken.strength;
-      }
-    }
-    //息を吸い込む
-    if (skillUser.buffs.breathCharge && executingSkill.type === "breath") {
-      damage *= skillUser.buffs.breathCharge.strength;
-    }
-  }
-
-  //コツ系
-  if (skillUser.buffs.breathEnhancement && executingSkill.type === "breath") {
-    damage *= 1.15;
-  }
-  //属性コツ
-  if (skillUser.buffs.elementEnhancement && executingSkill.type === "spell" && skillUser.buffs.elementEnhancement.element === executingSkill.element) {
-    damage *= 1.15;
-  }
-
-  //乗算デバフ
-  //魔防・斬撃・体技・息防御
-  const barrierTypes = {
-    spell: "spellBarrier",
-    slash: "slashBarrier",
-    martial: "martialBarrier",
-    breath: "breathBarrier",
-  };
-  const barrierType = barrierTypes[executingSkill.type];
-  if (skillTarget.buffs[barrierType] && !executingSkill.ignoreBarrier && !(executingSkill.critRate && isCriticalHit)) {
-    // 確定会心系で会心が出た場合は防御バフ無視
-    // strengthの値に応じた倍率を定義
-    const strengthMultipliers = {
-      0: 2, // -2
-      1: 1.5, // -1
-      3: 0.5, // 1
-      4: 0.25, // 2
-    };
-    // strengthの値に対応する倍率を取得する
-    const strengthKey = skillTarget.buffs[barrierType].strength + 2;
-    const BarrierMultiplier = strengthMultipliers[strengthKey];
-    damage *= BarrierMultiplier;
-  }
-
-  //反射以外の場合にメタル処理
-  if (!isReflection) {
-    damage = applyMetalReduction(damage, skillTarget, skillUser, true);
-  }
-
-  // ダメージ軽減
-  if (skillTarget.buffs.protection) {
-    const strength = skillTarget.buffs.protection.strength;
-    // 不滅のたましい・業炎の加護は強制的に0とする
-    if (strength >= 1) {
-      damage = 0;
-    } else if (!executingSkill.ignoreProtection) {
-      damage *= 1 - strength;
-    }
-  }
-  // クリミス
-  if (skillTarget.buffs.crimsonMist) {
-    damage *= 1 + skillTarget.buffs.crimsonMist.strength;
-  }
-  // ポセイドンダメージ軽減
-  if (skillTarget.buffs.poseidonProtection) {
-    damage *= 1 - skillTarget.buffs.poseidonProtection.strength;
-  }
-
-  // 特技の種族特効 反射には乗らない
-  if (!isReflection && executingSkill.raceBane && executingSkill.raceBane.some((targetRace) => skillTarget.race.includes(targetRace))) {
-    damage *= executingSkill.raceBaneMultiplier;
-  }
-  // みがわり特効
-  if (executingSkill.substituteMultiplier && skillTarget.flags.isSubstituting) {
-    damage *= executingSkill.substituteMultiplier;
-  }
-
-  // anchorBonus
-  if (executingSkill.anchorBonus) {
-    const skillUserIndex = turnOrder.indexOf(skillUser);
-    // skillUserIndexより後の要素を取得
-    const laterMonsters = turnOrder.slice(skillUserIndex + 1);
-
-    // 後の要素が存在しない、または存在したとしても全てが行動予定にないとき
-    if (laterMonsters.length === 0 || laterMonsters.every((element) => element.commandInput === "skipThisTurn")) {
-      damage *= executingSkill.anchorBonus;
-    }
-  }
-
-  // HP割合依存
-  if (executingSkill.damageByHpPercent) {
-    damage *= skillUser.currentStatus.HP / skillUser.defaultStatus.HP;
-  }
-  // HP割合反転依存
-  if (executingSkill.lowHpDamageMultiplier) {
-    damage *= -(skillUser.currentStatus.HP / skillUser.defaultStatus.HP) + 2;
-  }
-  // skill特有の特殊計算（反射特効含む）
-  if (executingSkill.damageMultiplier) {
-    damage *= executingSkill.damageMultiplier(skillUser, skillTarget, isReflection) || 1;
-  }
-
-  // 乗算装備
-  if (skillTarget.gear?.name === "トリリオンダガー") {
-    damage *= 1.3;
-  }
-  if (skillTarget.gear?.name === "ファラオの腕輪" && skillTarget.race.includes("ゾンビ")) {
-    damage *= 2;
-  }
-
-  // 以下加算処理
-  let damageModifier = 0;
-
-  // skillUser対象バフ
-  // 装備 錬金が一意に定まるように注意
-  if (skillUser.gear) {
-    const gearName = skillUser.gear.name;
-    // 装備本体 - 竜神のツメ
-    if (gearName === "竜神のツメ" && (skillTarget.race.includes("???") || skillTarget.race.includes("ドラゴン"))) {
-      damageModifier += 0.1;
-    }
-    // 装備本体 - ドラゴンクロー
-    if (gearName === "ドラゴンクロー" && skillTarget.race.includes("ドラゴン")) {
-      damageModifier += 0.17;
-    }
-    // 装備本体 - 強戦士ハート・闇
-    if (gearName === "強戦士ハート・闇" && skillUser.race.includes("悪魔") && executingSkill.type === "spell") {
-      damageModifier += 0.15;
-    }
-    // 装備本体 - 武闘家ハート・鋼
-    if (gearName === "武闘家ハート・鋼" && skillUser.race.includes("物質") && executingSkill.type === "martial") {
-      damageModifier += 0.2;
-    }
-    // 装備本体 - 武闘家ハート・竜
-    if (gearName === "武闘家ハート・竜" && skillUser.race.includes("ドラゴン") && executingSkill.type === "martial") {
-      damageModifier += 0.2;
-    }
-    // 装備本体&錬金 - かがやく魔神剣
-    if (gearName === "かがやく魔神剣" && executingSkill.type === "slash") {
-      damageModifier += 0.05;
-      if (skillTarget.race.includes("???")) {
-        damageModifier += 0.1;
-      }
-    }
-    // 装備錬金 - 砕き昇天のドラゴン息10, ギラ息10, 体技5%錬金
-    if (gearName === "心砕きのヤリ" || gearName === "昇天のヤリ") {
-      if (skillUser.race.includes("ドラゴン")) {
-        if (executingSkill.type === "breath") {
-          damageModifier += 0.1;
-        }
-      } else if (skillUser.race.includes("スライム")) {
-        if (executingSkill.type === "breath" && executingSkill.element === "thunder") {
-          damageModifier += 0.1;
-        }
-      } else if (executingSkill.type === "martial") {
-        damageModifier += 0.05;
-      }
-    }
-    // 装備錬金 - 竜神のツメ
-    if (gearName === "竜神のツメ") {
-      if (executingSkill.type === "slash" && executingSkill.element === "wind") {
-        // バギ斬撃10%
-        damageModifier += 0.1;
-      } else if (!["魔獣", "ドラゴン", "物質", "ゾンビ"].some((targetRace) => skillUser.race.includes(targetRace)) && executingSkill.type === "slash") {
-        // 竜神のツメの斬撃5%錬金(S5%錬金対象の系統を除く) todo: 本当は魔獣パの狭間は系統S錬金なので非適用、スラパの狭間には適用すべき
-        damageModifier += 0.05;
-      }
-    }
-    // 装備錬金 - 源氏小手の体技5%斬撃3%錬金
-    if (gearName === "源氏の小手") {
-      if (executingSkill.type === "martial") {
-        damageModifier += 0.05;
-      } else if (executingSkill.type === "slash") {
-        damageModifier += 0.03;
-      }
-    }
-    // 装備錬金 - 水着の真夏の誘惑とバギ呪文10
-    if (gearName === "あぶない水着") {
-      if (executingSkill.name === "真夏の誘惑") {
-        damageModifier += 0.25;
-      } else if (skillUser.name === "涼風の魔女グレイツェル" && executingSkill.type === "spell" && executingSkill.element === "wind") {
-        damageModifier += 0.1;
-      }
-    }
-    // 装備錬金 - 金槌踊り3%
-    if (gearName === "魔神のかなづち" && executingSkill.type === "dance") {
-      damageModifier += 0.03;
-    }
-    // 装備錬金 - 系統爪超魔王錬金
-    if (gearName === "系統爪超魔王錬金" && skillTarget.race.includes("超魔王")) {
-      damageModifier += 0.3;
-    }
-    // 装備錬金 - おうごんのツメ ゾンビ息10%
-    if (gearName === "おうごんのツメ" && skillUser.race.includes("ゾンビ") && executingSkill.type === "breath") {
-      damageModifier += 0.1;
-    }
-    // 装備錬金 - ハザードネイルのあらしの乱舞25・バギ呪文10
-    if (gearName === "ハザードネイル") {
-      if (executingSkill.name === "あらしの乱舞") {
-        damageModifier += 0.25;
-      } else if (skillUser.name === "凶ライオネック" && executingSkill.type === "spell" && executingSkill.element === "wind") {
-        damageModifier += 0.1;
-      }
-    }
-    // 装備錬金 - ギラ杖
-    if (gearName === "いかずちの杖") {
-      if (executingSkill.name === "ギラマータ") {
-        damageModifier += 0.32;
-      } else if (executingSkill.type === "spell" && executingSkill.element === "thunder") {
-        damageModifier += 0.27;
-      }
-    }
-    // 装備錬金 - イオ杖
-    if (gearName === "賢者の杖") {
-      if (executingSkill.name === "イオマータ") {
-        damageModifier += 0.32;
-      } else if (executingSkill.type === "spell" && executingSkill.element === "io") {
-        damageModifier += 0.27;
-      }
-    }
-    // 装備錬金 - ドルマ杖
-    if (gearName === "まがんの杖") {
-      if (executingSkill.name === "ドルモーア") {
-        damageModifier += 0.37;
-      } else if (executingSkill.type === "spell" && executingSkill.element === "dark") {
-        damageModifier += 0.27;
-      }
-    }
-    // 装備錬金 - にちりんこん
-    if (gearName === "にちりんのこん") {
-      if (executingSkill.element === "light") {
-        damageModifier += 0.15;
-        if (executingSkill.type === "spell" || executingSkill.type === "breath") {
-          damageModifier += 0.1;
-        }
-      }
-    }
-    // 装備錬金 - デイン杖
-    if (gearName === "ようせいの杖" && executingSkill.type === "spell" && executingSkill.element === "light") {
-      damageModifier += 0.23;
-    }
-    // 装備錬金 - メラ杖
-    if (gearName === "マグマの杖" && executingSkill.type === "spell" && executingSkill.element === "fire") {
-      damageModifier += 0.21;
-    }
-    // 装備錬金 - ヒャド杖
-    if (gearName === "うみなりの杖" && executingSkill.type === "spell" && executingSkill.element === "ice") {
-      damageModifier += 0.23;
-    }
-    // 装備錬金 - ヒャド杖悪魔錬金
-    if (gearName === "うみなりの杖悪魔錬金" && executingSkill.type === "spell" && executingSkill.element === "ice") {
-      damageModifier += 0.13;
-    }
-    // 装備錬金 - バギ杖
-    if (gearName === "さばきの杖") {
-      if (executingSkill.name === "バギクロス") {
-        damageModifier += 0.28;
-      } else if (executingSkill.type === "spell" && executingSkill.element === "wind") {
-        damageModifier += 0.21;
-      }
-    }
-    // 装備錬金 - りゅうおう杖 バーン
-    if (skillUser.name === "魔界の神バーン" && gearName === "りゅうおうの杖非素早さ錬金" && executingSkill.type === "spell" && executingSkill.element === "fire") {
-      damageModifier += 0.1;
-    }
-    // 装備本体 - 凶帝王のつるぎ
-    if (gearName === "凶帝王のつるぎ" && executingSkill.element === "io") {
-      damageModifier += 0.25;
-    }
-    // 装備本体 - ミルドラースのローブ
-    if ((gearName === "ミルドラースのローブ体技錬金" || gearName === "ミルドラースのローブ素早さ20%減錬金") && executingSkill.element === "thunder") {
-      damageModifier += 0.25;
-    }
-    // 装備錬金 - ミルドラースのローブ体技錬金
-    if (gearName === "ミルドラースのローブ体技錬金" && executingSkill.type === "martial") {
-      damageModifier += 0.05;
-    }
-
-    // 特技錬金の反映
-    const skillAlchemyTarget = skillUser.gear.skillAlchemy;
-    if (skillAlchemyTarget) {
-      // 特定の錬金に対する追加ターゲットの定義
-      const alchemyAdditionalTargets = {
-        必殺の双撃: ["必殺の双撃後半"],
-        咆哮: ["追加用咆哮"],
-      }[skillAlchemyTarget];
-      // 通常のターゲット判定
-      if (skillAlchemyTarget === executingSkill.name || (alchemyAdditionalTargets && alchemyAdditionalTargets.includes(executingSkill.name))) {
-        damageModifier += skillUser.gear.skillAlchemyStrength;
-      }
-    }
-  }
-
-  // 全属性バフ
-  if (skillUser.buffs.allElementalBoost && ALL_ELEMENTS.includes(executingSkill.element)) {
-    damageModifier += skillUser.buffs.allElementalBoost.strength;
-  }
-  // 爆発の導き
-  if (skillUser.buffs.ioBoost && executingSkill.element === "io") {
-    damageModifier += skillUser.buffs.ioBoost.strength;
-  }
-  // 領界
-  const targetDomain = `${executingSkill.element}Domain`;
-  if (skillUser.buffs[targetDomain]) {
-    damageModifier += 0.3;
-  }
-
-  // デュラン
-  if (skillUser.id === "dhuran" && (skillTarget.race.includes("超魔王") || skillTarget.race.includes("超伝説")) && hasEnoughMonstersOfType(skillUser.allies, "悪魔", 5)) {
-    damageModifier += 0.5;
-  }
-  // 禁忌の封印
-  if (skillUser.race.includes("悪魔") && skillUser.allies.some((monster) => monster.id === "tanisu")) {
-    damageModifier += 0.5;
-  }
-  if (skillUser.buffs.tabooSeal) {
-    damageModifier -= 0.5;
-  }
-  // 一族のつるぎ
-  if (skillUser.buffs.weaponBuff) {
-    damageModifier += skillUser.buffs.weaponBuff.strength;
-  }
-  // リズ
-  if (skillUser.buffs.rizuIceBuff && executingSkill.element === "ice") {
-    damageModifier += 0.4;
-  }
-
-  // world反撃ののろし
-  if (skillUser.buffs.worldBuff) {
-    damageModifier += skillUser.buffs.worldBuff.strength;
-  }
-  // dark闇の増幅
-  if (skillUser.buffs.darkBuff) {
-    damageModifier += skillUser.buffs.darkBuff.strength;
-  }
-  // dream
-  if (skillUser.buffs.dreamBuff && executingSkill.element === "none") {
-    damageModifier += 0.15;
-  }
-  // バラゾン
-  if (skillUser.name === "怨恨の骸バラモスゾンビ" && skillTarget.buffs.poisoned) {
-    damageModifier += 0.5;
-  }
-
-  // 魔壊
-  if (skillUser.buffs.makaiBoost && executingSkill.element === "dark") {
-    damageModifier += skillUser.buffs.makaiBoost.strength;
-  }
-
-  // skillUserのLSによる補正
-  const allyLeaderName = skillUser.allies[0].name;
-  const { type, element, targetType } = executingSkill;
-  const isZombie = skillUser.race.includes("ゾンビ");
-
-  // リーダーごとの補正計算テーブル
-  const LEADER_SKILL_MODIFIERS = {
-    "闇竜シャムダ": () => (element === "dark" && type === "slash" ? 0.25 : 0),
-    "万物の王オルゴ・デミーラ": () => (type === "martial" ? 0.2 : 0),
-    "剛拳の姫と獅子王": () => (type === "martial" ? 0.2 : 0),
-    "死を統べる者ネルゲル": () => (type === "martial" || type === "slash" ? 0.2 : 0),
-    "天空竜と夢の魔女": () => (type === "breath" ? 0.2 : 0),
-    "ゴア・しんりゅうおう": () => (type === "breath" ? 0.2 : 0) + (element === "fire" ? 0.2 : 0),
-    "剣神ピサロ": () => (type === "slash" ? 0.3 : 0),
-    "そして伝説へ": () => (type === "spell" ? 0.2 : 0) + (element === "light" ? 0.2 : 0),
-    "魔界の神バーン": () => (type === "spell" ? 0.25 : 0),
-    "支配王レゾム・レザーム": () => (type === "breath" ? 0.25 : 0) + (targetType === "random" ? 0.1 : 0),
-    "ラザマナス": () => (isZombie && (type === "slash" || type === "breath") ? 0.1 : 0),
-    "スカルスパイダー": () => (isZombie && skillTarget.buffs.poisoned ? 0.1 : 0),
-    "降臨しんりゅう": () => (skillUser.race.includes("ドラゴン") && type === "spell" ? 0.18 : 0),
-  };
-  damageModifier += LEADER_SKILL_MODIFIERS[allyLeaderName]?.() ?? 0;
-
-  ///////// skillTarget対象バフ
-  // 装備 錬金が一意に定まるように注意
-  if (skillTarget.gear) {
-    const gearName = skillTarget.gear.name;
-    // 装備錬金 - 竜王杖体技10%軽減
-    if ((gearName === "りゅうおうの杖" || gearName === "りゅうおうの杖非素早さ錬金") && executingSkill.type === "martial") {
-      damageModifier -= 0.1;
-    }
-    // 斬撃10%軽減は素早さ錬金がない場合に限定
-    if (gearName === "りゅうおうの杖非素早さ錬金" && executingSkill.type === "slash") {
-      damageModifier -= 0.1;
-    }
-    // 装備錬金 - 呪盾体技5%軽減
-    if (gearName === "呪われし盾" && executingSkill.type === "martial") {
-      damageModifier -= 0.05;
-    }
-    // 装備効果・錬金 - 聖王の大盾デイン60+5軽減
-    if (gearName === "聖王の大盾" && executingSkill.element === "light") {
-      damageModifier -= 0.65;
-    }
-    // 装備効果・錬金 - プラチナシールドメラ息40+10軽減
-    if (gearName === "プラチナシールド" && executingSkill.element === "fire" && executingSkill.type === "breath") {
-      damageModifier -= 0.5;
-    }
-    // 狭間系 - 35%軽減
-    if (gearName === "狭間の闇の大剣" && executingSkill.type === "slash") {
-      damageModifier -= 0.35;
-    }
-    if (gearName === "狭間の闇のヤリ" && executingSkill.type === "martial") {
-      damageModifier -= 0.35;
-    }
-    if (gearName === "狭間の闇の盾" && executingSkill.type === "spell") {
-      damageModifier -= 0.35;
-    }
-    if (gearName === "狭間の闇のうでわ" && executingSkill.type === "breath") {
-      damageModifier -= 0.35;
-    }
-  }
-
-  // skillTargetのLSによる軽減
-  const enemyLeaderName = skillTarget.allies[0].name;
-  // 属性30軽減など
-  if (ALL_ELEMENTS.includes(executingSkill.element)) {
-    if (enemyLeaderName === "メタルゴッデス" && skillTarget.race.includes("スライム")) {
-      damageModifier -= 0.3;
-    }
-    if (enemyLeaderName === "ガルマッゾ" && isBreakMonster(skillTarget)) {
-      damageModifier -= 0.3;
-    }
-    if (enemyLeaderName === "かみさま") {
-      damageModifier -= 0.05;
-    }
-  }
-  if (enemyLeaderName === "神獣王ケトス" && skillUser.race.includes("???")) {
-    damageModifier -= 0.05;
-  }
-
-  // 超セイントボディ
-  if (skillTarget.name === "神獣王ケトス" && skillUser.race.includes("???")) {
-    damageModifier -= 0.5;
-  }
-
-  // 全属性軽減
-  if (ALL_ELEMENTS.includes(executingSkill.element)) {
-    // 全属性軽減
-    if (skillTarget.buffs.allElementalBarrier) {
-      damageModifier -= skillTarget.buffs.allElementalBarrier.strength;
-    }
-    // 目覚めの聖印
-    if (skillTarget.buffs.ramiaElementalGuard) {
-      damageModifier -= skillTarget.buffs.ramiaElementalGuard.strength;
-    }
-    if (skillTarget.buffs.ramiaElementalGuardSuppression) {
-      damageModifier -= skillTarget.buffs.ramiaElementalGuardSuppression.strength;
-    }
-  }
-  // 無属性軽減
-  if (skillTarget.buffs.nonElementalReduction && executingSkill.element === "none") {
-    damageModifier -= skillTarget.buffs.nonElementalReduction.strength;
-  }
-
-  // 全ダメージ軽減
-  if (skillTarget.buffs.sinriReduction) {
-    damageModifier -= 0.3;
-  }
-  if (skillTarget.buffs.fireGuard && executingSkill.element === "fire") {
-    damageModifier -= skillTarget.buffs.fireGuard.strength;
-  }
-  // 被ダメージ増加
-  if (skillTarget.buffs.controlOfRapu) {
-    damageModifier += 0.2;
-  }
-  if (skillTarget.buffs.murakumo && executingSkill.type === "breath") {
-    damageModifier += 0.5;
-  }
-  // 一族のつるぎ
-  if (skillTarget.buffs.weaponBuff) {
-    damageModifier += skillTarget.buffs.weaponBuff.strength;
-  }
-  // バラゾン
-  if (skillTarget.name === "怨恨の骸バラモスゾンビ") {
-    damageModifier += 0.5;
-  }
-  // 特殊系
-  // 天使のしるしデフォルト
-  if (skillTarget.enemies.some((monster) => monster.name === "憎悪のエルギオス") && executingSkill.element === "light") {
-    damageModifier += 0.3;
-  }
-  // 天使のしるし
-  if (skillTarget.buffs.angelMark && executingSkill.element === "light") {
-    damageModifier -= 0.3;
-  }
-
-  // skill特有の特殊計算
-  if (executingSkill.damageModifier) {
-    damageModifier += executingSkill.damageModifier(skillUser, skillTarget);
-  }
-
-  // MP依存ではなくかつ完全固定でもないとき、加減算・そしでんバリア・新たなる神・バーン魔獣化・退廃のかぜを反映
-  if (executingSkill.scalingStat !== "MP" && !executingSkill.isFixedDamage) {
-    // 加減算を反映
-    if (executingSkill.name === "混沌のキバ") {
-      damageModifier *= 2;
-    }
-    damage *= damageModifier + 1;
-    // そしでん・新たなる神・バーン魔獣化を反映
-    let sosidenBarrierMultiplier = 1;
-    let garumaBarrierMultiplier = 1;
-    let vearnBarrierMultiplier = 1;
-    if (skillTarget.buffs.sosidenBarrier) {
-      if (["???", "超魔王", "超伝説"].some((targetRace) => skillUser.race.includes(targetRace))) {
-        sosidenBarrierMultiplier = 0.2;
-      } else {
-        sosidenBarrierMultiplier = 0.5;
-      }
-    }
-    // 新たなる神
-    if (skillTarget.buffs.garumaBarrier && skillUser.buffs.maso) {
-      garumaBarrierMultiplier = 0.6;
-    }
-    // バーン魔獣化
-    if (skillTarget.buffs.vearnBarrier) {
-      vearnBarrierMultiplier = 0.25;
-    }
-    // 一応競合させておく
-    damage *= Math.min(sosidenBarrierMultiplier, garumaBarrierMultiplier, vearnBarrierMultiplier);
-    // ヘルクラウダー退廃のかぜ 反射時の挙動は不明であり対象外とした HP50%で0.8倍、HP28%で0.63倍、HP1%で0.5倍から逆算
-    if (!isReflection && skillUser.buffs.hellclouderDebuff) {
-      damage *= Math.min(1, (skillUser.currentStatus.HP / skillUser.defaultStatus.HP) * 0.6 + 0.5);
-    }
-  }
-  // やみのころも時ダメージ半減 マダンテにも効く
-  if (skillTarget.name === "闇の大魔王ゾーマ" && skillTarget.gear && skillTarget.gear.name === "ゾーマのローブ") {
-    damage *= 0.5;
-  }
-
-  // ダメージ付与処理
-  damage = Math.floor(damage);
-  //damage上限
-  if (skillTarget.buffs.damageLimit && damage > skillTarget.buffs.damageLimit.strength) {
-    damage = skillTarget.buffs.damageLimit.strength;
-  }
-  return { damage, isCriticalHit };
-}
-
-function applyMetalReduction(damage, skillTarget, skillUser = null, applyMetalKiller = true) {
-  let calculatedDamage = damage;
-  if (skillTarget.buffs.metal) {
-    calculatedDamage *= skillTarget.buffs.metal.strength;
-    // メタルキラー処理
-    if (applyMetalKiller && skillUser && skillUser.buffs.metalKiller && skillTarget.buffs.metal.isMetalKillerTarget) {
-      calculatedDamage *= skillUser.buffs.metalKiller.strength;
-    }
-  } else if (skillTarget.buffs.goddessLightMetal) {
-    calculatedDamage *= 0.75;
-  }
-  return calculatedDamage;
-}
-
-// みかわし処理対象か判定 賢さ物理以外のratio持ちは全て対象になっている それ以外に固定斬撃全て みかわし可能踊りも対象
-function isAvertableSkill(executingSkill) {
-  return (
-    ["atk", "def", "spd"].includes(executingSkill.scalingStat) ||
-    ["キャンセルステップ", "ステテコダンス", "スイートステップ", "魅惑のワルツ"].includes(executingSkill.name) ||
-    (executingSkill.scalingStat === "fix" && executingSkill.type === "slash")
-  );
-}
-
-function checkEvasionAndDazzle(skillUser, executingSkill, skillTarget) {
-  // マヌーサ処理
-  if (skillUser.buffs.dazzle && !executingSkill.ignoreDazzle) {
-    if (Math.random() < 0.36) {
-      console.log(`${skillTarget.name}はマヌーサで攻撃を外した！`);
-      return "miss";
-    }
-  }
-  // みかわし処理 混乱は不明だが眠りマヒは確実にみかわし0 ref: 天使の理
-  if (!executingSkill.ignoreEvasion && !skillTarget.buffs.fear && !skillTarget.buffs.sealed && !skillTarget.buffs.tempted && !hasAbnormalityOfAINormalAttack(skillTarget)) {
-    // みかわしバフ
-    if (skillTarget.buffs.dodgeBuff) {
-      if (Math.random() < skillTarget.buffs.dodgeBuff.strength) {
-        console.log(`${skillTarget.name}はタップで攻撃をかわした！`);
-        return "miss";
-      }
-    }
-    // 素早さによる回避 通常時はtargetが早いほど回避する
-    else {
-      //const speedRatio = skillTarget.currentStatus.spd / skillUser.currentStatus.spd;
-      const speedRatio = fieldState.isReverse ? skillUser.currentStatus.spd / skillTarget.currentStatus.spd : skillTarget.currentStatus.spd / skillUser.currentStatus.spd;
-      let evasionRate = 0;
-      if (fieldState.isReverse) {
-        // 全体的に控えめに調整
-        if (speedRatio >= 1 && speedRatio < 1.5) {
-          evasionRate = 0; //下方修正
-        } else if (speedRatio >= 1.5 && speedRatio < 1.75) {
-          evasionRate = 0.05;
-        } else if (speedRatio >= 1.75 && speedRatio < 2) {
-          evasionRate = 0.1;
-        } else if (speedRatio >= 2 && speedRatio < 2.5) {
-          evasionRate = 0.15;
-        } else if (speedRatio >= 2.5 && speedRatio < 3) {
-          evasionRate = 0.2;
-        } else if (speedRatio >= 3) {
-          evasionRate = 0.3;
-        }
-      } else {
-        if (speedRatio >= 1 && speedRatio < 1.5) {
-          evasionRate = 0.008; //下方修正
-        } else if (speedRatio >= 1.5 && speedRatio < 1.75) {
-          evasionRate = 0.15;
-        } else if (speedRatio >= 1.75 && speedRatio < 2) {
-          evasionRate = 0.25;
-        } else if (speedRatio >= 2 && speedRatio < 2.5) {
-          evasionRate = 0.3;
-        } else if (speedRatio >= 2.5 && speedRatio < 3) {
-          evasionRate = 0.4;
-        } else if (speedRatio >= 3) {
-          evasionRate = 0.5;
-        }
-      }
-
-      if (Math.random() < evasionRate) {
-        console.log(`${skillTarget.name}は素早さ差で攻撃をかわした！`);
-        return "miss";
-      }
-    }
-  }
-  // みかわし・マヌーサ処理が適用されなかった場合
-  return "hit";
-}
-
-// 耐性ダウン 氷の王国・フロスペ・氷縛等属性処理 通常状態異常耐性判定 通常属性耐性判定(AI2種) ザキ 実際の通常属性耐性判定 耐性表示で実行 　耐性ダウン確率判定などではskillUserをnull指定
-// 通常属性耐性判定とAIシミュ、耐性表示(うち通常属性耐性判定)のみ、skillInfoを指定
-// skillUser使用時はnullチェック(耐性ダウン計算などではnullのため)
-function calculateResistance(skillUser, executingSkillElement, skillTarget, distorted = false, skillInfo = null) {
-  const element = executingSkillElement;
-  const executingSkillType = skillInfo?.type ?? null;
-  const isDamageExisting = skillInfo && skillInfo.scalingStat !== "none" ? true : false;
-  const baseResistance = skillTarget.resistance[element] ?? 1;
-  const resistanceValues = [-1, 0, 0.25, 0.5, 0.75, 1, 1.5];
-  const distortedResistanceValues = [1.5, 1.5, 1.5, 1, 1, 0, -1];
-  let isHazamaReduction = false;
-  let isSlashBreak = false;
-  // skillInfo存在時(かつ念の為damage存在時)のみ反映
-  if (executingSkillType && isDamageExisting && (element === "none" || ALL_ELEMENTS.includes(element))) {
-    // 狭間装備有効判定
-    if (skillTarget.gear) {
-      const gearName = skillTarget.gear.name;
-      if (
-        (gearName === "狭間の闇の大剣" && executingSkillType === "slash") ||
-        (gearName === "狭間の闇のヤリ" && executingSkillType === "martial") ||
-        (gearName === "狭間の闇の盾" && executingSkillType === "spell") ||
-        (gearName === "狭間の闇のうでわ" && executingSkillType === "breath")
-      ) {
-        isHazamaReduction = true;
-      }
-    }
-    // 斬撃ブレイク有効判定
-    if (executingSkillType === "slash" && skillUser && skillUser.buffs.slashBreak) {
-      isSlashBreak = true;
-    }
-  }
-
-  // --- 無属性の処理 ---
-  if (element === "notskill") {
-    return 1;
-  }
-  if (element === "none") {
-    let noneResistance = 1; // 初期値
-
-    // 念の為skillInfo存在時かつdamage存在時のみ無属性耐性変化を反映
-    if (isDamageExisting) {
-      if (skillTarget.name === "ダグジャガルマ") {
-        if (distorted) {
-          noneResistance = 1.5; //歪曲
-        } else {
-          noneResistance = -1; //非歪曲
-        }
-      } else if (skillTarget.buffs.nonElementalResistance) {
-        noneResistance = 0;
-      } else if (isSlashBreak) {
-        noneResistance = 1.5; // 斬撃ブレイク・狭間同時は結局弱点
-      } else if (isHazamaReduction) {
-        noneResistance = 0.75;
-      }
-    }
-    return noneResistance;
-  }
-
-  // --- 属性歪曲時 かつ歪曲対象の7属性の処理 ---
-  if (distorted && ALL_ELEMENTS.includes(element)) {
-    let distortedResistanceIndex = resistanceValues.indexOf(baseResistance);
-
-    // 装備効果・属性耐性バフデバフ効果 反転後に無効吸収になる弱点普通は変化させない
-    if (distortedResistanceIndex !== 5 && distortedResistanceIndex !== 6) {
-      // 装備効果
-      if (skillTarget.gear?.[element + "GearResistance"]) {
-        distortedResistanceIndex -= skillTarget.gear[element + "GearResistance"];
-      }
-      // 狭間装備
-      if (isHazamaReduction) {
-        distortedResistanceIndex -= 1;
-      }
-      // 属性耐性バフデバフ効果
-      if (skillTarget.buffs[element + "Resistance"]) {
-        distortedResistanceIndex -= skillTarget.buffs[element + "Resistance"].strength;
-      }
-      // プリズムヴェール
-      if (skillTarget.buffs.prismVeil) {
-        distortedResistanceIndex -= skillTarget.buffs.prismVeil.strength;
-      }
-    }
-    // インデックスの範囲を制限
-    distortedResistanceIndex = Math.max(0, Math.min(distortedResistanceIndex, 6));
-    //ここまでの処理の結果を変換後に格納
-    let distortedResistance = distortedResistanceValues[distortedResistanceIndex];
-
-    // skillUserが渡された場合のみ使い手効果を適用 (反転)
-    if (skillUser) {
-      if (skillUser.buffs[element + "Break"]) {
-        // 変換後の耐性値からresistanceValuesのインデックスを取得 変換後の耐性値を本来の耐性表のindexに変えてから操作
-        distortedResistanceIndex = resistanceValues.indexOf(distortedResistance);
-        // インデックスに対する操作
-        distortedResistanceIndex -= skillUser.buffs[element + "Break"].strength;
-        // ブレイク深化も同様
-        if (skillUser.buffs[element + "BreakBoost"]) {
-          distortedResistanceIndex -= skillUser.buffs[element + "BreakBoost"].strength;
-        }
-        // インデックスの範囲を制限
-        distortedResistanceIndex = Math.max(0, Math.min(distortedResistanceIndex, 6));
-        // distortedResistanceを更新
-        distortedResistance = resistanceValues[distortedResistanceIndex];
-      } else if (skillUser.buffs.allElementalBreak) {
-        distortedResistanceIndex = resistanceValues.indexOf(distortedResistance);
-        distortedResistanceIndex -= skillUser.buffs.allElementalBreak.strength;
-        distortedResistanceIndex = Math.max(0, Math.min(distortedResistanceIndex, 6));
-        distortedResistance = resistanceValues[distortedResistanceIndex];
-      }
-    }
-
-    return distortedResistance;
-  } else {
-    // --- 通常時 または状態異常耐性の処理 ---
-    let normalResistanceIndex = resistanceValues.indexOf(baseResistance);
-
-    //もともと無効や吸収のときは処理せずにそのまま格納 それ以外の場合はバフ等があれば反映した後、最大でも無効止まりにする
-    if (normalResistanceIndex !== 0 && normalResistanceIndex !== 1) {
-      // 装備効果
-      if (skillTarget.gear?.[element + "GearResistance"]) {
-        normalResistanceIndex -= skillTarget.gear[element + "GearResistance"];
-      }
-      // 狭間装備
-      if (isHazamaReduction) {
-        normalResistanceIndex -= 1;
-      }
-      // 属性耐性バフデバフ効果
-      if (skillTarget.buffs[element + "Resistance"]) {
-        normalResistanceIndex -= skillTarget.buffs[element + "Resistance"].strength;
-      }
-      // プリズムヴェール
-      if (skillTarget.buffs.prismVeil && ALL_ELEMENTS.includes(element)) {
-        normalResistanceIndex -= skillTarget.buffs.prismVeil.strength;
-      }
-      // インデックスの範囲を制限 最大でも無効
-      normalResistanceIndex = Math.max(1, Math.min(normalResistanceIndex, 6));
-    }
-    //ここまでの処理の結果を格納
-    let normalResistance = resistanceValues[normalResistanceIndex];
-
-    // skillUserが渡された場合のみ使い手効果を適用
-    if (skillUser) {
-      if (isSlashBreak) {
-        normalResistanceIndex += 2;
-      } else if (skillUser.buffs[element + "Break"]) {
-        // 通常ブレイク こちらは状態異常使い手なども反映
-        normalResistanceIndex += skillUser.buffs[element + "Break"].strength;
-        if (skillUser.buffs[element + "BreakBoost"]) {
-          normalResistanceIndex += skillUser.buffs[element + "BreakBoost"].strength;
-        }
-      } else if (skillUser.buffs.allElementalBreak && ALL_ELEMENTS.includes(element)) {
-        // 全属性の使い手 こちらは状態異常以外の7属性に限定
-        normalResistanceIndex += skillUser.buffs.allElementalBreak.strength;
-      }
-      normalResistanceIndex = Math.max(0, Math.min(normalResistanceIndex, 6));
-      normalResistance = resistanceValues[normalResistanceIndex];
-      // 大弱点・超弱点処理
-      if (normalResistance === 1.5 && skillUser.buffs[element + "SuperBreak"]) {
-        normalResistance = 2;
-      } else if (normalResistance === 1.5 && skillUser.buffs[element + "UltraBreak"]) {
-        normalResistance = 2.5;
-      }
-    }
-    return normalResistance;
-  }
-}
-
 // 歪曲時に全モンスターに対して、もとが普通弱点の属性の耐性アップダウンバフデバフを削除
 async function deleteElementalBuffs() {
   for (const party of parties) {
@@ -5800,5290 +7797,337 @@ async function deleteElementalBuffs() {
   }
 }
 
-// recentlyを持っているmonsterをkilledに追加して回収、ついでに反射死判定
-function checkRecentlyKilledFlag(skillUser, executingSkill, skillTarget, excludedTargets, killedByThisSkill, isReflection) {
-  if (skillTarget.flags.recentlyKilled) {
-    if (!excludedTargets.has(skillTarget)) {
-      excludedTargets.add(skillTarget);
-      killedByThisSkill.add(skillTarget);
-      if (skillUser) {
-        // ドレアム判定 skillTargetが死亡してかつリザオではない場合、フラグを立てる(リザオ・変身等判定前に判別) 現状ざんよによる倒しは対象外
-        if (skillUser.name === "魔神ダークドレアム") {
-          // autoReviveしないならば
-          if (!(skillTarget.buffs.autoRevive && !skillTarget.buffs.reviveBlock && !skillTarget.buffs.tagTransformation)) {
-            skillUser.flags.thisTurn.applyDreamEvasion = true;
-          }
-        }
-        // 超ドレアム 殺りくの雷刃連続判定
-        if (executingSkill?.name === "殺りくの雷刃" && !isReflection) {
-          skillUser.flags.thisTurn.executeNextHit = true;
-        }
-      }
-      // エルギ判定 自分以外の味方のエルギのカウントを増やす
-      // 通常ダメージ 供物(ダメージなしact) ザキ 反射でカウント増加 カウント刻印毒継続は対象外
-      const targetMonsters = skillTarget.allies.filter(
-        (monster) => monster.name === "憎悪のエルギオス" && !monster.flags.hasTransformed && !monster.flags.isDead && !monster.flags.isZombie && monster.monsterId !== skillTarget.monsterId,
-      );
-      for (const targetErugi of targetMonsters) {
-        targetErugi.flags.transformationCount = Math.min((targetErugi.flags.transformationCount || 0) + 1, 2);
-      }
-    }
-    delete skillTarget.flags.recentlyKilled;
+function intensityPoisonDepth(skillTarget) {
+  if (skillTarget.buffs.poisonDepth && !skillTarget.flags.isDead && !skillTarget.flags.isZombie) {
+    displayMessage(`${skillTarget.name}は`, "毒性深化が すすんだ！");
+    skillTarget.buffs.poisonDepth.strength = Math.min(skillTarget.buffs.poisonDepth.strength + 2, 7);
   }
 }
 
-// deathActionQueue および processDeathActionの実行中かどうかを示すフラグ: isProcessingDeathActionを使用
-// 死亡時発動能力の処理
-async function processDeathAction(skillUser, excludedTargets) {
-  // キューに死亡時発動能力を持つモンスターを追加する関数
-  function enqueueDeathAction(monster) {
-    if (monster.flags.beforeDeathActionCheck && !deathActionQueue.includes(monster)) {
-      deathActionQueue.unshift(monster);
-    }
-  }
-  // 敵逆順処理
-  for (const monster of [...skillUser.enemies].reverse()) {
-    if (excludedTargets.has(monster)) {
-      enqueueDeathAction(monster);
-    }
-  }
-  // 味方逆順処理
-  for (const monster of [...skillUser.allies].reverse()) {
-    if (excludedTargets.has(monster)) {
-      enqueueDeathAction(monster);
-    }
-  }
+// ==========================================
+// MARK: 固有ギミック
+// ==========================================
 
-  if (isProcessingDeathAction) {
-    // すでに processDeathAction が実行中の場合は、キューに追加するだけで処理を終了
+// 引数名がmonsterであることに注意
+async function transformTyoma(monster) {
+  // 冗長性
+  if (monster.flags.isDead || monster.flags.hasTransformed || !monster.race.includes("超魔王")) {
     return;
   }
-  // processDeathAction の実行開始フラグを立てる
-  isProcessingDeathAction = true;
-
-  while (deathActionQueue.length > 0) {
-    const monster = deathActionQueue.shift();
-    delete monster.flags.beforeDeathActionCheck;
-    // 亡者化または復活処理に先んじて蘇生待機状態一時フラグを削除 供物のみ、死亡部分の死亡時発動で削除すると変身前に停止してしまうのを防止
-    if (!monster.flags.willTransformNerugeru) {
-      delete monster.flags.waitingForRevive;
-    }
-
-    // 死亡時発動能力の前に亡者化処理を実行 リザオや変身しない場合のみ
-    if ((monster.buffs.autoRevive && !monster.buffs.reviveBlock) || monster.buffs.tagTransformation) {
-    } else if (monster.flags.willZombify) {
-      await zombifyMonster(monster);
-    }
-
-    // 死亡時発動能力の実行
-    await executeDeathAbilities(monster);
-    // 処理後に、死亡時発動を実行しないマーカーを削除
-    delete monster.flags.skipDeathAbility;
-
-    // 復活処理
-    if ((monster.buffs.autoRevive && !monster.buffs.reviveBlock) || monster.buffs.tagTransformation) {
-      await reviveMonster(monster);
-    }
-  }
-  isProcessingDeathAction = false;
-}
-
-// 死亡時発動能力を実行する関数
-async function executeDeathAbilities(monster) {
-  const abilitiesToExecute = [];
-  // 復活とタグ変化が予定されているか判定
-  let isReviving = (monster.buffs.autoRevive && !monster.buffs.reviveBlock) || monster.buffs.tagTransformation;
-  // 各ability配列の中身を展開して追加
-  abilitiesToExecute.push(...(monster.abilities.deathAbilities ?? []));
-  abilitiesToExecute.push(...(monster.abilities.additionalDeathAbilities ?? []));
-  // finalAbilityを持つものを分離
-  const finalAbilities = abilitiesToExecute.filter((ability) => ability.finalAbility);
-  const normalAbilities = abilitiesToExecute.filter((ability) => !ability.finalAbility);
-
-  // ability実行部分の関数
-  const executeAbility = async (ability) => {
-    //実行済 または 蘇生かつ常に実行ではない能力 または使用不可能条件に引っかかった場合はcontinue
-    if (
-      monster.flags.executedAbilities.includes(ability.name) ||
-      (isReviving && !ability.executeOnRevive) ||
-      (monster.flags.skipDeathAbility && !ability.ignoreSkipDeathAbilityFlag) ||
-      (ability.unavailableIf && ability.unavailableIf(monster))
-    ) {
-      return;
-    }
-    await sleep(500);
-    if (!ability.disableMessage) {
-      if (ability.hasOwnProperty("message")) {
-        ability.message(monster);
-        await sleep(300);
-      } else if (ability.hasOwnProperty("name")) {
-        displayMessage(`${monster.name}の特性 ${ability.name}が発動！`);
-        await sleep(300);
-      }
-    }
-    await ability.act(monster);
-    //実行後の記録
-    if (ability.isOneTimeUse) {
-      monster.flags.executedAbilities.push(ability.name);
-    }
-    await sleep(200);
-  };
-
-  // 通常のabilityを実行
-  for (const ability of normalAbilities) {
-    await executeAbility(ability);
-  }
-  // finalAbilityを持つabilityを実行
-  for (const ability of finalAbilities) {
-    await executeAbility(ability);
-  }
-  await sleep(150);
-}
-
-// モンスターを蘇生させる関数
-async function reviveMonster(monster, HPratio = 1, ignoreReviveBlock = false, skipSleep = false, skipMessage = false) {
-  if (!skipSleep) {
-    await sleep(400);
-  }
-  // 亡者含め、死亡してない場合は失敗
-  if (!monster.flags.isDead) {
-    displayMiss(monster);
-    return false;
-  }
-  if (monster.buffs.tagTransformation) {
-    // tag変化は最優先で消費 蘇生封じ無関係
-    monster.currentStatus.HP = monster.defaultStatus.HP;
-    delete monster.flags.isDead;
-    console.log(`なんと${monster.name}が変身した！`);
-    if (monster.buffs.tagTransformation.act) {
-      await monster.abilities.tagTransformationAct(monster, monster.buffs.tagTransformation.act);
-    }
-    delete monster.buffs.tagTransformation;
-  } else {
-    // リザオまたは通常蘇生時、蘇生封じ持ちの場合はreturn
-    if (monster.buffs.reviveBlock && !ignoreReviveBlock) {
-      delete monster.buffs.autoRevive;
-      displayMiss(monster);
-      return false;
-    }
-    // 蘇生封じなしの場合は蘇生
-    delete monster.flags.isDead;
-    console.log(`なんと${monster.name}が生き返った！`);
-    if (!skipMessage) {
-      displayMessage(`なんと${monster.name}が生き返った！`);
-    }
-
-    // リザオの場合の処理
-    if (monster.buffs.autoRevive) {
-      monster.currentStatus.HP = Math.ceil(monster.defaultStatus.HP * monster.buffs.autoRevive.strength);
-      // abilities.reviveActにmonsterとact: 名前を渡して、abilities内の名前と一致した場合にのみ実行
-      if (monster.buffs.autoRevive.act && monster.abilities.reviveAct) {
-        // act実行でautoReviveを再付与してから削除してしまわないよう、nameを保存、バフ削除してからactで再付与
-        const oldReviveBuffName = monster.buffs.autoRevive.act;
-        delete monster.buffs.autoRevive;
-        await monster.abilities.reviveAct(monster, oldReviveBuffName);
-      } else {
-        delete monster.buffs.autoRevive;
-      }
-    } else {
-      // リザオ以外の通常蘇生の場合の処理
-      monster.currentStatus.HP = Math.ceil(monster.defaultStatus.HP * HPratio);
-    }
-  }
-  updateMonsterBar(monster);
+  await sleep(200);
+  monster.iconSrc = `images/icons/${monster.id}Transformed.jpeg`;
   updateBattleIcons(monster);
-  await updateMonsterBuffsDisplay(monster);
-  if (!skipSleep) {
+  // 複数回変身に注意
+  monster.flags.hasTransformed = true;
+  await executeRadiantWave(monster, false, false, true); // 封印は共通で解除
+
+  // skill変更と 各種message
+  if (monster.name === "憎悪のエルギオス") {
+    // 絶望の天舞への移行はturn最初に実行
+    delete monster.buffs.stoned;
+    displayMessage("＊「憎悪のはげしさを…… 絶望の深さを…", "  今こそ 思いしらせてくれるわッ！！");
+  } else if (monster.name === "死を統べる者ネルゲル") {
+    monster.attribute.additionalPermanentBuffs.spellBarrier = { unDispellable: true, strength: 2, duration: 0 };
+    monster.attribute.additionalPermanentBuffs.breathBarrier = { unDispellable: true, strength: 2, duration: 0 };
+    monster.skill[0] = "終の流星";
+    monster.skill[1] = "暴獣の右ウデ";
+    displayMessage("＊「……大いなる闇の根源よ。", "  我にチカラを 与えたまえ！");
+    await sleep(200);
+    displayMessage("＊「見よっ この強靱なる肉体をぉ！", "  この絶大なる魔力をぉ！");
+  } else if (monster.name === "魔扉の災禍オムド・レクス") {
+    monster.skill[0] = "クロノストーム";
+    monster.skill[2] = "永劫の闇冥";
+    displayMessage("＊「くだらぬ希望など", "  すべて消し去ってやろう。");
+  } else if (monster.name === "新たなる神ラプソーン") {
+    applyBuff(monster, { ioBreak: { keepOnDeath: true, strength: 3, iconSrc: "ioBreakBoost" } });
+    monster.skill[0] = "真・神々の怒り";
+    monster.skill[1] = "爆炎の儀式";
+    displayMessage("＊「死してなお消えぬほどの 永遠の恐怖を", "  その魂に 焼きつけてくれるわっ！！");
+  } else if (monster.name === "万物の王オルゴ・デミーラ") {
+    monster.skill[0] = "リーサルエッジ";
+    monster.skill[1] = "火艶乱拳";
+    monster.flags.zombieProbability = 1;
+    monster.flags.isUnAscensionable = true;
+    monster.flags.zombifyActName = "不滅の美";
+    monster.flags.reviveNextTurn = "怨嗟のうめき";
+    displayMessage("＊「オホホホ。", "  おバカさんにも ほどがあるわね。");
+  } else if (monster.name === "名もなき闇の王") {
+    monster.skill[2] = "名もなき儀式";
+    displayMessage("＊「我に 恐怖に歪む顔を 見せよ…。");
+  } else if (monster.name === "闇の覇者りゅうおう") {
+    displayMessage(`${monster.name}の姿が しだいに`, "うすれてゆく……。");
+    await sleep(150);
+    displayMessage(`${monster.name}が しょうたいを`, "あらわした！！");
+    monster.skill[0] = {
+      1: "竜の炎",
+      2: "破滅の炎",
+      3: "終焉の炎",
+    }[monster.buffs.tyoryuLevel.strength];
+    monster.skill[1] = {
+      1: "竜牙",
+      2: "王の竜牙",
+      3: "覇者の竜牙",
+    }[monster.buffs.tyoryuLevel.strength];
+  } else if (monster.name === "魔界の神バーン") {
+    displayMessage("＊「今ここに！！！", "  魔の時代来たる！！！！");
+    await sleep(150);
+    displayMessage("＊「さあッ！！！", "  刮目せよっ！！！！");
+    monster.skill[0] = "極・天地魔闘の構え";
+    monster.skill[1] = "真・カラミティエンド";
+    monster.attribute.additionalPermanentBuffs.slashBarrier = { unDispellable: true, strength: 2, duration: 0 };
+    monster.attribute.additionalPermanentBuffs.martialBarrier = { unDispellable: true, strength: 2, duration: 0 };
+    // アタカン削除
+    if (monster.buffs.slashReflection && monster.buffs.slashReflection.name === "光魔の杖") {
+      delete monster.buffs.slashReflection;
+    }
+    // 魔力覚醒力ため削除
+    if (monster.buffs.manaBoost && monster.buffs.manaBoost.name === "光魔の杖") {
+      delete monster.buffs.manaBoost;
+    }
+    if (monster.buffs.powerCharge && monster.buffs.powerCharge.name === "光魔の杖") {
+      delete monster.buffs.powerCharge;
+    }
+  } else if (monster.name === "剣神ピサロ") {
+    monster.skill[0] = "憤怒の雷";
+    monster.skill[1] = "ねだやしの業火";
+    applyBuff(monster, { thunderBreak: { keepOnDeath: true, strength: 2 } });
+    displayMessage("＊「ぐはあああ……！", "  ねだやしにしてくれるわっ！");
+  } else if (monster.name === "殺りくの神ダークドレアム") {
+    await sleep(300);
+    monster.skill[0] = "滅亡の絶技";
+    applyBuff(monster, { slashBreak: { keepOnDeath: true, strength: 2 } });
+    displayMessage("＊「さて……  おあそびは  ここまでだな。", "  そろそろ  おわらせよう……。");
+    monster.flags.releaseDreamTransformationTurn = fieldState.turnNum + 1;
+  }
+  await sleep(400);
+
+  // 共通バフ
+  applyBuff(monster, { demonKingBarrier: { divineDispellable: true } });
+  await sleep(150);
+  applyBuff(monster, { nonElementalResistance: {} });
+  await sleep(150);
+  if (monster.name !== "名もなき闇の王") {
+    applyBuff(monster, { protection: { divineDispellable: true, strength: 0.5, duration: 3 } });
+    await sleep(150);
+  }
+
+  // 各種buff
+  if (monster.name === "憎悪のエルギオス") {
+    applyBuff(monster, { dodgeBuff: { strength: 1, keepOnDeath: true } });
+    monster.abilities.attackAbilities.nextTurnAbilities.push({
+      act: async function (skillUser) {
+        await executeSkill(skillUser, findSkillByName("堕天使の理"), null, true, true); // 状態異常check無視 封じcheck無視
+      },
+    });
+  } else if (monster.name === "死を統べる者ネルゲル") {
+    applyBuff(monster, { internalDefUp: { keepOnDeath: true, strength: 0.5 } });
+  } else if (monster.name === "名もなき闇の王") {
+    monster.buffs.darkBreak.strength = 4;
+    applyBuff(monster, { internalDefUp: { keepOnDeath: true, strength: 1 } });
+    applyBuff(monster, { isUnbreakable: { keepOnDeath: true, left: 3, name: "ラストスタンド" } });
+  } else if (monster.name === "闇の覇者りゅうおう") {
+    applyBuff(monster, { fireBreak: { strength: 3, keepOnDeath: true, iconSrc: "fireBreakBoost" } });
+    if (monster.gear?.name === "闇の覇者ハート") {
+      applyBuff(monster, { internalDefUp: { keepOnDeath: true, strength: 1 } });
+      await sleep(100);
+    }
+    if (monster.buffs.tyoryuLevel.strength > 1) {
+      applyBuff(monster, { metal: { keepOnDeath: true, strength: 0.66 }, spdUp: { strength: 2, keepOnDeath: true, iconSrc: "spdUpkeepOnDeathstr2" } });
+    }
+    applyBuff(monster, { isUnbreakable: { keepOnDeath: true, left: 3, name: "ラストスタンド" } });
+    delete monster.buffs.tyoryuLevel.unDispellable;
+    monster.buffs.tyoryuLevel.keepOnDeath = true;
+  }
+
+  // 回復
+  if (monster.name !== "死を統べる者ネルゲル") {
+    // ネルのみHP回復を実行しない
+    await sleep(400);
+    applyDamage(monster, monster.defaultStatus.HP, -1);
+  }
+  await sleep(500);
+  applyDamage(monster, monster.defaultStatus.MP, -1, true); // MP
+
+  // 回復後発動する変身時特性など
+  if (monster.name === "憎悪のエルギオス") {
+    await sleep(400);
+    for (const target of monster.enemies) {
+      if (!target.buffs.angelMark) {
+        applyBuff(target, { healBlock: {} });
+      }
+    }
+  } else if (monster.name === "魔扉の災禍オムド・レクス") {
+    await sleep(400);
+    displayMessage(`${monster.name}の特性`, "歪みの根源 が発動！");
+    await changeField("isDistorted", 11);
+  } else if (monster.name === "新たなる神ラプソーン") {
+    await sleep(400);
+    displayMessage("無属性とくぎを防ぐ状態が", "解除された！");
+    for (const party of parties) {
+      for (const tempTarget of party) {
+        let skillTarget = tempTarget;
+        if (skillTarget.flags.hasSubstitute) {
+          skillTarget = parties.flat().find((monster) => monster.monsterId === skillTarget.flags.hasSubstitute.targetMonsterId);
+        }
+        if (skillTarget.buffs.nonElementalResistance && skillTarget.name !== "新たなる神ラプソーン") {
+          delete skillTarget.buffs.nonElementalResistance;
+          await updateMonsterBuffsDisplay(skillTarget);
+        }
+      }
+    }
+  } else if (monster.name === "闇の覇者りゅうおう") {
+    await sleep(400);
+    displayMessage(`${monster.name}の特性`, "闇の世界 が発動！");
+    for (const target of monster.enemies) {
+      applyBuff(target, { dazzle: { probability: 1 } });
+    }
+    await changeField("disableReverse", 6);
+  } else if (monster.name === "殺りくの神ダークドレアム") {
+    // 悪夢の覚醒 全属性シールド付与
+    const damageDealt = monster.flags.damageDealt - 3000;
+    await sleep(300);
+    applyBuff(monster, { elementalShield: { targetElement: "all", remain: damageDealt, unDispellable: true, iconSrc: "elementalShieldAll" } });
+    displayMessage(`${monster.name}は`, `${damageDealt}の全属性シールドを得た！`);
+    console.log(`${monster.name}は ${damageDealt}の全属性シールドを得た！`);
+    await sleep(450);
+    // 孤高の覇者 みがわり・ゴルアス封じ(変身解除時削除)
+    displayMessage(`${monster.name}の特性`, "孤高の覇者 が発動！");
+    await sleep(200);
+    deleteSubstitute(monster);
+    applyBuff(monster, { substituteSeal: { keepOnDeath: true }, stoneBarrier: { keepOnDeath: true } });
+    displayMessage(`${monster.name}は`, "みがわり・石化を ふうじられた！");
+  }
+  await sleep(400);
+}
+
+// ドレアム変身解除判定
+async function releaseDreamTransformation() {
+  for (const monster of turnOrder) {
+    // ターン超過時も解除処理
+    if (monster.name !== "殺りくの神ダークドレアム" || monster.flags.isDead || !monster.flags.hasTransformed || monster.flags.releaseDreamTransformationTurn > fieldState.turnNum) {
+      continue;
+    }
+    // 各種初期化
+    displayMessage(`${monster.name}は`, `もとの姿に戻った！`);
+    console.log(`${monster.name}はもとの姿に戻った！`);
+    delete monster.flags.hasTransformed;
+    monster.iconSrc = `images/icons/${monster.id}.jpeg`;
+    updateBattleIcons(monster);
+    monster.flags.damageDealt = 0;
+    monster.skill[0] = "滅びの妙技";
+    delete monster.buffs.slashBreak;
+    delete monster.buffs.demonKingBarrier;
+    delete monster.buffs.nonElementalResistance;
+    delete monster.buffs.substituteSeal;
+    delete monster.buffs.stoneBarrier;
+    if (monster.buffs.protection && monster.buffs.protection.divineDispellable && monster.buffs.protection.strength === 0.5) {
+      delete monster.buffs.protection;
+    }
+    updateMonsterBuffsDisplay(monster);
+    await sleep(400);
+
+    // いては処理 一度死亡すると姿は戻るがいてはは発動しない
+    const executingSkill = findSkillByName("いてつくはどう");
+    displaySkillExecutionMessage(monster, executingSkill);
+    await executeSkill(monster, executingSkill, null, true, true); // 状態異常check無視 封じcheck無視
+
+    // 全属性シールド残留時の即死処理 (死亡で解除されるため生存時限定)
+    if (monster.buffs.elementalShield && monster.buffs.elementalShield.targetElement === "all") {
+      delete monster.buffs.elementalShield;
+      await sleep(300);
+      for (const zakiTarget of monster.enemies) {
+        if (zakiTarget.name !== "殺りくの神ダークドレアム" && !zakiTarget.flags.isDead && !zakiTarget.flags.isZombie && (zakiTarget.race.includes("超魔王") || zakiTarget.subRace.includes("魔王"))) {
+          handleDeath(zakiTarget, false, true, null, true); // isCountDownをtrue
+          displayMessage(`${zakiTarget.name}の`, "いきのねをとめた!!");
+          await checkRecentlyKilledFlagForPoison(zakiTarget);
+        }
+      }
+      updateMonsterBuffsDisplay(monster);
+    }
     await sleep(300);
   }
-  return true;
 }
 
-// モンスターを亡者化させる関数
-async function zombifyMonster(monster) {
-  await sleep(400);
-  delete monster.flags.isDead;
-  delete monster.flags.willZombify;
-  monster.flags.isZombie = true;
-  if (monster.flags.zombifyActName && monster.abilities.zombifyAct) {
-    await monster.abilities.zombifyAct(monster, monster.flags.zombifyActName);
-  }
-  updateBattleIcons(monster);
-  await updateMonsterBuffsDisplay(monster);
-  await sleep(300);
-}
+function applyShihai(skillTarget, originalTarget = null) {
+  // 次ターン最初のattackAbility時点まで所持していれば みがわり・行動停止を実行 石化 死亡 亡者化で解除 現状重ねがけによる毎ターン強制みがわりが可能
+  applyBuff(skillTarget, { boogieCurse: { dispellableByRadiantWave: true, duration: 2, durationPolicy: "roundLimited", iconSrc: "willSubstitute" } });
+  // 支配を既に予約している場合は重複付与しない
+  if (skillTarget.abilities.attackAbilities.nextTurnAbilities.some((ability) => ability.name === "しはいのさくせんみがわり実行")) return;
+  // ひれつを既に予約している場合は削除
+  skillTarget.abilities.attackAbilities.nextTurnAbilities = skillTarget.abilities.attackAbilities.nextTurnAbilities.filter((ability) => ability.name !== "ひれつなさくせんみがわり実行");
 
-//AI追撃targetを返す
-function decideNormalAttackTarget(skillUser) {
-  const enemyParty = skillUser.enemies;
-
-  // 生きている敵のみに絞り込む
-  const aliveEnemies = enemyParty.filter((monster) => !monster.flags.isDead);
-
-  // #1: 状態異常・反射のどちらも持っていない敵を探す
-  let candidates = aliveEnemies.filter((monster) => !hasAbnormalityOfAINormalAttack(monster) && !(monster.buffs.slashReflection && monster.buffs.slashReflection.isKanta));
-  if (candidates.length > 0) {
-    return findLowestHPRateTarget(candidates);
-  }
-
-  // #2: 状態異常は持っているが、反射は持っていない敵を探す
-  candidates = aliveEnemies.filter((monster) => hasAbnormalityOfAINormalAttack(monster) && !(monster.buffs.slashReflection && monster.buffs.slashReflection.isKanta));
-  if (candidates.length > 0) {
-    return findLowestHPRateTarget(candidates);
-  }
-
-  // #3: 反射を持っている敵を探す
-  candidates = aliveEnemies.filter((monster) => monster.buffs.slashReflection && monster.buffs.slashReflection.isKanta);
-  if (candidates.length > 0) {
-    return findLowestHPRateTarget(candidates);
-  }
-
-  // 対象が見つからない場合はnullを返す
-  return null;
-}
-
-// 最もHP割合が低いモンスターを探すヘルパー関数
-function findLowestHPRateTarget(candidates) {
-  let target = candidates[0];
-  let lowestHPRate = target.currentStatus.HP / target.defaultStatus.HP;
-  let lowestHP = target.currentStatus.HP;
-
-  for (let i = 1; i < candidates.length; i++) {
-    const currentHPRate = candidates[i].currentStatus.HP / candidates[i].defaultStatus.HP;
-    const currentHP = candidates[i].currentStatus.HP;
-
-    if (currentHPRate < lowestHPRate) {
-      target = candidates[i];
-      lowestHPRate = currentHPRate;
-      lowestHP = currentHP;
-    } else if (currentHPRate === lowestHPRate && currentHP < lowestHP) {
-      target = candidates[i];
-      lowestHP = currentHP;
-    }
-  }
-  return target;
-}
-
-function hasAbnormalityOfAINormalAttack(monster) {
-  return ["confused", "paralyzed", "asleep"].some((k) => monster.buffs[k]);
-}
-
-//monster選択部分
-//枠をクリック時、ウィンドウを開き、どの枠を選択中か取得、selectingMonsterIcon(partyIcon0-4)、selectingMonsterNum(0-4)
-//global: selectingMonsterNumを使用
-document.querySelectorAll(".partyIcon").forEach((icon) => {
-  icon.addEventListener("click", function () {
-    document.body.classList.add("noScroll");
-    document.getElementById("selectMonsterOverlay").style.visibility = "visible";
-    document.getElementById("selectMonsterPopupWindow").style.opacity = "1";
-    //どの要素をクリックして選択中か格納
-    const selectingMonsterIcon = icon.id;
-    //要素idから選択中のモンスターの数値を生成
-    selectingMonsterNum = Number(selectingMonsterIcon.replace(/(party|Icon)/g, ""));
-  });
-});
-
-//まわりクリックで閉じる
-document.getElementById("selectMonsterOverlay").addEventListener("click", function () {
-  //ここselectMonsterBg_grayではなくselectMonsterOverlayにすると、ウィンドウ白部分をタップでウィンドウ閉じるように
-  document.body.classList.remove("noScroll");
-  document.getElementById("selectMonsterOverlay").style.visibility = "hidden";
-  document.getElementById("selectMonsterPopupWindow").style.opacity = "0";
-});
-
-//window内の各画像クリックで、選択処理を起動
-document.querySelectorAll(".monsterListIcon").forEach((img) => {
-  img.addEventListener("click", () => {
-    const imgSrc = img.getAttribute("src");
-    const selectedMonsterName = imgSrc.replace("images/icons/", "").replace(".jpeg", "");
-    selectMonster(selectedMonsterName);
-  });
-});
-
-//ポップアップ内各画像クリックで、そのモンスターを代入してウィンドウを閉じる
-function selectMonster(monsterName) {
-  //選択中partyの該当monsterに引数monsterNameとidが等しいmonsterのデータの配列を丸ごと代入
-  selectingParty[selectingMonsterNum] = structuredClone(monsters.find((monster) => monster.id === monsterName));
-  // 新規生成したselectingMonster内に、initialからdefaultを作成、以下defaultを操作する
-  selectingParty[selectingMonsterNum].defaultSkill = [...selectingParty[selectingMonsterNum].initialSkill];
-  // disabledSkillsByPlayer配列を生成
-  selectingParty[selectingMonsterNum].disabledSkillsByPlayer = [...(selectingParty[selectingMonsterNum].initialAIDisabledSkills || [])];
-  //表示更新
-  updatePartyIcon(selectingMonsterNum);
-
-  //格納後、新規モンスターの詳細を表示するため、selectingMonsterNumのtabに表示を切り替える
-  switchTab(selectingMonsterNum);
-
-  // ポップアップウィンドウを閉じる
-  document.body.classList.remove("noScroll");
-  document.getElementById("selectMonsterOverlay").style.visibility = "hidden";
-  document.getElementById("selectMonsterPopupWindow").style.opacity = "0";
-
-  // 初期表示状態で種選択が無効化されている場合に解除
-  disableSeedSelect(false);
-
-  //デフォ装備選択
-  if (selectingParty[selectingMonsterNum].defaultGear) {
-    selectGear(selectingParty[selectingMonsterNum].defaultGear, selectingMonsterNum);
-  }
-}
-
-//装備選択部分
-//装備枠クリック時、ウィンドウを開き、どの装備枠を選択中か取得
-//global: selectingGearNumを使用
-document.querySelectorAll(".partyGear").forEach((icon) => {
-  icon.addEventListener("click", function () {
-    //どの装備をクリックして選択中か格納
-    const selectingGear = icon.id;
-    //要素idから選択中の装備の数値を生成
-    selectingGearNum = Number(selectingGear.replace(/(party|Gear)/g, ""));
-    // モンスターが空のときはreturn
-    if (Object.keys(selectingParty[selectingGearNum]).length === 0) return;
-    document.body.classList.add("noScroll");
-    document.getElementById("selectGearOverlay").style.visibility = "visible";
-    document.getElementById("selectGearPopupWindow").style.opacity = "1";
-  });
-});
-
-//まわりクリックで閉じる
-document.getElementById("selectGearOverlay").addEventListener("click", function () {
-  //ここselectGearBg_grayではなくselectGearOverlayにすると、ウィンドウ白部分をタップでウィンドウ閉じる
-  document.body.classList.remove("noScroll");
-  document.getElementById("selectGearOverlay").style.visibility = "hidden";
-  document.getElementById("selectGearPopupWindow").style.opacity = "0";
-});
-
-//window内の各画像クリックで、選択処理を起動
-document.querySelectorAll(".gearList").forEach((img) => {
-  img.addEventListener("click", () => {
-    const imgSrc = img.getAttribute("src");
-    const selectedGearName = imgSrc.replace("images/gear/", "").replace(".jpeg", "");
-    selectGear(selectedGearName);
-  });
-});
-
-//ポップアップ内各画像クリックで、その装備を代入してウィンドウを閉じる
-function selectGear(gearName, newSelectingGearNum = null) {
-  // 引数存在時は更新
-  if (newSelectingGearNum !== null) {
-    selectingGearNum = newSelectingGearNum;
-  }
-  //表示値計算などはcurrentTabを元に情報を取得するため、タブ遷移しておく
-  switchTab(selectingGearNum);
-  //選択中partyの該当monsterの装備を変更
-  const foundGear = gear.find((gear) => gear.id === gearName);
-  selectingParty[selectingGearNum].gear = { ...foundGear };
-  //表示更新
-  updatePartyIcon(selectingGearNum);
-
-  //currentTabや種も不変のため、display再計算と表示変更のみ
-  calcAndAdjustDisplayStatus();
-  //装備増分表示はreset
-  displayGearIncrement();
-
-  // ポップアップウィンドウを閉じる
-  document.body.classList.remove("noScroll");
-  document.getElementById("selectGearOverlay").style.visibility = "hidden";
-  document.getElementById("selectGearPopupWindow").style.opacity = "0";
-}
-//装備選択部分終了
-
-//switchTabでタブ遷移時や新規モンス選択時起動、currentTabのステータス、特技、種select、種増分表示更新
-function adjustStatusAndSkillDisplay() {
-  //丸ごと放り込まれているor操作済みのため、ただ引っ張ってくれば良い
-  //所持特技名表示変更
-  addSkillOptions();
-  // 種表示変更
-  SEED_KEYS.forEach((key) => {
-    document.getElementById(`selectSeed${key}`).value = selectingParty[currentTab].seed[key];
-  });
-  displayGearIncrement();
-  changeSeedSelect();
-  document.getElementById("changeDefaultAiType").value = selectingParty[currentTab].defaultAiType || "ガンガンいこうぜ";
-}
-
-function addSkillOptions() {
-  const monster = selectingParty[currentTab];
-  const initialSkills = monster.initialSkill;
-  const anotherSkills = monster.anotherSkills;
-  const familySkills = {
-    ドラゴン: ["テンペストブレス", "ほとばしる暗闇", "竜の呪文見切り"],
-    ゾンビ: ["ヴェレマータ", "防壁反転"],
-    悪魔: ["イオナルーン", "冷酷な氷撃"],
-    スライム: ["アイアンゲイザー", "ふしぎなとばり"],
-    魔獣: ["ラピッドショット", "聖なる息吹"],
-    自然: ["やすらぎの光", "天光の裁き"],
-    物質: ["れっぱの息吹", "氷撃波", "リベンジアーツ"],
-  }[monster.race[0]];
-  const familySkillsAvailableForRankS = {
-    //ドラゴン: [],
-    ゾンビ: ["ポイズンバースト", "ザラキーマ"],
-    悪魔: ["ギラマータ"],
-    //スライム: [],
-    魔獣: ["一刀両断"],
-    //自然: [],
-    物質: ["プロト・スターフレア", "ピオラ"],
-  }[monster.race[0]];
-  const superSkills = [
-    "メゾラゴン",
-    "メラゾロス",
-    "バギラ",
-    "昇天斬り",
-    "おぞましいおたけび",
-    "天の裁き",
-    "ダイヤモンドダスト",
-    "スパークふんしゃ",
-    "体技封じの息",
-    "キャンセルステップ",
-    "体砕きの斬舞",
-    "ミラクルムーン",
-    "ダメージバリア",
-    "防刃の守り",
-    "精霊の守り・強",
-    "タップダンス",
-    "マインドバリア",
-    "メラシールド",
-    "ピオリム",
-    "バイシオン",
-    "バイキルト",
-    "インテラ",
-    "スクルト",
-    "マジックバリア",
-    "フバーハ",
-    "ベホマラー",
-    "ベホマ",
-    "ザオリク",
-    "ザオラル",
-    "リザオラル",
-    "光のはどう",
-    "斬撃よそく",
-    "体技よそく",
-    "踊りよそく",
-    "マホカンタ",
-    "おいかぜ",
-    "イオナズン",
-    "ジゴデイン",
-    "サイコキャノン",
-    "パンプキンタイフーン",
-    "しゃくねつ",
-    "ボイドブレス",
-    "パニッシュメント",
-    "ジゴスパーク",
-    "スパークショット",
-    "聖魔拳",
-    "聖魔斬",
-    "閃光斬",
-    "ギガブレイク",
-    "炸裂斬",
-    "獄炎斬り",
-    "氷獄斬り",
-    "轟雷斬り",
-    "暴風斬り",
-    "爆砕斬り",
-    "極光斬り",
-    "暗獄斬り",
-  ];
-
-  let targetCollabSkills = null;
-  if (!monster.race.includes("超魔王") && !monster.race.includes("超伝説")) {
-    if (monster.subRace.includes("DQMAS")) {
-      const hosigoronSkills = ["竜の眼光", "カオスストーム", "ゆうきの旋風", "ほうしの嵐", "息よそく", "クラスマダンテ", "がんせきおとし", "ステテコダンス", "ベホイマ", "封印の光"];
-      targetCollabSkills = hosigoronSkills;
-    }
-    if (monster.subRace.includes("ダイの大冒険")) {
-      const daikoraSkills = ["息よそく", "ミナカトール", "いやしの光", "黒くかがやく闇", "一刀両断", "ギラマータ", "イオマータ", "バギマータ", "極大消滅呪文", "ボイドブレス"];
-      targetCollabSkills = daikoraSkills;
-    }
-    if (monster.subRace.includes("FFBE")) {
-      const FFBESkills = ["メテオ", "アレイズ", "レイズ", "カウンター", "エスナガ", "プリズムヴェール", "ヘイスト", "雷電波", "ブラスター", "ホーリー", "フレア"];
-      targetCollabSkills = FFBESkills;
-    }
-  }
-
-  for (let j = 0; j < 4; j++) {
-    const selectElement = document.getElementById(`skill${j}`);
-    selectElement.innerHTML = "";
-
-    const option = document.createElement("option");
-    option.value = "";
-    option.hidden = true;
-    option.disabled = true;
-    option.textContent = "選択してください";
-    selectElement.appendChild(option);
-
-    // 固有特技を追加 (ここはdefaultではなくinitial)
-    const defaultOptGroup = document.createElement("optgroup");
-    defaultOptGroup.label = "固有特技";
-    for (const skill of initialSkills) {
-      const option = document.createElement("option");
-      option.value = skill;
-      option.text = skill;
-      defaultOptGroup.appendChild(option);
-    }
-    selectElement.appendChild(defaultOptGroup);
-
-    // その他特技を追加
-    if (anotherSkills) {
-      const anotherOptGroup = document.createElement("optgroup");
-      anotherOptGroup.label = "その他特技";
-      for (const skill of anotherSkills) {
-        const option = document.createElement("option");
-        option.value = skill;
-        option.text = skill;
-        anotherOptGroup.appendChild(option);
-      }
-      selectElement.appendChild(anotherOptGroup);
-    }
-
-    // 系統特技を追加 (狭間を除く)
-    const noFamilySkillMonsters = ["ルバンカ", "タイプG"];
-    if (
-      monster.race.length < 2 &&
-      ((monster.rank === 10 && familySkills) || familySkillsAvailableForRankS) &&
-      !noFamilySkillMonsters.includes(monster.name) &&
-      !monster.subRace.includes("魔童子") &&
-      !monster.subRace.includes("FFBE")
-    ) {
-      const familySkillsToUse = [];
-      if (monster.rank === 10 && familySkills) {
-        familySkillsToUse.push(...familySkills);
-      }
-      if (familySkillsAvailableForRankS) {
-        familySkillsToUse.push(...familySkillsAvailableForRankS);
-      }
-      if (familySkillsToUse.length > 0) {
-        const familyOptGroup = document.createElement("optgroup");
-        familyOptGroup.label = "系統特技";
-
-        for (const skill of familySkillsToUse) {
-          const option = document.createElement("option");
-          option.value = skill;
-          option.text = skill;
-          familyOptGroup.appendChild(option);
-        }
-        selectElement.appendChild(familyOptGroup);
-      }
-    }
-
-    // コラボ特技を追加
-    if (targetCollabSkills) {
-      const collabOptGroup = document.createElement("optgroup");
-      collabOptGroup.label = "コラボ卵特技";
-      for (const skill of targetCollabSkills) {
-        const option = document.createElement("option");
-        option.value = skill;
-        option.text = skill;
-        collabOptGroup.appendChild(option);
-      }
-      selectElement.appendChild(collabOptGroup);
-    }
-
-    // 超マス特技を追加
-    const noSuperOptMonsters = ["タイプG"];
-    if (
-      !noSuperOptMonsters.includes(monster.name) &&
-      !monster.race.includes("超魔王") &&
-      !monster.race.includes("超伝説") &&
-      !monster.subRace.includes("魔童子") &&
-      !monster.subRace.includes("FFBE") &&
-      monster.rank > 7
-    ) {
-      const superOptGroup = document.createElement("optgroup");
-      superOptGroup.label = "超マス特技";
-      for (const skill of superSkills) {
-        const option = document.createElement("option");
-        option.value = skill;
-        option.text = skill;
-        superOptGroup.appendChild(option);
-      }
-      selectElement.appendChild(superOptGroup);
-    }
-
-    // 全特技を追加
-    if (document.getElementById("enableAllSkill").checked) {
-      const allOptGroup = document.createElement("optgroup");
-      allOptGroup.label = "全特技";
-
-      const allSkills = getAvailableSkillsForOthers();
-      for (const skillInfo of allSkills) {
-        const option = document.createElement("option");
-        option.value = skillInfo.name;
-        option.text = skillInfo.name;
-        allOptGroup.appendChild(option);
-      }
-      selectElement.appendChild(allOptGroup);
-    }
-
-    // 現在のdefaultSkillを選択状態にする selectMonster内で生成または既に変更されたdefaultをselect要素に代入
-    document.getElementById(`skill${j}`).value = monster.defaultSkill[j];
-  }
-  // タブ遷移や初期選択で挿入されたselect要素のskillに応じてcheckBoxを変更
-  adjustCheckBox();
-}
-
-function adjustCheckBox() {
-  for (let i = 0; i < 4; i++) {
-    const targetSkillName = selectingParty[currentTab].defaultSkill[i];
-    // タブ遷移や初期選択で挿入されたそれぞれのskillに応じてcheckBoxを変更
-    if (isSkillUnavailableForAI(targetSkillName)) {
-      // 選択不可の場合はdisable化
-      document.getElementById(`skillEnabled${i}`).disabled = true;
-      document.getElementById(`skillEnabled${i}`).checked = false;
-    } else {
-      // 選択可能な場合、disabledは解除
-      document.getElementById(`skillEnabled${i}`).disabled = false;
-      // disabledSkillsByPlayerに含まれている場合checkを外す
-      if (selectingParty[currentTab].disabledSkillsByPlayer.includes(targetSkillName)) {
-        document.getElementById(`skillEnabled${i}`).checked = false;
+  displayMessage(`${skillTarget.name}は`, "次のラウンドで 敵の みがわりになる！");
+  // 次ターン行動停止&みがわり実行を付与
+  skillTarget.abilities.attackAbilities.nextTurnAbilities.push({
+    name: "しはいのさくせんみがわり実行",
+    disableMessage: true,
+    unavailableIf: (skillUser) => !skillUser.buffs.boogieCurse,
+    act: async function (skillUser) {
+      delete skillUser.buffs.boogieCurse;
+      const aliveEnemies = skillUser.enemies.filter((monster) => !monster.flags.isDead);
+      // 状態異常でない場合のみみがわり実行
+      if (!hasAbnormality(skillUser) && aliveEnemies.length > 0) {
+        const randomTarget = aliveEnemies[Math.floor(Math.random() * aliveEnemies.length)];
+        displayMessage(`${skillUser.name}は`, "敵の みがわりに なった！");
+        await sleep(200);
+        applySubstitute(skillUser, randomTarget, false, false, true); // isBoogie(光の波動解除フラグ)をtrueで送る
       } else {
-        document.getElementById(`skillEnabled${i}`).checked = true;
+        displayMiss(skillUser);
       }
-    }
-  }
-}
-
-// skill select変更
-for (let i = 0; i < 4; i++) {
-  document.getElementById(`skill${i}`).addEventListener("change", function (event) {
-    const skillIndex = parseInt(event.target.id.replace("skill", ""), 10);
-    const newSkillName = event.target.value;
-    // 現在のtabのmonsterのskillを変更する
-    changeDefaultSkill(selectingParty[currentTab], skillIndex, newSkillName);
+      // みがわり実行の成否やみがわり先被りによる失敗にかかわらず行動停止を付与 hasAbnormalityに引っかからないようにみがわり判定後に付与
+      applyBuff(skillUser, { boogieCurseSubstituting: { dispellableByRadiantWave: true, duration: 1, durationPolicy: "roundLimited" } });
+    },
   });
-}
-
-// 関数実行時はselect表示が更新されないので注意 currentTabでないmonsterを変更するのは問題ないが
-function changeDefaultSkill(monster, skillIndex, newSkillName) {
-  const oldSkillName = monster.defaultSkill[skillIndex];
-  // select表示は更新済なので内部データを更新
-  monster.defaultSkill[skillIndex] = newSkillName;
-  // 前のskillを記録 更新後もし4枠内に存在しない場合はdisabledSkillsByPlayerから削除
-  if (!monster.defaultSkill.includes(oldSkillName)) {
-    monster.disabledSkillsByPlayer = monster.disabledSkillsByPlayer.filter((skillName) => skillName !== oldSkillName);
-  }
-  // 新規選択skill(event.target.value)をdisabledSkillsByPlayerから削除してAI使用可能にする
-  monster.disabledSkillsByPlayer = monster.disabledSkillsByPlayer.filter((skillName) => skillName !== newSkillName);
-  // checkBox全体を更新
-  adjustCheckBox();
-}
-
-// skillEnabled0 から skillEnabled3 までの checkbox の変更イベントリスナーを設定
-for (let i = 0; i < 4; i++) {
-  const checkbox = document.getElementById(`skillEnabled${i}`);
-  checkbox.addEventListener("change", function (event) {
-    const skillIndex = parseInt(event.target.id.replace("skillEnabled", ""), 10);
-    const monster = selectingParty[currentTab];
-    if (event.target.checked) {
-      // checkされた場合、使用禁止リストから削除して使用可能にする
-      monster.disabledSkillsByPlayer = monster.disabledSkillsByPlayer.filter((skillName) => skillName !== monster.defaultSkill[skillIndex]);
-    } else {
-      // checkが外された場合、disabledSkillsByPlayer配列にスキルを追加して使用禁止に (既に存在する場合は追加しない)
-      if (!monster.disabledSkillsByPlayer.includes(monster.defaultSkill[skillIndex])) {
-        monster.disabledSkillsByPlayer.push(monster.defaultSkill[skillIndex]);
-      }
-    }
-  });
-}
-
-// 全特技選択可のトグルに応じてselectを変更
-document.getElementById("enableAllSkill").addEventListener("change", function (event) {
-  if (Object.keys(selectingParty[currentTab]).length !== 0) {
-    addSkillOptions();
-  }
-});
-
-//種変更時: 選択された数値を取得しparty内の現在のtabのmonster情報として格納、種max120処理と、seedIncrementCalcによる増分計算、格納、表示
-//tab遷移・モンスター変更時: switchTabからadjustStatusAndSkillDisplay、changeSeedSelectを起動、seedIncrementCalcで増分計算 このとき種表示変更は実行済なので前半は無意味
-function changeSeedSelect() {
-  const monster = selectingParty[currentTab];
-  let totalSeed = 0;
-
-  // 各種の値を取得・代入・合計値を加算
-  SEED_KEYS.forEach((key) => {
-    const val = Number(document.getElementById(`selectSeed${key}`).value);
-    monster.seed[key] = val;
-    totalSeed += val;
-  });
-
-  // 増分計算・表示
-  seedIncrementCalc();
-
-  // 上限120を超えて種を振れないよう無効化
-  const seedLimit = monster.seedLimit || 120;
-  const remainingSelectSeedSum = seedLimit - totalSeed;
-
-  document.querySelectorAll(".selectSeed").forEach(function (element) {
-    const selectedValue = parseInt(element.value);
-    const newLimit = remainingSelectSeedSum + selectedValue;
-
-    const options = element.options;
-    for (let i = 0; i < options.length; i++) {
-      const optionValue = parseInt(options[i].value);
-      options[i].disabled = optionValue > newLimit;
-    }
-  });
-}
-
-// それぞれにchangeイベントを設定
-document.querySelectorAll(".selectSeed").forEach((select) => {
-  select.addEventListener("change", changeSeedSelect);
-});
-
-// 種の増分を計算し、selectingParty[currentTab].seedIncrementに格納、表示を更新する
-function seedIncrementCalc() {
-  function seedCalc(limit, targetArray) {
-    let sum = 0;
-    for (let i = 0; i < limit; i++) {
-      sum += targetArray[i];
-    }
-    return sum;
-  }
-
-  const atkSeedArrayAtk = [4, 0, 10, 0, 10, 0, 10, 0, 6, 0, 6, 0, 6, 0, 4, 0, 2, 0, 2, 0];
-  const atkSeedArrayHP = [0, 4, 0, 4, 0, 4, 0, 3, 0, 3, 0, 2, 0, 2, 0, 2, 0, 1, 0, 1];
-  const defSeedArrayDef = [8, 0, 20, 0, 20, 0, 20, 0, 12, 0, 12, 0, 12, 0, 8, 0, 4, 0, 4, 0];
-  const defSeedArrayHP = [0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 2];
-  const defSeedArrayMP = [0, 4, 0, 0, 0, 4, 0, 0, 0, 3, 0, 0, 0, 3, 0, 0, 0, 2, 0, 0];
-
-  const seed = selectingParty[currentTab].seed;
-  const limits = {
-    atk: seed.atk / 5,
-    def: seed.def / 5,
-    spd: seed.spd / 5,
-    int: seed.int / 5,
-  };
-
-  // 各増分をまとめて格納
-  selectingParty[currentTab].seedIncrement = {
-    HP: seedCalc(limits.atk, atkSeedArrayHP) + seedCalc(limits.def, defSeedArrayHP) + seedCalc(limits.spd, defSeedArrayMP),
-    MP: seedCalc(limits.def, defSeedArrayMP) + seedCalc(limits.spd, defSeedArrayHP) + seedCalc(limits.int, atkSeedArrayHP),
-    atk: seedCalc(limits.atk, atkSeedArrayAtk),
-    def: seedCalc(limits.def, defSeedArrayDef),
-    spd: seedCalc(limits.spd, atkSeedArrayAtk),
-    int: seedCalc(limits.int, defSeedArrayDef),
-  };
-
-  // 増分表示（既存のループ処理）
-  STAT_KEYS.forEach((key) => {
-    document.getElementById(`statusInfoSeedIncrement${key}`).textContent = `(+${selectingParty[currentTab].seedIncrement[key]})`;
-  });
-
-  calcAndAdjustDisplayStatus();
-}
-
-function calcAndAdjustDisplayStatus() {
-  const monster = selectingParty[currentTab];
-  const gearStatus = monster.gear?.status || {};
-
-  monster.displayStatus = {};
-  STAT_KEYS.forEach((key) => {
-    monster.displayStatus[key] = monster.status[key] + monster.seedIncrement[key] + (gearStatus[key] || 0);
-    document.getElementById(`statusInfoDisplayStatus${key}`).textContent = monster.displayStatus[key];
-  });
-
-  // ウェイト更新
-  calculateWeight();
-
-  // 素早さ予測値の更新
-  const firstMonster = selectingParty.find((obj) => Object.keys(obj).length !== 0);
-
-  // リーダー倍率 + 装備倍率を取得
-  const spdMultiplier = getLeaderSkillMultiplier(monster, firstMonster, "spd", selectingParty) + getGearMultiplierBonus(monster, "spd");
-  const predictedSpeed = Math.ceil(monster.displayStatus.spd * spdMultiplier);
-  document.getElementById("predictedSpeed").textContent = predictedSpeed;
-}
-
-function displayGearIncrement() {
-  // 各ステータスごとに表示を更新
-  const updateStatus = (statusName) => {
-    // 初期値 非表示化
-    document.getElementById(`statusInfoGearIncrement${statusName}`).style.visibility = "hidden";
-    document.getElementById(`statusInfoGearIncrement${statusName}`).textContent = "0";
-    // 装備が存在してかつ0より大きければ表示
-    if (selectingParty[currentTab].gear) {
-      const statusValue = selectingParty[currentTab].gear.status[statusName];
-      if (statusValue > 0) {
-        document.getElementById(`statusInfoGearIncrement${statusName}`).style.visibility = "visible";
-        document.getElementById(`statusInfoGearIncrement${statusName}`).textContent = `(+${statusValue})`;
-      }
-    }
-  };
-  STAT_KEYS.forEach(updateStatus);
-}
-
-// AI変更
-document.getElementById("changeDefaultAiType").addEventListener("change", function (event) {
-  selectingParty[currentTab].defaultAiType = event.target.value;
-});
-
-//タブ処理
-
-//tab選択時の詳細や表示中の切り替えだけ
-function addTabClass(targetTabNum) {
-  const tabButtons = document.querySelectorAll(".eachTab");
-  const targetTabButton = document.getElementById(`tab${targetTabNum}`);
-  tabButtons.forEach((tabButton) => {
-    tabButton.classList.remove("selectedTab");
-    tabButton.textContent = "詳細";
-  });
-  targetTabButton.classList.add("selectedTab");
-  targetTabButton.textContent = "表示中";
-}
-
-document.querySelectorAll(".eachTab").forEach((button, index) => {
-  button.addEventListener("click", () => {
-    switchTab(index);
-  });
-});
-
-//global: currentTabを使用
-function switchTab(tabNumber) {
-  // 性能詳細の表示初期化
-  document.getElementById("monsterDescriptionButton").style.display = "none";
-  // tab button押した時または新規モンスター選択時に起動、currentTab更新、引数tabNum番目のモンスター情報を取り出して下に表示(ステ、特技、種)
-  // tabの中身が存在するとき
-  if (Object.keys(selectingParty[tabNumber]).length !== 0) {
-    currentTab = tabNumber;
-    adjustStatusAndSkillDisplay();
-    // タブ自体の詳細/表示中を切り替え
-    addTabClass(tabNumber);
-    disableSeedSelect(false);
-    // 性能詳細の表示制御
-    if (["新生イブール", "強新生アウルート", "新生転生マジェス・ドレアム", "殺りくの神ダークドレアム"].includes(selectingParty[currentTab].name)) {
-      document.getElementById("monsterDescriptionButton").style.display = "inline";
-    }
-  } else if (tabNumber === 0) {
-    // 中身が空かつ0は例外的に空tab選択可能にして、初期表示
-    currentTab = tabNumber;
-    // タブ自体の詳細/表示中を切り替え
-    addTabClass(tabNumber);
-    // 各種表示reset
-    // skill表示を空に
-    for (let i = 0; i < 4; i++) {
-      document.getElementById(`skill${i}`).value = "";
-    }
-    document.querySelectorAll(".skillEnabledCheckBox").forEach((checkbox) => {
-      checkbox.disabled = true;
-      checkbox.checked = false;
+  // 死亡時転移を付与
+  if (!skillTarget.abilities.additionalDeathAbilities.some((ability) => ability.name === "しはいのさくせん転移")) {
+    skillTarget.abilities.additionalDeathAbilities.push({
+      name: "しはいのさくせん転移",
+      message: function (skillUser) {
+        displayMessage(`${skillUser.name} がチカラつき`, "しはいのさくせん の効果が発動！");
+      },
+      unavailableIf: (skillUser) => !skillUser.flags.buffKeysOnDeath.includes("boogieCurseSubstituting"), // みがわり実行ターン attackによるバフ付与後、死亡時にまだ保持していた場合のみ転移
+      act: async function (skillUser) {
+        const aliveAllies = skillUser.allies.filter((monster) => !monster.flags.isDead && !monster.flags.isZombie && monster.monsterId !== skillUser.monsterId);
+        if (aliveAllies.length > 0) {
+          const randomTarget = aliveAllies[Math.floor(Math.random() * aliveAllies.length)];
+          await sleep(130);
+          applyShihai(randomTarget, skillUser);
+        }
+      },
     });
-    // 種表示reset（SEED_KEYSを使用）
-    SEED_KEYS.forEach((key) => {
-      document.getElementById(`selectSeed${key}`).value = 0;
-    });
-    // 増分表示・表示値reset
-    STAT_KEYS.forEach((stat) => {
-      document.getElementById(`statusInfoSeedIncrement${stat}`).textContent = "(+0)";
-      document.getElementById(`statusInfoDisplayStatus${stat}`).textContent = "0";
-    });
-    // 素早さ予測値reset
-    document.getElementById("predictedSpeed").textContent = "";
-    document.getElementById("changeDefaultAiType").value = "ガンガンいこうぜ";
-    // ウェイトresetは関数 空ではないpartyでswitchTab(0)した場合に0表示にならないよう
-    calculateWeight();
-    // 装備増分表示reset adjustStatusAndSkillDisplayを実行しない分ここで
-    displayGearIncrement();
-    //種選択無効化
-    disableSeedSelect(true);
   }
-}
-switchTab(0);
-
-// 特技選択無効化・AI選択無効化も相乗り
-function disableSeedSelect(boolean) {
-  document.querySelectorAll(".selectSeed, select.changeSkill, #changeDefaultAiType").forEach((element) => {
-    element.disabled = boolean;
-  });
-}
-
-document.getElementById("randomParty").addEventListener("click", function () {
-  function getRandomUniqueMonsterIds(count) {
-    const excludeNames = new Set(["やきとり", "新生イブール", "強新生アウルート", "新生転生マジェス・ドレアム"]);
-    const candidates = monsters.filter((m) => !excludeNames.has(m.name));
-
-    // 簡易シャッフルして先頭から count 個取得
-    return candidates
-      .sort(() => Math.random() - 0.5)
-      .slice(0, count)
-      .map((m) => m.id);
-  }
-  selectAllPartyMembers(getRandomUniqueMonsterIds(5));
-});
-
-// 装備変更がある場合はswitchTab(0);
-document.getElementById("dragonParty").addEventListener("click", function () {
-  selectAllPartyMembers(["masudora", "sinri", "rusia", "orochi", "voruka"]);
-  selectGear("killerEarrings", 2);
-  switchTab(0);
-});
-
-document.getElementById("yuzupa").addEventListener("click", function () {
-  selectAllPartyMembers(["world", "nerugeru", "erugi", "ifshiba", "skull"]);
-  selectGear("holyKingShield", 2);
-  switchTab(0);
-});
-
-document.getElementById("siragapa").addEventListener("click", function () {
-  selectAllPartyMembers(["world", "erugi", "sosiden", "dream", "skull"]);
-  changeDefaultSkill(selectingParty[0], 3, "防刃の守り");
-  selectGear("hunkiNail", 0);
-  changeDefaultSkill(selectingParty[3], 3, "体砕きの斬舞");
-  changeDefaultSkill(selectingParty[4], 3, "体技封じの息");
-  switchTab(0);
-});
-
-document.getElementById("omuRapu").addEventListener("click", function () {
-  selectAllPartyMembers(["omudo", "rapu", "esta", "dogu", "dorunisu"]);
-  selectGear("clownHat", 4);
-  switchTab(0);
-});
-
-document.getElementById("omuoru").addEventListener("click", function () {
-  selectAllPartyMembers(["omudo", "orugo", "nadoraga", "dogu", "dorunisu"]);
-});
-
-document.getElementById("marita").addEventListener("click", function () {
-  selectAllPartyMembers(["omudo", "zoma", "ryuou", "dorunisu", "oriharu"]);
-  selectGear("hazamaSpear", 0);
-  switchTab(0);
-});
-
-document.getElementById("demonParty").addEventListener("click", function () {
-  selectAllPartyMembers(["tanisu", "dhuran", "rogos", "tseru", "zuisho"]);
-});
-
-document.getElementById("beastParty").addEventListener("click", function () {
-  selectAllPartyMembers(["azu", "gorago", "tenkai", "reopa", "kingreo"]);
-});
-
-document.getElementById("slimeParty").addEventListener("click", function () {
-  selectAllPartyMembers(["goddess", "surahero", "suragirl", "surabura", "haguki"]);
-});
-
-document.getElementById("slimehazama").addEventListener("click", function () {
-  selectAllPartyMembers(["goddess", "surahero", "hazama", "dorameta", "haguki"]);
-});
-
-document.getElementById("materialParty").addEventListener("click", function () {
-  selectAllPartyMembers(["matter", "him", "weapon", "castle", "golem"]);
-});
-
-document.getElementById("naturalParty").addEventListener("click", function () {
-  selectAllPartyMembers(["poseidon", "kashal", "summergemma", "amakamu", "oshabo"]);
-});
-
-document.getElementById("zombieParty").addEventListener("click", function () {
-  selectAllPartyMembers(["skullspider", "barazon", "razama", "maentyo", "desuso"]);
-});
-
-document.getElementById("masoParty").addEventListener("click", function () {
-  selectAllPartyMembers(["garumazzo", "garumazard", "buon", "raio", "ultrametakin"]);
-  changeDefaultSkill(selectingParty[3], 3, "けがれた狂風");
-  selectGear("holyKingShield", 0);
-  selectGear("hazardNail", 3);
-  switchTab(0);
-});
-
-async function selectAllPartyMembers(monsters) {
-  for (let i = 0; i < monsters.length; i++) {
-    selectingMonsterNum = i;
-    selectMonster(monsters[selectingMonsterNum]);
-  }
-  switchTab(0);
-}
-
-// 必要ならばasyncにする 味方に対する.push系の重複付与に注意
-function getMonsterAbilities(monsterId) {
-  const monsterAbilities = {
-    masudora: {
-      initialAbilities: [
-        {
-          name: "全能の加護",
-          act: async function (skillUser) {
-            for (const monster of skillUser.allies) {
-              if (monster.race.includes("ドラゴン")) {
-                applyBuff(monster, { allElementalBoost: { strength: 0.2, duration: 4 } });
-              }
-            }
-          },
-        },
-        {
-          name: "天の竜気上昇付与",
-          disableMessage: true,
-          unavailableIf: (skillUser) => skillUser.abilities.additionalAfterActionAbilities.some((ability) => ability.name === "天の竜気上昇"),
-          act: async function (skillUser) {
-            for (const monster of skillUser.allies) {
-              if (monster.race.includes("ドラゴン")) {
-                monster.abilities.additionalAfterActionAbilities.push({
-                  name: "天の竜気上昇",
-                  disableMessage: true,
-                  unavailableIf: (skillUser, executingSkill, executedSkills) => {
-                    const aliveMasudora = skillUser.aliveAllies.filter((member) => member.id === "masudora");
-                    // 生存しているマスドラがいない または skillが実行されてない時はunavailable
-                    if (aliveMasudora.length < 1 || !executingSkill) {
-                      return true;
-                    } else {
-                      if (executingSkill.name === "涼風一陣") {
-                        return false;
-                      } else if (executingSkill.type === "breath") {
-                        return false;
-                      } else if (executingSkill.type === "martial") {
-                        return Math.random() < 0.576; //0.424
-                      } else {
-                        return true;
-                      }
-                    }
-                  },
-                  act: async function (skillUser, executingSkill) {
-                    await applyDragonPreemptiveAction(skillUser, executingSkill);
-                  },
-                });
-              }
-            }
-          },
-        },
-      ],
-      supportAbilities: {
-        1: [
-          {
-            name: "一族の息吹",
-            act: async function (skillUser) {
-              for (const monster of skillUser.allies) {
-                if (monster.race.includes("ドラゴン")) {
-                  applyBuff(monster, { allElementalBreak: { strength: 1, duration: 4, divineDispellable: true } });
-                  await sleep(150);
-                }
-              }
-            },
-          },
-        ],
-      },
-      attackAbilities: {
-        permanentAbilities: [
-          {
-            name: "天の竜気発動",
-            disableMessage: true,
-            isOneTimeUse: true,
-            unavailableIf: (skillUser) => !skillUser.buffs.dragonPreemptiveAction || skillUser.buffs.dragonPreemptiveAction.strength < 3,
-            act: async function (skillUser) {
-              const aliveDragons = skillUser.aliveAllies.filter((member) => member.race.includes("ドラゴン"));
-              for (const member of aliveDragons) {
-                displayMessage("天の竜気の", "効果が発動！");
-                applyBuff(member, { preemptiveAction: {} });
-                await sleep(150);
-              }
-            },
-          },
-        ],
-      },
-    },
-    rusia: {
-      supportAbilities: {
-        1: [
-          {
-            name: "サンセットビーチ",
-            act: async function (skillUser) {
-              for (const monster of skillUser.allies) {
-                applyBuff(monster, { fireGuard: { strength: 0.5, duration: 4 } });
-                await sleep(150);
-              }
-              if (!hasEnoughMonstersOfType(skillUser.allies, "ドラゴン", 5)) {
-                for (const monster of skillUser.enemies) {
-                  applyBuff(monster, { fireGuard: { strength: 0.5, duration: 4 } });
-                  await sleep(150);
-                }
-              }
-            },
-          },
-        ],
-      },
-    },
-    sinri: {
-      initialAbilities: [
-        {
-          name: "祭の名残",
-          unavailableIf: (skillUser) => skillUser.abilities.additionalAfterActionAbilities.some((ability) => ability.name === "祭の名残付与"),
-          act: async function (skillUser) {
-            for (const monster of skillUser.allies) {
-              if (monster.race.includes("ドラゴン")) {
-                monster.abilities.additionalAfterActionAbilities.push({
-                  name: "祭の名残付与",
-                  disableMessage: true,
-                  act: async function (skillUser, executingSkill) {
-                    applyBuff(skillUser, { sinriReduction: { duration: 1, durationPolicy: "roundLimited", unDispellable: true } });
-                  },
-                });
-              }
-            }
-          },
-        },
-      ],
-      attackAbilities: {
-        1: [
-          {
-            name: "竜衆の鎮魂",
-            unavailableIf: (skillUser) => !hasEnoughMonstersOfType(skillUser.allies, "ドラゴン", 5),
-            act: async function (skillUser) {
-              for (const monster of skillUser.enemies) {
-                applyBuff(monster, { reviveBlock: { name: "竜衆の鎮魂", duration: 1 } });
-              }
-            },
-          },
-        ],
-      },
-    },
-    orochi: {
-      supportAbilities: {
-        permanentAbilities: [
-          {
-            name: "怪竜の竜鱗",
-            disableMessage: true,
-            act: async function (skillUser) {
-              await executeRadiantWave(skillUser);
-            },
-          },
-        ],
-        1: [
-          {
-            name: "竜衆の先鋒",
-            unavailableIf: (skillUser) => !hasEnoughMonstersOfType(skillUser.allies, "ドラゴン", 3),
-            act: function (skillUser) {
-              applyBuff(skillUser, { preemptiveAction: {} });
-            },
-          },
-        ],
-      },
-      attackAbilities: {
-        permanentAbilities: [
-          {
-            name: "紅蓮の炎熱",
-            act: function (skillUser) {
-              for (const monster of skillUser.enemies) {
-                applyBuff(monster, { fireResistance: { strength: -1 } });
-              }
-            },
-          },
-        ],
-      },
-    },
-    voruka: {
-      supportAbilities: {
-        1: [
-          {
-            name: "竜衆の防魔",
-            act: async function (skillUser) {
-              if (hasEnoughMonstersOfType(skillUser.allies, "ドラゴン", 5)) {
-                for (const monster of skillUser.allies) {
-                  applyBuff(monster, { spellBarrier: { strength: 1 } });
-                  await sleep(150);
-                }
-              } else {
-                applyBuff(skillUser, { spellBarrier: { strength: 2 } });
-              }
-            },
-          },
-          {
-            name: "竜衆の溶鉄",
-            unavailableIf: (skillUser) => !hasEnoughMonstersOfType(skillUser.allies, "ドラゴン", 3),
-            act: async function (skillUser) {
-              await changeField("stonedBlock", 3);
-            },
-          },
-        ],
-      },
-      deathAbilities: [
-        {
-          name: "最後に祝福",
-          isOneTimeUse: true,
-          act: async function (skillUser) {
-            for (const monster of skillUser.allies) {
-              applyBuff(monster, { continuousHealing: { strength: 275 } });
-            }
-          },
-        },
-      ],
-    },
-    sinryu: {
-      afterActionHealAbilities: [
-        {
-          name: "自動MP超回復",
-          act: async function (skillUser) {
-            applyHeal(skillUser, skillUser.defaultStatus.MP * 0.15, true);
-          },
-        },
-      ],
-    },
-    haruto: {
-      reviveAct: async function (monster, buffName) {
-        if (buffName === "竜の血に選ばれし者") {
-          applyBuff(monster, { spdUp: { strength: 2 } });
-        }
-      },
-    },
-    cursedskull: {
-      initialAbilities: [
-        {
-          name: "亡者の恨み",
-          act: function (skillUser) {
-            skillUser.flags.zombieProbability = 0.5;
-          },
-        },
-      ],
-    },
-    world: {
-      initialAbilities: [
-        {
-          name: "反撃ののろし",
-          unavailableIf: (skillUser) => skillUser.abilities.additionalDeathAbilities.some((ability) => ability.name === "反撃ののろしダメージバフ"),
-          act: async function (skillUser) {
-            for (const monster of skillUser.allies) {
-              applyBuff(monster, { deathAbility: { keepOnDeath: true } });
-              monster.abilities.additionalDeathAbilities.push({
-                name: "反撃ののろしダメージバフ", // 毒供物カウントリザオカンダタ1回目は発動せず 2回目は発動 死者に付与せず亡者は自己含め付与 発動回数制限なし
-                message: function (skillUser) {
-                  displayMessage(`${skillUser.name} がチカラつき`, "反撃ののろし の効果が発動！");
-                },
-                act: async function (skillUser) {
-                  for (const monster of skillUser.allies) {
-                    if (!monster.flags.isDead) {
-                      applyBuff(monster, { worldBuff: { keepOnDeath: true, strength: 0.05, zombieBuffable: true } });
-                      await sleep(100);
-                    }
-                  }
-                },
-              });
-            }
-          },
-        },
-      ],
-      deathAbilities: [
-        {
-          name: "反撃ののろし回復",
-          isOneTimeUse: true,
-          message: function (skillUser) {
-            displayMessage(`${skillUser.name}が チカラつき`, "反撃ののろしがあがった！");
-          },
-          act: async function (skillUser) {
-            for (const monster of skillUser.allies) {
-              applyBuff(monster, { continuousHealing: { strength: 275 } });
-            }
-          },
-        },
-      ],
-    },
-    nerugeru: {
-      initialAbilities: [
-        {
-          act: function (skillUser) {
-            for (const monster of skillUser.allies) {
-              if (monster.name !== "死を統べる者ネルゲル" && monster.skill[3] !== "プチ神のはどう" && monster.rank > 7) {
-                monster.skill[3] = "供物をささげる";
-              }
-            }
-          },
-        },
-      ],
-      supportAbilities: {
-        permanentAbilities: [
-          {
-            name: "死の化身",
-            disableMessage: true,
-            act: async function (skillUser) {
-              await executeRadiantWave(skillUser);
-            },
-          },
-        ],
-      },
-      afterActionAbilities: [
-        {
-          name: "冥王の構え付与",
-          message: function (skillUser) {
-            displayMessage(`${skillUser.name}の特性により`, "冥王の構え が発動！");
-          },
-          unavailableIf: (skillUser, executingSkill, executedSkills) => !executingSkill || executingSkill.type !== "slash",
-          act: async function (skillUser, executingSkill) {
-            await executeSkill(skillUser, findSkillByName("冥王の構え"));
-          },
-        },
-      ],
-    },
-    erugi: {
-      initialAttackAbilities: [
-        {
-          name: "天使のしるし付与",
-          message: function (skillUser) {
-            displayMessage(`${skillUser.name}の特性`, "天使のしるし が発動！");
-          },
-          act: async function (skillUser) {
-            for (const monster of skillUser.enemies) {
-              applyBuff(monster, { angelMark: { keepOnDeath: true } });
-            }
-          },
-        },
-      ],
-      supportAbilities: {
-        permanentAbilities: [
-          {
-            name: "堕天の化身",
-            disableMessage: true,
-            act: async function (skillUser) {
-              await executeRadiantWave(skillUser);
-              if (skillUser.flags.hasTransformed) {
-                skillUser.skill[0] = "絶望の天舞";
-              }
-            },
-          },
-        ],
-      },
-    },
-    ifshiba: {
-      tagTransformationAct: async function (monster, buffName) {
-        if (buffName === "幻獣のタッグ") {
-          if (Math.random() < 0.5) {
-            applyBuff(monster, { slashReflection: { strength: 1, durationPolicy: "roundLimited", duration: 1, skipReflectionEffect: true } });
-          } else {
-            applyBuff(monster, { spellReflection: { strength: 1, durationPolicy: "roundLimited", duration: 1, skipReflectionEffect: true } });
-          }
-        }
-      },
-      followingAbilities: {
-        name: "双璧の幻獣・改",
-        availableIf: (skillUser, executingSkill) => executingSkill.type !== "notskill" && (executingSkill.element === "fire" || executingSkill.element === "ice"),
-        getFollowingSkillName: (executingSkill) => {
-          if (executingSkill.element === "fire") return "アイスエイジ";
-          if (executingSkill.element === "ice") return "地獄の火炎";
-        },
-      },
-    },
-    sosiden: {
-      tagTransformationAct: async function (monster, buffName) {
-        if (buffName === "伝説のタッグ3") {
-          monster.skill[1] = "ひかりのたま";
-          monster.iconSrc = `images/icons/${monster.id}Transformed.jpeg`;
-          updateBattleIcons(monster);
-          await sleep(150);
-          applyHeal(monster, monster.defaultStatus.MP, true);
-          await sleep(250);
-          delete monster.buffs.lightSuperBreak;
-          applyBuff(monster, { lightUltraBreak: { keepOnDeath: true } });
-          applyBuff(monster, { baiki: { strength: 1 }, defUp: { strength: 1 }, spdUp: { strength: 1 }, intUp: { strength: 1 } });
-          applyBuff(monster, {
-            martialReflection: {
-              strength: 1.5,
-              duration: 2,
-              durationPolicy: "roundLimited",
-              unDispellable: true,
-              skipReflectionEffect: true,
-              dispellableByAbnormality: true,
-              dispellableBySpecificAbnormality: true,
-            },
-          });
-          applyBuff(monster, { sosidenBarrier: { duration: 2, durationPolicy: "roundLimited", divineDispellable: true } });
-          applyBuff(monster, { demonKingBarrier: { duration: 2, durationPolicy: "roundLimited", divineDispellable: true, iconSrc: "none" } });
-        }
-      },
-    },
-    arehu: {
-      tagTransformationAct: async function (monster, buffName) {
-        if (buffName === "伝説のタッグ1") {
-          monster.skill[1] = "王女の愛";
-          //monster.iconSrc = `images/icons/${monster.id}Transformed.jpeg`;
-          //updateBattleIcons(monster);
-          await sleep(150);
-          applyHeal(monster, monster.defaultStatus.MP, true);
-          await sleep(250);
-          delete monster.buffs.fireBreak;
-          delete monster.buffs.thunderSuperBreak;
-          applyBuff(monster, { thunderUltraBreak: { keepOnDeath: true } });
-          applyBuff(monster, { protection: { divineDispellable: true, strength: 0.7, duration: 3, iconSrc: "protectiondivineDispellablestr0.7" } });
-          applyBuff(monster, { baiki: { strength: 1 }, defUp: { strength: 1 }, spdUp: { strength: 1 }, intUp: { strength: 1 } });
-        }
-      },
-    },
-    arina: {
-      tagTransformationAct: async function (monster, buffName) {
-        if (buffName === "伝説のタッグ4") {
-          monster.skill[1] = "ひしょうきゃく";
-          monster.iconSrc = `images/icons/${monster.id}Transformed.jpeg`;
-          updateBattleIcons(monster);
-          await sleep(150);
-          applyHeal(monster, monster.defaultStatus.MP, true);
-          await sleep(250);
-          delete monster.buffs.iceSuperBreak;
-          applyBuff(monster, { iceUltraBreak: { keepOnDeath: true } });
-          applyBuff(monster, { protection: { divineDispellable: true, strength: 0.5, duration: 3 } });
-          applyBuff(monster, { dodgeBuff: { strength: 0.7, duration: 3 } });
-          applyBuff(monster, { baiki: { strength: 1 }, defUp: { strength: 1 }, spdUp: { strength: 1 }, intUp: { strength: 1 } });
-        }
-      },
-    },
-    babara: {
-      tagTransformationAct: async function (monster, buffName) {
-        if (buffName === "伝説のタッグ6") {
-          monster.skill[1] = "至高の閃光";
-          monster.iconSrc = `images/icons/${monster.id}Transformed.jpeg`;
-          updateBattleIcons(monster);
-          await sleep(150);
-          applyHeal(monster, monster.defaultStatus.MP, true);
-          await sleep(250);
-          delete monster.buffs.fireSuperBreak;
-          delete monster.buffs.lightSuperBreak;
-          applyBuff(monster, { fireUltraBreak: { keepOnDeath: true } });
-          applyBuff(monster, { protection: { divineDispellable: true, strength: 0.5, duration: 3 } });
-          applyBuff(monster, { baiki: { strength: 1 }, defUp: { strength: 1 }, spdUp: { strength: 1 }, intUp: { strength: 1 } });
-        }
-      },
-      afterActionHealAbilities: [
-        {
-          name: "自動MP超回復",
-          act: async function (skillUser) {
-            applyHeal(skillUser, skillUser.defaultStatus.MP * 0.15, true);
-          },
-        },
-      ],
-    },
-    zesika: {
-      tagTransformationAct: async function (monster, buffName) {
-        if (buffName === "伝説のタッグ8") {
-          monster.skill[1] = "セクシービーム";
-          monster.iconSrc = `images/icons/${monster.id}Transformed.jpeg`;
-          updateBattleIcons(monster);
-          await sleep(150);
-          applyHeal(monster, monster.defaultStatus.MP, true);
-          await sleep(250);
-          delete monster.buffs.ioSuperBreak;
-          delete monster.buffs.darkSuperBreak;
-          monster.buffs.darkBreak.strength = 1;
-          applyBuff(monster, { ioUltraBreak: { keepOnDeath: true } });
-          applyBuff(monster, { protection: { divineDispellable: true, strength: 0.5, duration: 3 } });
-          applyBuff(monster, { baiki: { strength: 1 }, defUp: { strength: 1 }, spdUp: { strength: 1 }, intUp: { strength: 1 } });
-        }
-      },
-    },
-    aban: {
-      tagTransformationAct: async function (monster, buffName) {
-        if (buffName === "因縁のタッグ") {
-          monster.iconSrc = `images/icons/${monster.id}Transformed.jpeg`;
-          updateBattleIcons(monster);
-          await sleep(150);
-          applyHeal(monster, monster.defaultStatus.MP, true);
-          await sleep(250);
-          // カウント死の場合先制化
-          if (fieldState.turnNum === 2) {
-            monster.skill[1] = "火竜変化呪文先制";
-            displayMessage("火竜変化呪文が", "【先制】に なった！");
-            applyBuff(monster, { abanPreemptive: { keepOnDeath: true } });
-          } else {
-            monster.skill[1] = "火竜変化呪文";
-          }
-          delete monster.buffs.thunderBreak;
-          delete monster.buffs.ioBreak;
-          monster.buffs.fireBreak = { keepOnDeath: true, strength: 2, iconSrc: "fireBreakBoost" };
-          delete monster.buffs.fireSuperBreak;
-          applyBuff(monster, { fireUltraBreak: { keepOnDeath: true } });
-          applyBuff(monster, { protection: { divineDispellable: true, strength: 0.4, duration: 3, iconSrc: "protectiondivineDispellablestr0.4" } });
-          applyBuff(monster, { baiki: { strength: 1 }, defUp: { strength: 1 }, spdUp: { strength: 1 }, intUp: { strength: 1 } });
-        }
-      },
-      supportAbilities: {
-        permanentAbilities: [
-          {
-            name: "赤い鱗",
-            unavailableIf: (skillUser) => !skillUser.flags.abanTransformed,
-            act: async function (skillUser) {
-              applyHeal(skillUser, skillUser.currentStatus.HP * 0.1);
-            },
-          },
-        ],
-      },
-    },
-    tyoryu: {
-      supportAbilities: {
-        permanentAbilities: [
-          {
-            name: "闇の炎の化身",
-            disableMessage: true,
-            act: async function (skillUser) {
-              await executeRadiantWave(skillUser);
-            },
-          },
-          {
-            name: "闇の闘気",
-            unavailableIf: (skillUser) => skillUser.flags.hasTransformed,
-            act: async function (skillUser) {
-              if (!skillUser.buffs.tyoryuLevel) {
-                applyBuff(skillUser, { tyoryuLevel: { unDispellable: true, strength: 1 } });
-              } else {
-                const newStrength = Math.min(3, skillUser.buffs.tyoryuLevel.strength + 1);
-                skillUser.buffs.tyoryuLevel.strength = newStrength;
-                updateMonsterBuffsDisplay(skillUser);
-              }
-            },
-          },
-        ],
-      },
-      attackAbilities: {
-        permanentAbilities: [
-          {
-            name: "超竜王変身",
-            disableMessage: true,
-            isOneTimeUse: true,
-            unavailableIf: (skillUser) => skillUser.buffs.tyoryuLevel?.strength < 3 || skillUser.flags.hasTransformed,
-            act: async function (skillUser) {
-              await transformTyoma(skillUser);
-            },
-          },
-        ],
-      },
-    },
-    tyopi: {
-      supportAbilities: {
-        permanentAbilities: [
-          {
-            name: "疾風の化身",
-            disableMessage: true,
-            act: async function (skillUser) {
-              await executeRadiantWave(skillUser);
-            },
-          },
-        ],
-      },
-      attackAbilities: {
-        permanentAbilities: [
-          {
-            name: "黄金の秘法",
-            disableMessage: true,
-            isOneTimeUse: true,
-            unavailableIf: (skillUser) => fieldState.turnNum < 3 || skillUser.flags.hasTransformed,
-            act: async function (skillUser) {
-              await transformTyoma(skillUser);
-            },
-          },
-        ],
-      },
-      afterActionAbilities: [
-        {
-          name: "剣聖",
-          disableMessage: true,
-          unavailableIf: (skillUser, executingSkill, executedSkills) => !executingSkill || executingSkill.type !== "slash" || (skillUser.flags.hasTransformed && !skillUser.flags.hasTransformedSword),
-          act: async function (skillUser, executingSkill) {
-            await sleep(100);
-            // 変身処理
-            if (fieldState.turnNum === 2 && !skillUser.flags.hasTransformed) {
-              displayMessage(`${skillUser.name}は`, "覚醒した！");
-              skillUser.iconSrc = `images/icons/${skillUser.id}TransformedSword.jpeg`;
-              updateBattleIcons(skillUser);
-              skillUser.flags.hasTransformed = true;
-              skillUser.flags.hasTransformedSword = true;
-              await executeRadiantWave(skillUser, false, false, true); // 封印は共通で解除
-              // skill変更
-              skillUser.skill[0] = "剣聖刃";
-              skillUser.skill[1] = "貴公子の円舞";
-              // 次ターン回復を付与
-              skillUser.abilities.supportAbilities.nextTurnAbilities.push({
-                disableMessage: true,
-                act: async function (skillUser) {
-                  applyDamage(skillUser, skillUser.defaultStatus.HP, -1);
-                  await sleep(500);
-                  applyDamage(skillUser, skillUser.defaultStatus.MP, -1, true);
-                },
-              });
-              // つねにこうどうはやい
-              skillUser.attribute.additionalPermanentBuffs.preemptiveAction = {};
-              await sleep(400);
-              // 共通バフ
-              applyBuff(skillUser, { demonKingBarrier: { divineDispellable: true } });
-              await sleep(150);
-              applyBuff(skillUser, { nonElementalResistance: {} });
-              await sleep(150);
-              applyBuff(skillUser, { protection: { divineDispellable: true, strength: 0.5, duration: 3 } });
-              await sleep(150);
-            }
-            // 反射処理
-            applyBuff(skillUser, {
-              slashReflection: { unDispellable: true, dispellableByAbnormality: true, strength: 1, durationPolicy: "roundLimited", duration: 1, isKanta: true, skipReflectionEffect: true },
-            });
-            displayMessage(`${skillUser.name}は`, "みがまえた！");
-          },
-        },
-      ],
-      afterActionHealAbilities: [
-        {
-          name: "自動MP大回復",
-          unavailableIf: (skillUser) => !skillUser.flags.hasTransformed || skillUser.flags.hasTransformedSword,
-          act: async function (skillUser) {
-            applyHeal(skillUser, skillUser.defaultStatus.MP * 0.1, true);
-          },
-        },
-      ],
-      counterAbilities: [
-        {
-          name: "異形の再生",
-          unavailableIf: (skillUser) => !skillUser.flags.hasTransformed || skillUser.flags.hasTransformedSword,
-          act: async function (skillUser, counterTarget) {
-            applyHeal(skillUser, skillUser.defaultStatus.HP * 0.2); //20%
-          },
-        },
-      ],
-    },
-    vearn: {
-      supportAbilities: {
-        permanentAbilities: [
-          {
-            name: "大魔王の魔力",
-            disableMessage: true,
-            act: async function (skillUser) {
-              await executeRadiantWave(skillUser);
-            },
-          },
-        ],
-        evenTurnAbilities: [
-          {
-            name: "鬼眼のチカラ",
-            disableMessage: true,
-            unavailableIf: (skillUser) => !skillUser.flags.hasTransformed,
-            act: async function (skillUser) {
-              applyHeal(skillUser, 45, true);
-            },
-          },
-        ],
-        1: [
-          {
-            name: "光魔の杖",
-            unavailableIf: (skillUser) => skillUser.flags.hasTransformed,
-            act: async function (skillUser) {
-              applyDamage(skillUser, 60, 1, true);
-              applyBuff(skillUser, { manaBoost: { strength: 1.2, name: "光魔の杖" } });
-              await sleep(100);
-              applyBuff(skillUser, { powerCharge: { strength: 1.2, name: "光魔の杖" } });
-            },
-          },
-        ],
-        2: [
-          {
-            name: "光魔の杖",
-            unavailableIf: (skillUser) => skillUser.flags.hasTransformed,
-            act: async function (skillUser) {
-              applyDamage(skillUser, 60, 1, true);
-              applyBuff(skillUser, { manaBoost: { strength: 1.2, name: "光魔の杖" } });
-              await sleep(100);
-              applyBuff(skillUser, { powerCharge: { strength: 1.2, name: "光魔の杖" } });
-            },
-          },
-        ],
-      },
-      attackAbilities: {
-        permanentAbilities: [
-          {
-            name: "瞳化",
-            unavailableIf: (skillUser) => !skillUser.flags.hasTransformed || skillUser.buffs.vearnBarrier,
-            act: async function (skillUser) {
-              for (const monster of skillUser.enemies) {
-                if (monster.buffs.kiganLevel && monster.buffs.kiganLevel.strength === 3) {
-                  delete monster.buffs.kiganLevel;
-                  applyBuff(monster, { sealed: {} });
-                }
-              }
-            },
-          },
-        ],
-      },
-      turnStartAbilities: [
-        {
-          name: "若さと力との融合",
-          disableMessage: true,
-          unavailableIf: (skillUser) => !(!skillUser.flags.hasTransformed && !skillUser.buffs.stoned && (skillUser.currentStatus.HP / skillUser.defaultStatus.HP <= 0.5 || fieldState.turnNum > 2)),
-          act: async function (skillUser) {
-            await transformTyoma(skillUser);
-          },
-        },
-        {
-          name: "鬼眼の解放",
-          disableMessage: true,
-          unavailableIf: (skillUser) => !(skillUser.flags.hasTransformed && !skillUser.buffs.stoned && !skillUser.buffs.vearnBarrier && skillUser.currentStatus.HP / skillUser.defaultStatus.HP <= 0.5),
-          act: async function (monster) {
-            // 2回目変身
-            await sleep(200);
-            monster.iconSrc = "images/icons/vearnTransformedBeast.jpeg";
-            updateBattleIcons(monster);
-            monster.currentStatus.MP = 0;
-            updateMonsterBar(monster);
-            await executeRadiantWave(monster, false, false, true); // 封印は共通で解除
-            monster.skill[0] = "うちくだく";
-            monster.skill[1] = "鬼眼砲";
-            delete monster.attribute.additionalPermanentBuffs.slashBarrier;
-            delete monster.attribute.additionalPermanentBuffs.martialBarrier;
-            displayMessage("＊「お前に勝つことが", "  今の余の全てなのだッ！！！");
-            applyBuff(monster, { vearnBarrier: { keepOnDeath: true, strength: 0.75 } });
-            await sleep(150);
-            displayMessage(`${monster.name}の特性`, "魔獣化 が発動！");
-            await sleep(150);
-            applyBuff(monster, { nonElementalResistance: {} });
-            await sleep(400);
-            applyDamage(monster, monster.defaultStatus.HP, -1);
-            await sleep(400);
-          },
-        },
-      ],
-    },
-    dream: {
-      supportAbilities: {
-        evenTurnAbilities: [
-          {
-            act: async function (skillUser) {
-              applyHeal(skillUser, 45, true);
-            },
-          },
-        ],
-      },
-      afterActionAbilities: [
-        {
-          name: "魔神のいげん",
-          unavailableIf: (skillUser, executingSkill, executedSkills) => !skillUser.flags.thisTurn.applyDreamEvasion,
-          act: async function (skillUser, executingSkill) {
-            delete skillUser.flags.thisTurn.applyDreamEvasion;
-            applyBuff(skillUser, { spdUp: { strength: 1 } });
-            skillUser.abilities.supportAbilities.nextTurnAbilities.push({
-              name: "魔神のいげん",
-              act: async function (skillUser) {
-                applyBuff(skillUser, {
-                  powerCharge: { strength: 1.1 },
-                  slashEvasion: { duration: 1, durationPolicy: "roundLimited", divineDispellable: true },
-                  spellEvasion: { duration: 1, durationPolicy: "roundLimited", divineDispellable: true },
-                  breathEvasion: { duration: 1, durationPolicy: "roundLimited", divineDispellable: true },
-                });
-              },
-            });
-          },
-        },
-      ],
-    },
-    tyodream: {
-      initialAbilities: [
-        {
-          name: "悪夢の覚醒累計ダメージカウンター付与",
-          act: function (skillUser) {
-            skillUser.flags.damageDealt = 0;
-          },
-        },
-      ],
-      supportAbilities: {
-        permanentAbilities: [
-          {
-            name: "無常の衣",
-            disableMessage: true,
-            act: async function (skillUser) {
-              await executeRadiantWave(skillUser);
-            },
-          },
-        ],
-        evenTurnAbilities: [
-          {
-            act: async function (skillUser) {
-              applyHeal(skillUser, 45, true);
-            },
-          },
-        ],
-      },
-      afterActionAbilities: [
-        {
-          name: "悪夢の覚醒",
-          disableMessage: true,
-          unavailableIf: (skillUser, executingSkill, executedSkills) => !executingSkill || skillUser.flags.hasTransformed || !skillUser.flags.hasOwnProperty("damageDealt"),
-          act: async function (skillUser, executingSkill) {
-            await sleep(200);
-            displayMessage(`${skillUser.name}は`, `累計${skillUser.flags.damageDealt}ダメージを与えた！`);
-            if (skillUser.flags.damageDealt >= 3000) {
-              await sleep(200);
-              displayMessage(`${skillUser.name}は`, "覚醒した！");
-              await transformTyoma(skillUser);
-            }
-          },
-        },
-      ],
-      counterAbilities: [
-        {
-          name: "無に帰すチカラ",
-          unavailableIf: (skillUser, receivedSkill) => !receivedSkill.some((skillInfo) => ["slash", "spell", "breath"].includes(skillInfo.type)),
-          act: async function (skillUser, counterTarget, receivedSkill) {
-            if (receivedSkill.some((skillInfo) => skillInfo.type === "slash")) {
-              applyBuff(skillUser, { slashEvasion: { duration: 1, durationPolicy: "roundLimited", divineDispellable: true } });
-              await sleep(100);
-            }
-            if (receivedSkill.some((skillInfo) => skillInfo.type === "spell")) {
-              applyBuff(skillUser, { spellEvasion: { duration: 1, durationPolicy: "roundLimited", divineDispellable: true } });
-              await sleep(100);
-            }
-            if (receivedSkill.some((skillInfo) => skillInfo.type === "breath")) {
-              applyBuff(skillUser, { breathEvasion: { duration: 1, durationPolicy: "roundLimited", divineDispellable: true } });
-              await sleep(100);
-            }
-          },
-        },
-      ],
-    },
-    majesu: {
-      supportAbilities: {
-        evenTurnAbilities: [
-          {
-            act: async function (skillUser) {
-              applyHeal(skillUser, 45, true);
-            },
-          },
-        ],
-      },
-    },
-    newMajesu: {
-      supportAbilities: {
-        evenTurnAbilities: [
-          {
-            act: async function (skillUser) {
-              applyHeal(skillUser, 45, true);
-            },
-          },
-        ],
-      },
-      attackAbilities: {
-        permanentAbilities: [
-          {
-            name: "魂喰らい",
-            isOneTimeUse: true,
-            unavailableIf: (skillUser) => skillUser.buffs.stoned || skillUser.currentStatus.HP / skillUser.defaultStatus.HP > 0.25,
-            act: async function (skillUser) {
-              await executeRadiantWave(skillUser);
-              await executeSkill(skillUser, findSkillByName("魂喰らい"), null, true, true); // 状態異常check無視 封じcheck無視
-            },
-          },
-        ],
-      },
-    },
-    dark: {
-      supportAbilities: {
-        permanentAbilities: [
-          {
-            name: "闇の増幅",
-            act: async function (skillUser) {
-              const newStrength = Math.min(0.2 * fieldState.turnNum, 0.6);
-              applyBuff(skillUser, { darkBuff: { keepOnDeath: true, strength: newStrength } });
-            },
-          },
-        ],
-      },
-    },
-    shamu: {
-      afterActionHealAbilities: [
-        {
-          name: "自動MP回復",
-          act: async function (skillUser) {
-            applyHeal(skillUser, skillUser.defaultStatus.MP * 0.05, true);
-          },
-        },
-      ],
-    },
-    asahaka: {
-      initialAttackAbilities: [
-        {
-          name: "いきなり冥界の霧",
-          message: function (skillUser) {
-            displayMessage(`${skillUser.name}の特性により`, "冥界の霧 が発動！");
-          },
-          act: async function (skillUser) {
-            for (const monster of skillUser.allies) {
-              applyBuff(monster, { healBlock: {} });
-              await sleep(150);
-            }
-            for (const monster of skillUser.enemies) {
-              applyBuff(monster, { healBlock: {} });
-              await sleep(150);
-            }
-          },
-        },
-      ],
-      supportAbilities: {
-        1: [
-          {
-            name: "魔族の痕跡風の使い手付与",
-            disableMessage: true,
-            act: async function (skillUser) {
-              for (const monster of skillUser.allies) {
-                applyBuff(monster, { windBreak: { divineDispellable: true, durationPolicy: "roundLimited", duration: 2, strength: 1, iconSrc: "windBreakBoost" } }); //本来は2R行動後に解除
-                displayMessage(`${monster.name}は`, "風の使い手状態になった！");
-                await sleep(150);
-              }
-            },
-          },
-          {
-            name: "サイコ・ワールド",
-            message: function (skillUser) {
-              displayMessage(`${skillUser.name}の特性`, "サイコ・ワールド が発動！");
-            },
-            act: async function (skillUser) {
-              await changeField("psychoField", 1);
-            },
-          },
-        ],
-        2: [
-          {
-            name: "サイコ・ワールド",
-            message: function (skillUser) {
-              displayMessage(`${skillUser.name}の特性`, "サイコ・ワールド が発動！");
-            },
-            act: async function (skillUser) {
-              await changeField("psychoField", 1);
-            },
-          },
-        ],
-      },
-    },
-    goashin: {
-      supportAbilities: {
-        1: [
-          {
-            name: "竜王の痕跡炎の使い手付与",
-            disableMessage: true,
-            act: async function (skillUser) {
-              for (const monster of skillUser.allies) {
-                applyBuff(monster, { fireBreak: { divineDispellable: true, durationPolicy: "roundLimited", duration: 2, strength: 1, iconSrc: "fireBreakBoost" } }); //本来は2R行動後に解除
-                displayMessage(`${monster.name}は`, "炎の使い手状態になった！");
-                await sleep(150);
-              }
-            },
-          },
-        ],
-      },
-      reviveAct: async function (monster, buffName) {
-        if (buffName === "破壊衝動") {
-          monster.flags.revivedByDestructiveImpulse = true;
-          applyBuff(monster, { baiki: { strength: 1 }, defUp: { strength: 1 }, spdUp: { strength: 1 }, intUp: { strength: 1 } });
-          if (Math.random() < 0.72) {
-            applyBuff(monster, { autoRevive: { keepOnDeath: true, divineDispellable: true, strength: 1, act: "破壊衝動" } });
-          }
-        }
-      },
-    },
-    kibunga: {
-      supportAbilities: {
-        1: [
-          {
-            name: "大魔王の痕跡氷の使い手付与",
-            disableMessage: true,
-            act: async function (skillUser) {
-              for (const monster of skillUser.allies) {
-                applyBuff(monster, { iceBreak: { divineDispellable: true, durationPolicy: "roundLimited", duration: 2, strength: 1 } }); //本来は2R行動後に解除
-                displayMessage(`${monster.name}は`, "氷の使い手状態になった！");
-                await sleep(150);
-              }
-            },
-          },
-        ],
-      },
-    },
-    snogu: {
-      deathAbilities: [
-        {
-          name: "最後の息吹",
-          isOneTimeUse: true,
-          act: async function (skillUser) {
-            const randomAlly = getRandomLivingPartyMember(skillUser);
-            if (randomAlly) {
-              applyBuff(randomAlly, { baiki: { strength: 1 } });
-              await sleep(150);
-              applyBuff(randomAlly, { defUp: { strength: 1 } });
-              await sleep(150);
-              applyBuff(randomAlly, { spdUp: { strength: 1 } });
-              await sleep(150);
-              applyBuff(randomAlly, { intUp: { strength: 1 } });
-              await sleep(150);
-            }
-          },
-        },
-      ],
-    },
-    kids: {
-      afterActionHealAbilities: [
-        {
-          name: "自動HP大回復",
-          act: async function (skillUser) {
-            applyHeal(skillUser, skillUser.defaultStatus.HP * 0.15);
-          },
-        },
-      ],
-    },
-    skull: {
-      initialAbilities: [
-        {
-          name: "亡者の執念",
-          act: function (skillUser) {
-            skillUser.flags.zombieProbability = 1;
-          },
-        },
-      ],
-    },
-    omudo: {
-      supportAbilities: {
-        2: [
-          {
-            message: function (skillUser) {
-              displayMessage(`${skillUser.name}の`, "まわりの時間が巻き戻る！");
-            },
-            act: function (skillUser) {
-              applyDamage(skillUser, skillUser.defaultStatus.HP, -1);
-            },
-          },
-        ],
-        permanentAbilities: [
-          {
-            name: "遡る時",
-            disableMessage: true,
-            act: async function (skillUser) {
-              await executeRadiantWave(skillUser);
-            },
-          },
-        ],
-        evenTurnAbilities: [
-          {
-            name: "偶数ラウンドリバース",
-            message: function (skillUser) {
-              displayMessage(`${skillUser.name}の特性により`, "リバースが 発動！");
-            },
-            act: async function (skillUser) {
-              await changeField("isReverse", 1);
-            },
-          },
-        ],
-      },
-      attackAbilities: {
-        permanentAbilities: [
-          {
-            name: "オムド変身",
-            disableMessage: true,
-            isOneTimeUse: true,
-            unavailableIf: (skillUser) => !skillUser.flags.willTransformOmudo || skillUser.flags.hasTransformed,
-            act: async function (skillUser) {
-              delete skillUser.flags.willTransformOmudo;
-              await transformTyoma(skillUser);
-            },
-          },
-        ],
-      },
-    },
-    rapu: {
-      supportAbilities: {
-        permanentAbilities: [
-          {
-            name: "混沌の化身",
-            disableMessage: true,
-            act: async function (skillUser) {
-              await executeRadiantWave(skillUser);
-            },
-          },
-        ],
-        evenTurnAbilities: [
-          {
-            act: async function (skillUser) {
-              applyHeal(skillUser, 45, true);
-            },
-          },
-        ],
-      },
-      attackAbilities: {
-        permanentAbilities: [
-          {
-            name: "ラプ変身",
-            disableMessage: true,
-            unavailableIf: (skillUser) => {
-              // turnNum管理で、直前ターンに支配対象が完全死亡してflagが付与された場合のみ変身する
-              if (!skillUser.flags.hasTransformed && skillUser.flags.rapuTransformTurn === fieldState.turnNum) {
-                // handleDeath内で支配所持者が完全死亡・亡者化(リザオやタッグ以外)した場合、すべての敵ラプに次ターン数を格納したrapuTransformTurn付与
-                // 未変身かつターン数が正確な場合に変身
-                return false;
-              } else {
-                return true;
-              }
-            },
-            act: async function (skillUser) {
-              await transformTyoma(skillUser);
-            },
-          },
-          {
-            name: "暗黒神の支配",
-            act: async function (skillUser) {
-              // 一応既存のflagをすべて削除
-              for (const party of parties) {
-                for (const monster of party) {
-                  delete monster.flags.rapuFlag;
-                }
-              }
-              // デバフ付与: 自動解除  flag付与: 判定される次ターンを格納
-              const aliveEnemies = skillUser.enemies.filter((member) => !member.flags.isDead);
-              const newTarget = aliveEnemies[Math.floor(Math.random() * aliveEnemies.length)];
-              if (newTarget) {
-                applyBuff(newTarget, { controlOfRapu: { keepOnDeath: true, durationPolicy: "roundLimited", duration: 1 } });
-                newTarget.flags.rapuFlag = fieldState.turnNum + 1;
-              }
-            },
-          },
-        ],
-      },
-    },
-    orugo: {
-      supportAbilities: {
-        permanentAbilities: [
-          {
-            name: "偽りの化身",
-            disableMessage: true,
-            act: async function (skillUser) {
-              await executeRadiantWave(skillUser);
-            },
-          },
-        ],
-      },
-      attackAbilities: {
-        abilitiesFromTurn2: [
-          {
-            name: "オルゴ変身第2形態",
-            disableMessage: true,
-            isOneTimeUse: true,
-            unavailableIf: (skillUser) => skillUser.buffs.stoned || skillUser.flags.hasTransformed,
-            act: async function (skillUser) {
-              await transformTyoma(skillUser);
-            },
-          },
-        ],
-      },
-      zombifyAct: async function (monster, zombifyActName) {
-        if (zombifyActName === "不滅の美") {
-          monster.iconSrc = "images/icons/orugoZombified.jpeg";
-          updateBattleIcons(monster);
-          displayMessage("＊「ぐははははっ！", "  おうじょうぎわの悪い やつらめ！");
-          monster.flags.orugoDeleteUnbreakableAttack = true;
-          await sleep(150);
-          applyDamage(monster, monster.defaultStatus.MP, -1, true); //MP
-        }
-      },
-      reviveNextTurnAct: async function (monster, reviveNextTurnActName) {
-        if (reviveNextTurnActName === "怨嗟のうめき") {
-          monster.skill[0] = "溶熱の儀式";
-          delete monster.flags.zombieProbability;
-          delete monster.flags.isUnAscensionable;
-          delete monster.flags.zombifyActName;
-          monster.iconSrc = "images/icons/orugoRevived.jpeg";
-          updateBattleIcons(monster);
-          displayMessage("＊「グゲゴゴゴゴゴ……。", "  許さぬ… 許さぬぞ……。");
-          applyBuff(monster, { reviveBlock: { unDispellableByRadiantWave: true } });
-          await sleep(150);
-          applyDamage(monster, monster.defaultStatus.MP, -1, true); //MP
-          applyBuff(monster, { countDown: { unDispellableByRadiantWave: true, count: 1, wait1Turn: true } });
-        }
-      },
-    },
-    esta: {
-      supportAbilities: {
-        evenTurnAbilities: [
-          {
-            act: async function (skillUser) {
-              applyHeal(skillUser, skillUser.defaultStatus.HP * 0.4);
-              await sleep(400);
-              applyHeal(skillUser, 45, true);
-            },
-          },
-        ],
-      },
-    },
-    nadoraga: {
-      afterActionAbilities: [
-        {
-          name: "領界召喚",
-          message: function (skillUser) {
-            displayMessage(`${skillUser.name}の特性`, "領界召喚 が発動！");
-          },
-          unavailableIf: (skillUser, executingSkill, executedSkills) => !executingSkill || !executingSkill.domainElement,
-          act: async function (skillUser, executingSkill) {
-            await sleep(200);
-            const buffToApply = {};
-            buffToApply[executingSkill.domainElement] = { keepOnDeath: true };
-            for (const monster of skillUser.allies) {
-              delete monster.buffs.iceDomain;
-              delete monster.buffs.thunderDomain;
-              delete monster.buffs.darkDomain;
-              delete monster.buffs.fireDomain;
-              applyBuff(monster, buffToApply);
-              await sleep(100);
-            }
-          },
-        },
-      ],
-    },
-    daguja: {
-      initialAbilities: [
-        {
-          name: "亡者の怨嗟",
-          act: function (skillUser) {
-            skillUser.flags.zombieProbability = 1;
-          },
-        },
-      ],
-    },
-    zoma: {
-      supportAbilities: {
-        evenTurnAbilities: [
-          {
-            name: "偶数ラウンドMP大回復",
-            disableMessage: true,
-            act: async function (skillUser) {
-              applyHeal(skillUser, 60, true);
-            },
-          },
-        ],
-      },
-      attackAbilities: {
-        evenTurnAbilities: [
-          {
-            name: "偶数ラウンド真いてつくはどう",
-            unavailableIf: (skillUser) => !skillUser.gear || skillUser.gear.name !== "ゾーマのローブ",
-            message: function (skillUser) {
-              displayMessage("そうびの特性により", "真・いてつくはどう が発動！");
-            },
-            act: async function (skillUser) {
-              await executeSkill(skillUser, findSkillByName("真・いてつくはどう"), null, true, true); // 状態異常check無視 封じcheck無視
-            },
-          },
-        ],
-      },
-    },
-    paradhi: {
-      initialAbilities: [
-        {
-          name: "聖騎士のよろい",
-          unavailableIf: (skillUser) => hasEnoughMonstersOfType(skillUser.allies, "ドラゴン", 2),
-          act: async function (skillUser) {
-            applyBuff(skillUser, { defUp: { strength: 1 } });
-          },
-        },
-      ],
-      followingAbilities: {
-        name: "斬撃で魔神斬り",
-        availableIf: (skillUser, executingSkill) => isDamageExistingSkill(executingSkill) && executingSkill.type === "slash",
-        getFollowingSkillName: (executingSkill) => {
-          return "魔神斬り";
-        },
-      },
-    },
-    hyadonisu: {
-      counterAbilities: [
-        {
-          name: "氷晶の加護",
-          act: async function (skillUser, counterTarget) {
-            applyHeal(skillUser, skillUser.defaultStatus.HP * 0.2);
-            await sleep(300);
-            await executeRadiantWave(skillUser);
-          },
-        },
-      ],
-    },
-    yoiyami: {
-      supportAbilities: {
-        permanentAbilities: [
-          {
-            name: "毎回マインドバリア",
-            message: function (skillUser) {
-              displayMessage(`${skillUser.name}の特性により`, "マインドバリア が発動！");
-            },
-            act: async function (skillUser) {
-              for (const monster of skillUser.allies) {
-                applyBuff(monster, { mindBarrier: { duration: 4 } });
-              }
-            },
-          },
-        ],
-      },
-      deathAbilities: [
-        {
-          name: "封印の光",
-          isOneTimeUse: true,
-          unavailableIf: (skillUser) => !skillUser.flags.perpetrator,
-          act: async function (skillUser) {
-            const skillTarget = skillUser.flags.perpetrator;
-            await executeWave(skillTarget, true, true);
-            applyBuff(skillTarget, { statusLock: {} });
-          },
-        },
-      ],
-    },
-    dhuran: {
-      supportAbilities: {
-        1: [
-          {
-            name: "強者のいげん",
-            act: async function (skillUser) {
-              for (const monster of skillUser.allies) {
-                if (monster.race.includes("悪魔")) {
-                  applyBuff(monster, { martialBarrier: { strength: 1 }, slashBarrier: { strength: 1 } });
-                } else {
-                  displayMiss(monster);
-                }
-              }
-            },
-          },
-        ],
-      },
-    },
-    tanisu: {
-      supportAbilities: {
-        1: [
-          {
-            name: "一族のいかり",
-            unavailableIf: (skillUser) => skillUser.abilities.additionalDeathAbilities.some((ability) => ability.name === "一族のいかり"),
-            act: async function (skillUser) {
-              for (const monster of skillUser.allies) {
-                if (monster.race.includes("悪魔")) {
-                  applyBuff(monster, { deathAbility: { keepOnDeath: true } });
-                  monster.abilities.additionalDeathAbilities.push({
-                    name: "一族のいかり",
-                    message: function (skillUser) {
-                      displayMessage(`${skillUser.name} がチカラつき`, "一族のいかり の効果が発動！");
-                    },
-                    ignoreSkipDeathAbilityFlag: true, //毒 反射 供物でも実行
-                    act: async function (skillUser) {
-                      for (const monster of skillUser.allies) {
-                        if (!monster.flags.isDead && monster.race.includes("悪魔")) {
-                          applyBuff(monster, { baiki: { strength: 1 } });
-                          await sleep(150);
-                          applyBuff(monster, { defUp: { strength: 1 } });
-                          await sleep(150);
-                          applyBuff(monster, { spdUp: { strength: 1 } });
-                          await sleep(150);
-                          applyBuff(monster, { intUp: { strength: 1 } });
-                          await sleep(150);
-                        }
-                      }
-                    },
-                  });
-                } else {
-                  displayMiss(skillUser);
-                }
-              }
-            },
-          },
-        ],
-      },
-      attackAbilities: {
-        1: [
-          {
-            name: "禁忌の封印",
-            message: function (skillUser) {
-              displayMessage("特性により", "禁忌の封印 が発動！");
-            },
-            act: async function (skillUser) {
-              for (const monster of skillUser.allies) {
-                if (monster.race.includes("悪魔")) {
-                  // damageには自動的に、spdMultiplierには+0.5  tabooSeal所持時は0.5を引いて無効化
-                  applyBuff(monster, { tabooSeal: { keepOnDeath: true, strength: -0.5 }, internalSpdUp: { keepOnDeath: true, strength: 0.5 } });
-                } else {
-                  displayMiss(skillUser);
-                }
-              }
-            },
-          },
-        ],
-      },
-      afterActionAbilities: [
-        {
-          name: "魔の心臓",
-          isOneTimeUse: true,
-          unavailableIf: (skillUser, executingSkill, executedSkills) => !executingSkill || executingSkill.type !== "martial",
-          act: async function (skillUser, executingSkill, executedSkills) {
-            for (const monster of skillUser.allies) {
-              if (monster.race.includes("悪魔")) {
-                applyBuff(monster, { autoRevive: { keepOnDeath: true, strength: 0.5 } });
-              } else {
-                displayMiss(skillUser);
-              }
-            }
-          },
-        },
-      ],
-      afterActionHealAbilities: [
-        {
-          name: "超回復",
-          act: async function (skillUser) {
-            applyHeal(skillUser, skillUser.defaultStatus.HP * 0.2);
-          },
-        },
-      ],
-    },
-    rogos: {
-      initialAbilities: [
-        {
-          name: "偽神の威光付与",
-          unavailableIf: (skillUser) => skillUser.abilities.supportAbilities.additionalPermanentAbilities.some((ability) => ability.name === "偽神の威光実行"),
-          act: async function (skillUser) {
-            for (const monster of skillUser.allies) {
-              if (monster.race.includes("悪魔")) {
-                applyBuff(monster, { autoRadiantWave: { durationPolicy: "roundLimited", duration: 3 } });
-                monster.abilities.supportAbilities.additionalPermanentAbilities.push({
-                  name: "偽神の威光実行",
-                  message: function (skillUser) {
-                    displayMessage("偽神の威光の", "効果が発動！");
-                  },
-                  unavailableIf: (skillUser, executingSkill, executedSkills) => !skillUser.buffs.hasOwnProperty("autoRadiantWave"),
-                  act: async function (skillUser) {
-                    await executeRadiantWave(skillUser);
-                  },
-                });
-              }
-            }
-          },
-        },
-      ],
-      supportAbilities: {
-        permanentAbilities: [
-          {
-            name: "奈落の衣",
-            act: async function (skillUser) {
-              if (hasAbnormality(skillUser)) {
-                displayMiss(skillUser);
-              } else {
-                applyBuff(skillUser, { protection: { divineDispellable: true, strength: 0.5, durationPolicy: "roundLimited", duration: 1 } });
-              }
-            },
-          },
-        ],
-      },
-    },
-    magesu: {
-      supportAbilities: {
-        1: [
-          {
-            name: "道化の舞踏",
-            act: async function (skillUser) {
-              for (const monster of skillUser.allies) {
-                if (monster.race.includes("悪魔")) {
-                  applyBuff(monster, { lightResistance: { strength: 1 } });
-                } else {
-                  displayMiss(monster);
-                }
-              }
-              for (const monster of skillUser.allies) {
-                if (monster.race.includes("悪魔")) {
-                  applyBuff(monster, { dodgeBuff: { strength: 0.5 } });
-                } else {
-                  displayMiss(monster);
-                }
-              }
-              for (const monster of skillUser.allies) {
-                if (monster.race.includes("悪魔")) {
-                  applyBuff(monster, { intUp: { strength: 1 } });
-                } else {
-                  displayMiss(monster);
-                }
-              }
-            },
-          },
-          {
-            name: "デビルバーハ",
-            act: async function (skillUser) {
-              for (const monster of skillUser.allies) {
-                if (monster.race.includes("悪魔")) {
-                  applyBuff(monster, { breathBarrier: { strength: 2 } });
-                } else {
-                  displayMiss(monster);
-                }
-              }
-            },
-          },
-        ],
-      },
-      deathAbilities: [
-        {
-          name: "道化のさいご",
-          isOneTimeUse: true,
-          act: async function (skillUser) {
-            for (const monster of skillUser.enemies) {
-              applyBuff(monster, { spellBarrier: { strength: -1, probability: 0.55 } });
-            }
-          },
-        },
-      ],
-    },
-    tseru: {
-      supportAbilities: {
-        1: [
-          {
-            name: "魔女のベール",
-            act: async function (skillUser) {
-              for (const monster of skillUser.allies) {
-                if (monster.race.includes("悪魔")) {
-                  applyBuff(monster, { slashBarrier: { strength: 1 }, paralyzeBarrier: { duration: 3 } });
-                } else {
-                  displayMiss(monster);
-                }
-              }
-            },
-          },
-        ],
-      },
-      followingAbilities: {
-        name: "悪魔衆の踊り",
-        availableIf: (skillUser, executingSkill) => isDamageExistingSkill(executingSkill) && executingSkill.type === "dance" && hasEnoughMonstersOfType(skillUser.allies, "悪魔", 4),
-        getFollowingSkillName: (executingSkill) => {
-          return "ディバインフェザー";
-        },
-      },
-    },
-    mudo: {
-      counterAbilities: [
-        {
-          name: "ねむりボディ",
-          act: async function (skillUser, counterTarget) {
-            applyBuff(counterTarget, { asleep: { probability: 0.562 } }, skillUser);
-          },
-        },
-      ],
-    },
-    jaha: {
-      reviveAct: async function (monster, buffName) {
-        if (buffName === "復讐の闘志") {
-          applyBuff(monster, { baiki: { strength: 1 }, defUp: { strength: 1 }, spdUp: { strength: 1 }, intUp: { strength: 1 } });
-          if (Math.random() < 0.72) {
-            applyBuff(monster, { autoRevive: { keepOnDeath: true, divineDispellable: true, strength: 1, act: "復讐の闘志" } });
-          }
-        }
-      },
-    },
-    iburu: {
-      initialAbilities: [
-        {
-          name: "悪夢の再生",
-          disableMessage: true,
-          act: async function (skillUser) {
-            for (const monster of skillUser.allies) {
-              if (monster.race.includes("悪魔") && !monster.abilities.reviveAct) {
-                applyBuff(monster, { autoRevive: { keepOnDeath: true, divineDispellable: true, strength: 0.5, act: "悪夢の再生" } });
-                monster.abilities.reviveAct = async function (monster, buffName) {
-                  if (buffName === "悪夢の再生") {
-                    applyBuff(monster, { iburuSpdUp: { strength: 0.5 } });
-                  }
-                };
-              }
-            }
-          },
-        },
-      ],
-    },
-    iburuNew: {
-      initialAbilities: [
-        {
-          name: "悪夢の再生",
-          disableMessage: true,
-          act: async function (skillUser) {
-            for (const monster of skillUser.allies) {
-              if (monster.race.includes("悪魔") && !monster.abilities.reviveAct) {
-                applyBuff(monster, { autoRevive: { keepOnDeath: true, divineDispellable: true, strength: 0.5, act: "悪夢の再生" } });
-                monster.abilities.reviveAct = async function (monster, buffName) {
-                  if (buffName === "悪夢の再生") {
-                    applyBuff(monster, { iburuSpdUp: { strength: 0.5 } });
-                  }
-                };
-              }
-            }
-          },
-        },
-        {
-          name: "いきなり悪魔系にマインドバリア",
-          disableMessage: true,
-          act: async function (skillUser) {
-            for (const monster of skillUser.allies) {
-              if (monster.race.includes("悪魔")) {
-                applyBuff(monster, { mindBarrier: { duration: 3 } });
-              }
-            }
-          },
-        },
-      ],
-      followingAbilities: {
-        name: "悪魔衆の誘い",
-        availableIf: (skillUser, executingSkill) => !executingSkill.order && executingSkill.type === "martial" && hasEnoughMonstersOfType(skillUser.allies, "悪魔", 5),
-        getFollowingSkillName: (executingSkill) => {
-          return "イブールの誘い";
-        },
-      },
-    },
-    raio: {
-      deathAbilities: [
-        {
-          name: "ラストハザード",
-          message: function (skillUser) {
-            displayMessage(`${skillUser.name}の`, "ラストハザード！");
-          },
-          isOneTimeUse: true,
-          act: async function (skillUser) {
-            for (const tempTarget of skillUser.enemies) {
-              let skillTarget = tempTarget;
-              if (skillTarget.flags.hasSubstitute) {
-                skillTarget = parties.flat().find((monster) => monster.monsterId === skillTarget.flags.hasSubstitute.targetMonsterId);
-              }
-              applyBuff(skillTarget, { maso: { maxDepth: 3 } });
-              await sleep(100);
-            }
-          },
-        },
-      ],
-    },
-    cursedgreatwalrus: {
-      deathAbilities: [
-        {
-          name: "ラストハザード",
-          message: function (skillUser) {
-            displayMessage(`${skillUser.name}の`, "ラストハザード！");
-          },
-          isOneTimeUse: true,
-          act: async function (skillUser) {
-            for (const tempTarget of skillUser.enemies) {
-              let skillTarget = tempTarget;
-              if (skillTarget.flags.hasSubstitute) {
-                skillTarget = parties.flat().find((monster) => monster.monsterId === skillTarget.flags.hasSubstitute.targetMonsterId);
-              }
-              applyBuff(skillTarget, { maso: { maxDepth: 3 } });
-              await sleep(100);
-            }
-          },
-        },
-      ],
-    },
-    munbaba: {
-      reviveAct: async function (monster, buffName) {
-        if (buffName === "神授のチカラ") {
-          applyBuff(monster, { baiki: { strength: 1 }, defUp: { strength: 1 }, spellBarrier: { strength: 1 } });
-          if (Math.random() < 0.72) {
-            applyBuff(monster, { autoRevive: { keepOnDeath: true, divineDispellable: true, strength: 1, act: "神授のチカラ" } });
-          }
-        }
-      },
-      counterAbilities: [
-        {
-          name: "はんげきのゆきだま",
-          act: async function (skillUser, counterTarget) {
-            await executeSkill(skillUser, findSkillByName("はんげきのゆきだま1発目"), counterTarget, true, false); // 状態異常check無視
-          },
-        },
-      ],
-    },
-    ketosu: {
-      supportAbilities: {
-        evenTurnAbilities: [
-          {
-            name: "おおぞらの加護",
-            act: async function (skillUser) {
-              applyHeal(skillUser, skillUser.defaultStatus.MP, true);
-            },
-          },
-        ],
-        4: [
-          {
-            name: "光の覚醒",
-            act: async function (skillUser) {
-              applyBuff(skillUser, { internalDefUp: { keepOnDeath: true, strength: 2 } });
-              await sleep(100);
-              applyBuff(skillUser, { lightBreak: { keepOnDeath: true, strength: 1, iconSrc: "lightBreakBoost" } });
-            },
-          },
-        ],
-      },
-    },
-    rubis: {
-      initialAbilities: [
-        {
-          name: "光の痕跡",
-          act: async function (skillUser) {
-            for (const monster of skillUser.allies) {
-              applyBuff(monster, { lightBreak: { divineDispellable: true, durationPolicy: "roundLimited", duration: 2, strength: 1, iconSrc: "lightBreakBoost" } }); //本来は2R行動後に解除
-            }
-          },
-        },
-        {
-          name: "せいなるまもり",
-          unavailableIf: (skillUser) => countRubisTarget(skillUser.allies) < 3,
-          act: async function (skillUser) {
-            const buff =
-              countRubisTarget(skillUser.allies) > 4
-                ? { protection: { strength: 0.3, duration: 100000, noCrimsonMist: true }, isUnbreakable: { keepOnDeath: true, name: "くじけぬ心" } }
-                : { protection: { strength: 0.3, duration: 100000, noCrimsonMist: true } };
-            for (const monster of skillUser.allies) {
-              if (isRubisTarget(monster)) {
-                applyBuff(monster, buff);
-              }
-            }
-          },
-        },
-      ],
-      supportAbilities: {
-        permanentAbilities: [
-          {
-            name: "ルビスの加護",
-            act: async function (skillUser) {
-              const aliveAllies = skillUser.aliveAllies;
-              if (aliveAllies.length > 0) {
-                const times = countRubisTarget(skillUser.allies) > 4 ? 3 : 1;
-                for (let i = 0; i < times; i++) {
-                  const randomTarget = aliveAllies[Math.floor(Math.random() * aliveAllies.length)];
-                  applyBuff(randomTarget, { powerCharge: { strength: 1.3 }, manaBoost: { strength: 1.3 } });
-                  await sleep(100);
-                }
-              }
-            },
-          },
-        ],
-      },
-      afterActionHealAbilities: [
-        {
-          name: "自動MP超回復",
-          act: async function (skillUser) {
-            applyHeal(skillUser, skillUser.defaultStatus.MP * 0.15, true);
-          },
-        },
-      ],
-    },
-    omega: {
-      attackAbilities: {
-        permanentAbilities: [
-          {
-            name: "古代兵器",
-            unavailableIf: (skillUser) => fieldState.turnNum < 3 || Math.random() < 0.34,
-            act: async function (skillUser) {
-              await executeSkill(skillUser, findSkillByName("はどうほう"), null, true, false); // 状態異常check無視 封じcheck有効
-            },
-          },
-        ],
-      },
-    },
-    ankoku: {
-      supportAbilities: {
-        permanentAbilities: [
-          {
-            name: "毎回リビルド",
-            act: async function (skillUser) {
-              applyHeal(skillUser, skillUser.defaultStatus.HP * 0.5);
-              await sleep(100);
-              applyBuff(skillUser, { defUp: { strength: 2, probability: 0.5 } });
-            },
-          },
-          {
-            name: "ビルドアーマー",
-            unavailableIf: (skillUser) => skillUser.buffs.internalDefUp && skillUser.buffs.internalDefUp.strength === 1.8,
-            act: async function (skillUser) {
-              let newStrength;
-              if (fieldState.turnNum < 3) {
-                newStrength = 0.3;
-              } else if (fieldState.turnNum > 4) {
-                newStrength = 1.8;
-              } else {
-                newStrength = 0.8;
-              }
-              applyBuff(skillUser, { internalDefUp: { keepOnDeath: true, strength: newStrength } });
-            },
-          },
-        ],
-        evenTurnAbilities: [
-          {
-            name: "防魔の鼓動",
-            act: async function (skillUser) {
-              for (const monster of skillUser.allies) {
-                applyBuff(monster, { spellBarrier: { strength: 1 } });
-                await sleep(100);
-              }
-            },
-          },
-        ],
-        3: [
-          {
-            disableMessage: true,
-            act: async function (skillUser) {
-              for (let i = 0; i < skillUser.skill.length; i++) {
-                if (skillUser.skill[i] === "暗黒しょうへき") {
-                  skillUser.skill[i] = "グランドショット";
-                }
-              }
-            },
-          },
-        ],
-      },
-    },
-    natsukusha: {
-      afterActionHealAbilities: [
-        {
-          name: "自動MP回復",
-          act: async function (skillUser) {
-            applyHeal(skillUser, skillUser.defaultStatus.MP * 0.05, true);
-          },
-        },
-      ],
-    },
-    rizu: {
-      initialAbilities: [
-        {
-          name: "悪魔衆の氷雪",
-          act: async function (skillUser) {
-            if (hasEnoughMonstersOfType(skillUser.allies, "悪魔", 4)) {
-              applyBuff(skillUser, { iceBreak: { keepOnDeath: true, strength: 1 }, rizuIceBuff: { duration: 3 } });
-            }
-          },
-        },
-      ],
-      afterActionHealAbilities: [
-        {
-          name: "自動MP大回復",
-          act: async function (skillUser) {
-            applyHeal(skillUser, skillUser.defaultStatus.MP * 0.1, true);
-          },
-        },
-      ],
-    },
-    bigface: {
-      afterActionHealAbilities: [
-        {
-          name: "自動HP回復",
-          act: async function (skillUser) {
-            applyHeal(skillUser, skillUser.defaultStatus.HP * 0.05);
-          },
-        },
-      ],
-    },
-    azu: {
-      initialAbilities: [
-        {
-          name: "獣衆の進撃",
-          unavailableIf: (skillUser) => !hasEnoughMonstersOfType(skillUser.allies, "魔獣", 5),
-          act: async function (skillUser) {
-            for (const monster of skillUser.allies) {
-              if (monster.race.includes("魔獣") && !monster.buffs.aiExtraAttacks) {
-                applyBuff(monster, { aiExtraAttacks: { keepOnDeath: true, strength: 1 } });
-              }
-            }
-          },
-        },
-      ],
-      supportAbilities: {
-        permanentAbilities: [
-          {
-            name: "一族の爪牙",
-            act: async function (skillUser) {
-              for (const monster of skillUser.allies) {
-                if (monster.race.includes("魔獣")) {
-                  applyBuff(monster, { speedBasedAttack: { keepOnDeath: true, durationPolicy: "roundLimited", duration: 1 } });
-                  await sleep(150);
-                } else {
-                  displayMiss(monster);
-                }
-              }
-            },
-          },
-        ],
-      },
-    },
-    gorago: {
-      initialAbilities: [
-        {
-          name: "一族のほこり",
-          act: async function (skillUser) {
-            for (const monster of skillUser.allies) {
-              if (monster.race.includes("魔獣")) {
-                applyBuff(monster, { goragoAtk: { strength: 0.15 } });
-                applyBuff(monster, { goragoSpd: { strength: 0.15 } });
-              }
-            }
-          },
-        },
-      ],
-      supportAbilities: {
-        1: [
-          {
-            name: "孤高の獣",
-            act: async function (skillUser) {
-              for (const monster of skillUser.allies) {
-                if (monster.monsterId === skillUser.monsterId) {
-                  continue;
-                } else if (monster.race.includes("魔獣") && !monster.abilities.additionalDeathAbilities.some((ability) => ability.name === "孤高の獣発動")) {
-                  applyBuff(monster, { deathAbility: { keepOnDeath: true } });
-                  monster.abilities.additionalDeathAbilities.push({
-                    name: "孤高の獣発動",
-                    isOneTimeUse: true,
-                    ignoreSkipDeathAbilityFlag: true, //毒 反射 供物でも実行
-                    message: function (skillUser) {
-                      displayMessage(`${skillUser.name} がチカラつき`, "孤高の獣 の効果が発動！");
-                    },
-                    unavailableIf: (skillUser) => skillUser.allies.find((monster) => monster.name === "ヘルゴラゴ" && !monster.flags.isDead && !monster.flags.isZombie) === undefined,
-                    act: async function (skillUser) {
-                      const targetMonsters = skillUser.allies.filter((monster) => monster.name === "ヘルゴラゴ" && !monster.flags.isDead && !monster.flags.isZombie);
-                      for (const helgorago of targetMonsters) {
-                        if (!helgorago.buffs.powerCharge) {
-                          applyBuff(helgorago, { powerCharge: { strength: 1.5 } });
-                        } else {
-                          const newStrength = Math.min(helgorago.buffs.powerCharge.strength + 0.5, 3);
-                          applyBuff(helgorago, { powerCharge: { strength: newStrength } });
-                        }
-                      }
-                    },
-                  });
-                } else {
-                  displayMiss(skillUser);
-                }
-              }
-            },
-          },
-        ],
-        permanentAbilities: [
-          {
-            name: "孤高の獣光の洗礼部分",
-            disableMessage: true,
-            act: async function (skillUser) {
-              await executeRadiantWave(skillUser);
-            },
-          },
-        ],
-      },
-    },
-    tenkai: {
-      initialAbilities: [
-        {
-          name: "獣衆の保護踊り",
-          disableMessage: true,
-          act: async function (skillUser) {
-            for (const monster of skillUser.allies) {
-              if (monster.race.includes("魔獣")) {
-                monster.attribute.additionalPermanentBuffs.danceEvasion = { unDispellable: true, duration: 0 };
-              }
-            }
-          },
-        },
-      ],
-      supportAbilities: {
-        1: [
-          {
-            name: "獣衆の速攻・天",
-            unavailableIf: (skillUser) => !hasEnoughMonstersOfType(skillUser.allies, "魔獣", 5),
-            act: async function (skillUser) {
-              for (const monster of skillUser.allies) {
-                if (monster.race.includes("魔獣")) {
-                  applyBuff(monster, { spdUp: { keepOnDeath: true, strength: 1 } });
-                  await sleep(150);
-                }
-              }
-            },
-          },
-        ],
-      },
-    },
-    reopa: {
-      supportAbilities: {
-        permanentAbilities: [
-          {
-            name: "自然治癒",
-            disableMessage: true,
-            act: async function (skillUser) {
-              await executeRadiantWave(skillUser);
-            },
-          },
-        ],
-        evenTurnAbilities: [
-          {
-            name: "群れのチカラ",
-            unavailableIf: (skillUser) => !hasEnoughMonstersOfType(skillUser.allies, "魔獣", 4),
-            act: function (skillUser) {
-              applyBuff(skillUser, { alwaysCrit: { unDispellable: true, durationPolicy: "roundLimited", duration: 1 } });
-            },
-          },
-        ],
-      },
-    },
-    nijiku: {
-      supportAbilities: {
-        permanentAbilities: [
-          {
-            name: "七色の魔力",
-            disableMessage: true,
-            act: async function (skillUser) {
-              await executeRadiantWave(skillUser);
-            },
-          },
-        ],
-        1: [
-          {
-            name: "獣衆の速攻",
-            unavailableIf: (skillUser) => !hasEnoughMonstersOfType(skillUser.allies, "魔獣", 5),
-            act: async function (skillUser) {
-              for (const monster of skillUser.allies) {
-                if (monster.race.includes("魔獣")) {
-                  applyBuff(monster, { spdUp: { strength: 1 } });
-                }
-              }
-            },
-          },
-          {
-            name: "虹のベール",
-            act: async function (skillUser) {
-              applyBuff(skillUser, { spdUp: { strength: 1 } });
-              for (const monster of skillUser.allies) {
-                applyBuff(monster, { confusionBarrier: { duration: 3 } });
-                await sleep(150);
-              }
-            },
-          },
-        ],
-      },
-      afterActionHealAbilities: [
-        {
-          name: "七色の魔力",
-          act: async function (skillUser) {
-            applyHeal(skillUser, 100, true);
-          },
-        },
-      ],
-    },
-    antbear: {
-      followingAbilities: {
-        name: "体技攻撃でなめまわし",
-        availableIf: (skillUser, executingSkill) => isDamageExistingSkill(executingSkill) && executingSkill.type === "martial",
-        getFollowingSkillName: (executingSkill) => {
-          return "なめまわし";
-        },
-      },
-    },
-    goddess: {
-      initialAbilities: [
-        {
-          name: "スラ・ライトメタルガード",
-          act: async function (skillUser) {
-            for (const monster of skillUser.allies) {
-              if (monster.race.includes("スライム")) {
-                applyBuff(monster, { goddessLightMetal: { keepOnDeath: true, strength: 0.75 }, mpCostMultiplier: { strength: 1.2, keepOnDeath: true } });
-              }
-            }
-          },
-        },
-      ],
-      supportAbilities: {
-        evenTurnAbilities: [
-          {
-            name: "あふれる光",
-            act: async function (skillUser) {
-              applyHeal(skillUser, 45, true);
-            },
-          },
-        ],
-        permanentAbilities: [
-          {
-            name: "一族のきずな",
-            act: async function (skillUser) {
-              for (const monster of skillUser.allies) {
-                if (monster.race.includes("スライム")) {
-                  applyBuff(monster, { goddessDefUp: { strength: 0.4 } });
-                  await sleep(150);
-                  applyBuff(monster, { continuousMPHealing: { strength: 0.2, durationPolicy: "roundLimited", duration: 3 } });
-                }
-              }
-            },
-          },
-        ],
-      },
-    },
-    surahero: {
-      supportAbilities: {
-        1: [
-          {
-            name: "スライムの守り手",
-            act: async function (skillUser) {
-              if (hasEnoughMonstersOfType(skillUser.allies, "スライム", 5)) {
-                for (const monster of skillUser.allies) {
-                  applyBuff(monster, { defUp: { strength: 1 } });
-                  await sleep(150);
-                  applyBuff(monster, { martialBarrier: { strength: 1 } });
-                  await sleep(150);
-                }
-              } else {
-                for (const monster of skillUser.allies) {
-                  applyBuff(monster, { defUp: { strength: 1 } });
-                  await sleep(150);
-                }
-              }
-            },
-          },
-          {
-            name: "孤高の使命",
-            unavailableIf: (skillUser) => hasEnoughMonstersOfType(skillUser.allies, "スライム", 3),
-            act: async function (skillUser) {
-              applyBuff(skillUser, { goddessDefUp: { strength: 0.2, iconSrc: "heroDefUp" } });
-            },
-          },
-        ],
-      },
-    },
-    suragirl: {
-      initialAbilities: [
-        {
-          name: "スライダーヒール",
-          act: async function (skillUser) {
-            for (const monster of skillUser.allies) {
-              if (monster.race.includes("スライム")) {
-                applyBuff(monster, { continuousHealing: { strength: 275 } });
-              }
-            }
-          },
-        },
-      ],
-      supportAbilities: {
-        permanentAbilities: [
-          {
-            name: "オートリペア",
-            disableMessage: true,
-            act: async function (skillUser) {
-              await executeRadiantWave(skillUser);
-            },
-          },
-        ],
-      },
-    },
-    surabura: {
-      initialAbilities: [
-        {
-          name: "空の要塞",
-          act: async function (skillUser) {
-            if (hasEnoughMonstersOfType(skillUser.allies, "スライム", 3)) {
-              applyBuff(skillUser, { spellReflection: { strength: 1, duration: 3, unDispellable: true, durationPolicy: "roundLimited" } });
-            }
-          },
-        },
-      ],
-      supportAbilities: {
-        1: [
-          {
-            name: "スライムのとばり",
-            unavailableIf: (skillUser) => !hasEnoughMonstersOfType(skillUser.allies, "スライム", 3),
-            act: async function (skillUser) {
-              if (hasEnoughMonstersOfType(skillUser.allies, "スライム", 5)) {
-                for (const monster of skillUser.allies) {
-                  if (monster.race.includes("スライム")) {
-                    applyBuff(monster, { spellBarrier: { strength: 2 } });
-                    await sleep(150);
-                  }
-                }
-              } else {
-                for (const monster of skillUser.allies) {
-                  if (monster.race.includes("スライム")) {
-                    applyBuff(monster, { spellBarrier: { strength: 1 } });
-                    await sleep(150);
-                  }
-                }
-              }
-            },
-          },
-        ],
-        3: [
-          {
-            name: "ハイパーチャージ",
-            act: async function (skillUser) {
-              applyHeal(skillUser, skillUser.defaultStatus.MP, true);
-            },
-          },
-        ],
-      },
-    },
-    haguki: {
-      supportAbilities: {
-        evenTurnAbilities: [
-          {
-            name: "あふれる光",
-            act: async function (skillUser) {
-              applyHeal(skillUser, 45, true);
-            },
-          },
-          {
-            name: "一族のいしん",
-            act: async function (skillUser) {
-              for (const monster of skillUser.allies) {
-                if (monster.race.includes("スライム")) {
-                  applyBuff(monster, { powerCharge: { strength: 1.2 } });
-                  await sleep(150);
-                  applyBuff(monster, { manaBoost: { strength: 1.2 } });
-                  await sleep(150);
-                  applyBuff(monster, { baiki: { strength: 1 } });
-                  await sleep(150);
-                  applyBuff(monster, { defUp: { strength: 1 } });
-                  await sleep(150);
-                  applyBuff(monster, { intUp: { strength: 1 } });
-                  await sleep(150);
-                }
-              }
-            },
-          },
-        ],
-        permanentAbilities: [
-          {
-            name: "ロイヤルのかがやき",
-            unavailableIf: (skillUser) => !hasEnoughMonstersOfType(skillUser.allies, "スライム", 5),
-            act: async function (skillUser) {
-              for (const monster of skillUser.allies) {
-                applyBuff(monster, { confusionBarrier: { duration: 4 } });
-                await sleep(150);
-                applyBuff(monster, { mindBarrier: { duration: 4 } });
-                await sleep(150);
-              }
-            },
-          },
-        ],
-      },
-      afterActionAbilities: [
-        {
-          name: "王のつとめ",
-          unavailableIf: (skillUser, executingSkill, executedSkills) => !executingSkill || executingSkill.type !== "spell" || !hasEnoughMonstersOfType(skillUser.allies, "スライム", 5),
-          act: async function (skillUser, executingSkill, executedSkills) {
-            applySubstitute(skillUser, null, true);
-          },
-        },
-      ],
-    },
-    dorameta: {
-      afterActionHealAbilities: [
-        {
-          name: "自動MP回復",
-          act: async function (skillUser) {
-            applyHeal(skillUser, skillUser.defaultStatus.MP * 0.05, true);
-          },
-        },
-      ],
-    },
-    matter: {
-      supportAbilities: {
-        permanentAbilities: [
-          {
-            name: "一族のまもり",
-            act: async function (skillUser) {
-              for (const monster of skillUser.allies) {
-                if (monster.race.includes("物質")) {
-                  applyBuff(monster, { sacredBarrier: { duration: 1, durationPolicy: "roundLimited" } });
-                  await sleep(100);
-                  applyBuff(monster, { protection: { strength: 0.2, durationPolicy: "roundLimited", duration: 1, noCrimsonMist: true } });
-                  await sleep(100);
-                }
-              }
-            },
-          },
-        ],
-        1: [
-          {
-            name: "起爆装置",
-            unavailableIf: (skillUser) => skillUser.abilities.additionalDeathAbilities.some((ability) => ability.name === "起爆装置爆発"),
-            act: async function (skillUser) {
-              for (const monster of skillUser.allies) {
-                if (monster.race.includes("物質")) {
-                  applyBuff(monster, { deathAbility: { keepOnDeath: true } });
-                  monster.abilities.additionalDeathAbilities.push({
-                    name: "起爆装置爆発", //リザオ 毒 (反射供物も？)は爆発しない
-                    message: function (skillUser) {
-                      displayMessage(`${skillUser.name}は`, "爆発した！");
-                    },
-                    act: async function (skillUser) {
-                      await executeSkill(skillUser, findSkillByName("起爆装置"), null, true, true); // 一応状態異常・封じ両方無視
-                    },
-                  });
-                } else {
-                  displayMiss(skillUser);
-                }
-              }
-            },
-          },
-          {
-            name: "いきなり斬撃よそく",
-            message: function (skillUser) {
-              displayMessage(`${skillUser.name}の`, "斬撃よそく！");
-            },
-            act: async function (skillUser) {
-              applyBuff(skillUser, { slashReflection: { strength: 1.5, duration: 1, durationPolicy: "roundLimited", unDispellable: true, dispellableByAbnormality: true } });
-            },
-          },
-        ],
-        3: [
-          {
-            name: "せん滅指令",
-            act: async function (skillUser) {
-              for (const monster of skillUser.allies) {
-                if (monster.race.includes("物質")) {
-                  applyBuff(monster, { powerCharge: { strength: 2 } });
-                  await sleep(150);
-                }
-              }
-            },
-          },
-          {
-            name: "ハイパーチャージ",
-            act: async function (skillUser) {
-              applyHeal(skillUser, skillUser.defaultStatus.MP, true);
-            },
-          },
-        ],
-        6: [
-          {
-            name: "せん滅指令",
-            act: async function (skillUser) {
-              for (const monster of skillUser.allies) {
-                if (monster.race.includes("物質")) {
-                  applyBuff(monster, { powerCharge: { strength: 2 } });
-                  await sleep(150);
-                }
-              }
-            },
-          },
-        ],
-        9: [
-          {
-            name: "せん滅指令",
-            act: async function (skillUser) {
-              for (const monster of skillUser.allies) {
-                if (monster.race.includes("物質")) {
-                  applyBuff(monster, { powerCharge: { strength: 2 } });
-                  await sleep(150);
-                }
-              }
-            },
-          },
-        ],
-      },
-      afterActionHealAbilities: [
-        {
-          name: "超回復",
-          act: async function (skillUser) {
-            applyHeal(skillUser, skillUser.defaultStatus.HP * 0.2);
-          },
-        },
-      ],
-    },
-    weapon: {
-      supportAbilities: {
-        permanentAbilities: [
-          {
-            name: "ブーストアップ",
-            act: async function (skillUser) {
-              for (const monster of skillUser.allies) {
-                if (monster.race.includes("物質")) {
-                  applyBuff(monster, { spdUp: { strength: 1 } });
-                  await sleep(150);
-                }
-              }
-            },
-          },
-          {
-            name: "一族のつるぎ",
-            act: async function (skillUser) {
-              const buffStrength = fieldState.turnNum > 2 ? 0.4 : 0.2;
-              for (const monster of skillUser.allies) {
-                if (monster.race.includes("物質")) {
-                  applyBuff(monster, { weaponBuff: { strength: buffStrength, unDispellable: true, durationPolicy: "roundLimited", duration: 1 } });
-                }
-              }
-            },
-          },
-        ],
-      },
-    },
-    hellclouder: {
-      initialAttackAbilities: [
-        {
-          name: "退廃のかぜ",
-          disableMessage: true,
-          unavailableIf: (skillUser) => !hasEnoughMonstersOfType(skillUser.allies, "物質", 5),
-          act: async function (skillUser) {
-            for (const monster of skillUser.enemies) {
-              applyBuff(monster, { hellclouderDebuff: { keepOnDeath: true, durationPolicy: "roundLimited", duration: 1 } }); // タッグ・リザオ等でも解除不可 亡者にも有効
-              await sleep(150);
-            }
-          },
-        },
-      ],
-      supportAbilities: {
-        evenTurnAbilities: [
-          {
-            name: "ウェザーアーマー",
-            act: async function (skillUser) {
-              for (const monster of skillUser.allies) {
-                if (monster.race.includes("物質")) {
-                  applyBuff(monster, { spellBarrier: { strength: 1 } });
-                  await sleep(100);
-                  applyBuff(monster, { martialBarrier: { strength: 1 } });
-                  await sleep(100);
-                }
-              }
-            },
-          },
-        ],
-      },
-    },
-    castle: {
-      supportAbilities: {
-        permanentAbilities: [
-          {
-            name: "物質衆のよろい",
-            unavailableIf: (skillUser) => !hasEnoughMonstersOfType(skillUser.allies, "物質", 3),
-            act: async function (skillUser) {
-              for (const monster of skillUser.allies) {
-                if (monster.race.includes("物質")) {
-                  applyBuff(monster, { castleDefUp: { strength: 0.3 } });
-                  await sleep(100);
-                }
-              }
-            },
-          },
-        ],
-      },
-    },
-
-    golem: {
-      initialAbilities: [
-        {
-          name: "物質衆のまもり",
-          act: async function (skillUser) {
-            if (hasEnoughMonstersOfType(skillUser.allies, "物質", 4)) {
-              applyBuff(skillUser, { martialBarrier: { strength: 2 } });
-            } else {
-              applyBuff(skillUser, { martialBarrier: { strength: 1 } });
-            }
-          },
-        },
-      ],
-      afterActionHealAbilities: [
-        {
-          name: "超回復",
-          act: async function (skillUser) {
-            applyHeal(skillUser, skillUser.defaultStatus.HP * 0.2);
-          },
-        },
-      ],
-    },
-    kinmimi: {
-      deathAbilities: [
-        {
-          name: "ふくしゅうの呪い",
-          unavailableIf: (skillUser) => isPartyWipedOut(skillUser.allies),
-          finalAbility: true,
-          isOneTimeUse: true,
-          act: async function (skillUser) {
-            for (const monster of skillUser.allies) {
-              if (Math.random() < 0.23) {
-                await reviveMonster(monster, 0.25, false, true); // 間隔skip
-              } else {
-                displayMiss(monster);
-              }
-            }
-            await sleep(440);
-          },
-        },
-      ],
-    },
-    dirtydoll: {
-      deathAbilities: [
-        {
-          name: "ふくしゅうの呪い",
-          unavailableIf: (skillUser) => isPartyWipedOut(skillUser.allies),
-          finalAbility: true,
-          isOneTimeUse: true,
-          act: async function (skillUser) {
-            for (const monster of skillUser.allies) {
-              if (Math.random() < 0.23) {
-                await reviveMonster(monster, 0.25, false, true); // 間隔skip
-              } else {
-                displayMiss(monster);
-              }
-            }
-            await sleep(440);
-          },
-        },
-      ],
-    },
-    poseidon: {
-      supportAbilities: {
-        evenTurnAbilities: [
-          {
-            name: "あまつゆのカーテン",
-            act: async function (skillUser) {
-              for (const monster of skillUser.allies) {
-                if (monster.race.includes("自然")) {
-                  applyBuff(monster, { slashBarrier: { strength: 1 } });
-                  await sleep(150);
-                  applyBuff(monster, { continuousMPHealing: { strength: 0.15, durationPolicy: "roundLimited", duration: 1 } }); //Lv100: 67,69/490 61,64/432（実はLv依存・Lv20:4%前後）
-                }
-              }
-            },
-          },
-        ],
-        1: [
-          {
-            name: "原始の活力",
-            disableMessage: true,
-            unavailableIf: (skillUser) => skillUser.abilities.additionalAfterActionAbilities.some((ability) => ability.name === "原始の活力"),
-            act: async function (skillUser) {
-              for (const monster of skillUser.allies) {
-                if (monster.race.includes("自然")) {
-                  monster.abilities.additionalAfterActionAbilities.push({
-                    name: "原始の活力発動",
-                    message: function (skillUser) {
-                      displayMessage("原始の活力の 効果が発動！");
-                    },
-                    unavailableIf: (skillUser, executingSkill, executedSkills) => {
-                      // ポセが死亡状態でも発動
-                      // 対象外：供物, 正体をあらわす, MP回復, 光のはどう, 防衛指令, ひかりのたま
-                      if (!executingSkill) {
-                        return true;
-                      } else if (executingSkill.targetType === "dead" || executingSkill.isHealSkill) {
-                        return false;
-                      } else {
-                        return true;
-                      }
-                    },
-                    act: async function (skillUser, executingSkill) {
-                      for (const monster of skillUser.allies) {
-                        applyBuff(monster, { defUp: { strength: 1 } });
-                      }
-                    },
-                  });
-                }
-              }
-            },
-          },
-          {
-            name: "わだつみの庇護",
-            act: async function (skillUser) {
-              for (const monster of skillUser.allies) {
-                if (monster.race.includes("自然")) {
-                  applyBuff(monster, { poseidonProtection: { keepOnDeath: true, strength: 0.1, durationPolicy: "roundLimited", duration: 1, iconSrc: "protectiondivineDispellablestr0.1" } }); // keepOnDeath
-                }
-              }
-            },
-          },
-        ],
-        2: [
-          {
-            name: "わだつみの庇護",
-            act: async function (skillUser) {
-              for (const monster of skillUser.allies) {
-                if (monster.race.includes("自然")) {
-                  applyBuff(monster, { poseidonProtection: { keepOnDeath: true, strength: 0.2, durationPolicy: "roundLimited", duration: 1, iconSrc: "protectiondivineDispellablestr0.2" } }); // keepOnDeath
-                }
-              }
-            },
-          },
-        ],
-        permanentAbilities: [
-          {
-            name: "一族のめぐみ",
-            act: async function (skillUser) {
-              for (const monster of skillUser.allies) {
-                if (monster.race.includes("自然")) {
-                  const buffStrength =
-                    {
-                      1: 0.05,
-                      2: 0.1,
-                      3: 0.2,
-                    }[fieldState.turnNum] || 1;
-                  applyBuff(monster, { poseidonDefUp: { strength: buffStrength } });
-                }
-              }
-            },
-          },
-        ],
-      },
-      attackAbilities: {
-        abilitiesFromTurn4: [
-          {
-            name: "原始の嵐",
-            unavailableIf: (skillUser) => !hasEnoughMonstersOfType(skillUser.allies, "自然", 5),
-            act: async function (skillUser) {
-              await executeSkill(skillUser, findSkillByName("原始の嵐"), null, true, true); // 状態異常check無視 封じcheck無視
-            },
-          },
-        ],
-      },
-    },
-    kashal: {
-      supportAbilities: {
-        1: [
-          {
-            name: "自然衆の神速",
-            unavailableIf: (skillUser) => !hasEnoughMonstersOfType(skillUser.allies, "自然", 5),
-            act: function (skillUser) {
-              applyBuff(skillUser, { preemptiveAction: { duration: 2 } });
-            },
-          },
-        ],
-      },
-      initialAttackAbilities: [
-        {
-          name: "やすらぎの潮付与", //発動タイミング不明、棺桶アイコンなし
-          disableMessage: true,
-          unavailableIf: (skillUser) => skillUser.enemies.some((monster) => monster.abilities.additionalDeathAbilities.some((ability) => ability.name === "やすらぎの潮")),
-          act: async function (skillUser) {
-            for (const monster of skillUser.enemies) {
-              monster.abilities.additionalDeathAbilities.push({
-                name: "やすらぎの潮", //タッグ変化・リザオは不発動、毒 反射 供物も不明であり不発動とした
-                message: function (skillUser) {
-                  displayMessage(`${skillUser.name} がチカラつき`, "やすらぎの潮 の効果が発動！");
-                },
-                act: async function (skillUser) {
-                  for (const monster of skillUser.enemies) {
-                    if (monster.race.includes("自然") && !monster.flags.isDead) {
-                      await executeRadiantWave(monster, true); // ミス表示なし
-                      applyBuff(monster, { zakiResistance: { strength: 1, probability: 0.598 } });
-                      await sleep(150);
-                    }
-                  }
-                },
-              });
-            }
-          },
-        },
-      ],
-    },
-    summergemma: {
-      supportAbilities: {
-        evenTurnAbilities: [
-          {
-            name: "夕涼み",
-            act: async function (skillUser) {
-              applyBuff(skillUser, { intUp: { strength: 1 } });
-              applyHeal(skillUser, 55, true); // maxMP395・回復20錬金状態で63 64 66 69 69から逆算
-            },
-          },
-        ],
-        permanentAbilities: [
-          {
-            name: "自然系のみんなにベホイミ",
-            act: async function (skillUser) {
-              for (const monster of skillUser.allies) {
-                if (monster.race.includes("自然")) {
-                  executeHealSkill(skillUser, monster, 1, 90, 400, 248, 1); //ベホイミ+0相当 星4・回復20錬金で281 285 287 291 297 299 311から逆算
-                }
-              }
-            },
-          },
-        ],
-      },
-    },
-    amakamu: {
-      initialAbilities: [
-        {
-          name: "天風のたづな", // 本来反撃特技よりも優先されるが、現状反撃特技を使うとadditionalAbilityが上書きされてしまう
-          disableMessage: true,
-          act: async function (skillUser) {
-            for (const monster of skillUser.allies) {
-              if (monster.race.includes("自然")) {
-                monster.abilities.additionalCounterAbilities = [
-                  {
-                    name: "天風のたづな",
-                    message: function (skillUser) {
-                      displayMessage("天風のたずなの 効果が発動！");
-                    },
-                    act: async function (skillUser, counterTarget) {
-                      const newBuffs = {};
-                      let debuffRemoved = false; // バフが削除されたかどうかを追跡するフラグ
-                      const deleteKeys = ["slashSeal", "martialSeal", "spellSeal", "breathSeal", "reviveBlock", "healBlock", "fear", "tempted"];
-                      for (const key in skillUser.buffs) {
-                        const value = skillUser.buffs[key];
-                        if (!value.unDispellableByRadiantWave && deleteKeys.includes(key)) {
-                          debuffRemoved = true; // 削除フラグ
-                        } else {
-                          newBuffs[key] = value;
-                        }
-                      }
-                      skillUser.buffs = newBuffs;
-                      if (!debuffRemoved) {
-                        displayMiss(skillUser);
-                      } else {
-                        await updateMonsterBuffsDisplay(skillUser);
-                      }
-                    },
-                  },
-                ];
-              }
-            }
-          },
-        },
-      ],
-      supportAbilities: {
-        evenTurnAbilities: [
-          {
-            name: "慈愛の声",
-            act: async function (skillUser) {
-              const aliveAllies = skillUser.aliveAllies;
-              if (aliveAllies.length > 0) {
-                const randomTarget = aliveAllies[Math.floor(Math.random() * aliveAllies.length)];
-                applyBuff(randomTarget, { autoRevive: { keepOnDeath: true, strength: 0.5 } });
-                await sleep(100);
-              }
-            },
-          },
-        ],
-      },
-    },
-    ramia: {
-      supportAbilities: {
-        1: [
-          {
-            name: "不滅のたましい",
-            act: async function (skillUser) {
-              for (const monster of skillUser.allies) {
-                if (monster.race.includes("自然")) {
-                  applyBuff(monster, {
-                    sacredBarrier: { duration: 1, durationPolicy: "roundLimited" },
-                    sealBarrier: { duration: 1, durationPolicy: "roundLimited" },
-                    reviveBlockBarrier: { duration: 1, durationPolicy: "roundLimited" },
-                  });
-                }
-              }
-            },
-          },
-        ],
-      },
-      attackAbilities: {
-        1: [
-          {
-            name: "目覚めの聖印",
-            message: function (skillUser) {
-              displayMessage("特性により", "目覚めの聖印 が発動！");
-            },
-            act: async function (skillUser) {
-              for (const monster of skillUser.allies) {
-                if (monster.race.includes("自然")) {
-                  applyBuff(monster, { ramiaElementalGuard: { keepOnDeath: true, strength: 0.34 }, ramiaElementalGuardSuppression: { keepOnDeath: true, strength: -0.34 } });
-                } else {
-                  displayMiss(skillUser);
-                }
-              }
-            },
-          },
-        ],
-      },
-      reviveAct: async function (monster, buffName) {
-        if (buffName === "不滅のたましい") {
-          applyBuff(monster, { protection: { strength: 1, durationPolicy: "roundLimited", duration: 1 } });
-        }
-      },
-    },
-    skullspider: {
-      initialAbilities: [
-        {
-          name: "亡者の怨嗟・鏡",
-          disableMessage: true,
-          act: async function (skillUser) {
-            skillUser.flags.zombieProbability = 1;
-            skillUser.flags.zombifyActName = "亡者の怨嗟・鏡";
-          },
-        },
-      ],
-      initialAttackAbilities: [
-        {
-          name: "汚毒の巣",
-          message: function (skillUser) {
-            displayMessage(`${skillUser.name}の特性`, "汚毒の巣 が発動！");
-          },
-          act: async function (skillUser) {
-            for (const monster of skillUser.enemies) {
-              applyBuff(monster, { poisoned: { isLight: true }, poisonDepth: { keepOnDeath: true, strength: 3 } }, skillUser);
-            }
-          },
-        },
-      ],
-      zombifyAct: async function (monster, zombifyActName) {
-        if (zombifyActName === "亡者の怨嗟・鏡") {
-          applyBuff(monster, { slashReflection: { strength: 1, durationPolicy: "roundLimited", duration: 1, isKanta: true, skipReflectionEffect: true, zombieBuffable: true } });
-        }
-      },
-    },
-    barazon: {
-      initialAbilities: [
-        {
-          name: "屍衆の怨霊",
-          disableMessage: true,
-          act: async function (skillUser) {
-            if (hasEnoughMonstersOfType(skillUser.allies, "ゾンビ", 5)) {
-              skillUser.flags.zombieProbability = 1;
-              skillUser.flags.isUnAscensionable = true;
-            }
-          },
-        },
-        {
-          name: "ネクロゴンド変更",
-          disableMessage: true,
-          act: async function (skillUser) {
-            if (!hasEnoughMonstersOfType(skillUser.allies, "ゾンビ", 5)) {
-              skillUser.skill = skillUser.skill.map((name) => {
-                if (name === "ネクロゴンドの衝撃") {
-                  return "ネクロゴンドの衝撃下位";
-                }
-                return name;
-              });
-            }
-          },
-        },
-      ],
-      deathAbilities: [
-        {
-          name: "死への誘い",
-          isOneTimeUse: true,
-          unavailableIf: (skillUser) => !skillUser.flags.perpetrator,
-          act: async function (skillUser) {
-            const skillTarget = skillUser.flags.perpetrator;
-            applyBuff(skillTarget, { countDown: { count: 2 } });
-          },
-        },
-      ],
-    },
-    razama: {
-      initialAbilities: [
-        {
-          name: "不滅の王",
-          disableMessage: true,
-          act: async function (skillUser) {
-            skillUser.flags.reviveNextTurn = "不滅の王";
-          },
-        },
-      ],
-      supportAbilities: {
-        1: [
-          {
-            name: "一族のうらみ",
-            act: async function (skillUser) {
-              for (const monster of skillUser.allies) {
-                if (monster.race.includes("ゾンビ") && monster.name !== "ラザマナス" && !monster.flags.isUnAscensionable) {
-                  applyBuff(monster, { zombification: { keepOnDeath: true, durationPolicy: "roundLimited", duration: 1, iconSrc: "deathAbility" } });
-                }
-              }
-            },
-          },
-          {
-            name: "死者の解放",
-            unavailableIf: (skillUser) => skillUser.allies.some((monster) => monster.abilities?.additionalDeathAbilities?.some((ability) => ability.name === "死者の解放")),
-            act: async function (skillUser) {
-              for (const monster of skillUser.allies) {
-                if (monster.race.includes("ゾンビ") && monster.name !== "ラザマナス") {
-                  monster.abilities.additionalDeathAbilities.push({
-                    name: "死者の解放",
-                    message: function (skillUser) {
-                      displayMessage(`${skillUser.name} がチカラつき`, "死者の解放 の効果が発動！");
-                    },
-                    act: async function (skillUser) {
-                      for (const monster of skillUser.allies) {
-                        // ラザマ以外に付与 死亡以外(生存or亡者)ならば封じ解除
-                        if (monster.race.includes("ゾンビ") && !monster.flags.isDead) {
-                          const newBuffs = {};
-                          let debuffRemoved = false; // バフが削除されたかどうかを追跡するフラグ
-                          const deleteKeys = ["slashSeal", "martialSeal", "spellSeal", "breathSeal", "reviveBlock", "healBlock"];
-                          for (const key in monster.buffs) {
-                            const value = monster.buffs[key];
-                            if (!value.unDispellableByRadiantWave && deleteKeys.includes(key)) {
-                              debuffRemoved = true; // 削除フラグ
-                            } else {
-                              newBuffs[key] = value;
-                            }
-                          }
-                          monster.buffs = newBuffs;
-                          if (!debuffRemoved) {
-                            displayMiss(monster);
-                          } else {
-                            await updateMonsterBuffsDisplay(monster);
-                          }
-                        } else {
-                          displayMiss(skillUser);
-                        }
-                      }
-                    },
-                  });
-                } else {
-                  displayMiss(skillUser);
-                }
-              }
-            },
-          },
-        ],
-        2: [
-          {
-            name: "一族のうらみ",
-            act: async function (skillUser) {
-              for (const monster of skillUser.allies) {
-                if (monster.race.includes("ゾンビ") && monster.name !== "ラザマナス" && !monster.flags.isUnAscensionable) {
-                  applyBuff(monster, { zombification: { keepOnDeath: true, durationPolicy: "roundLimited", duration: 1, iconSrc: "deathAbility" } });
-                }
-              }
-            },
-          },
-        ],
-      },
-    },
-    maentyo: {
-      initialAbilities: [
-        {
-          name: "魔炎のきせき",
-          disableMessage: true,
-          act: async function (skillUser) {
-            skillUser.flags.reviveNextTurn = "魔炎のきせき";
-          },
-        },
-      ],
-      deathAbilities: [
-        {
-          name: "邪悪な残り火",
-          isOneTimeUse: true,
-          act: async function (skillUser) {
-            executeSkill(skillUser, findSkillByName("邪悪な残り火"), null, true, true); // 一応状態異常・封じ両方無視
-          },
-        },
-      ],
-    },
-    kusamaju: {
-      initialAbilities: [
-        {
-          name: "屍獣の執念執念部分",
-          disableMessage: true,
-          act: async function (skillUser) {
-            skillUser.flags.zombieProbability = 1;
-          },
-        },
-      ],
-      initialAttackAbilities: [
-        {
-          name: "毒素拡散",
-          unavailableIf: (skillUser) => skillUser.enemies.some((monster) => monster.abilities.additionalDeathAbilities.some((ability) => ability.name === "毒素拡散")),
-          act: async function (skillUser) {
-            for (const monster of skillUser.enemies) {
-              applyBuff(monster, { deathAbility: { keepOnDeath: true } });
-              monster.abilities.additionalDeathAbilities.push({
-                name: "毒素拡散",
-                message: function (skillUser) {
-                  displayMessage(`${skillUser.name} がチカラつき`, "毒素拡散 の効果が発動！");
-                },
-                ignoreSkipDeathAbilityFlag: true, //毒 反射 供物でも実行
-                act: async function (skillUser) {
-                  for (const monster of skillUser.allies) {
-                    if (!monster.flags.isDead) {
-                      applyBuff(monster, { poisoned: { probability: 1 } });
-                      await sleep(150);
-                    }
-                  }
-                },
-              });
-            }
-          },
-        },
-      ],
-      deathAbilities: [
-        {
-          name: "屍獣の執念",
-          act: async function (skillUser) {
-            for (const party of parties) {
-              for (const monster of party) {
-                applyBuff(monster, { defUp: { strength: -1 }, spellBarrier: { strength: -1 }, breathBarrier: { strength: -1 } });
-              }
-            }
-          },
-        },
-      ],
-    },
-    desuso: {
-      attackAbilities: {
-        permanentAbilities: [
-          {
-            name: "死者のまねき",
-            act: function (skillUser) {
-              for (const monster of skillUser.enemies) {
-                applyBuff(monster, { zakiResistance: { strength: -1 } });
-              }
-            },
-          },
-        ],
-      },
-    },
-    gorugona: {
-      initialAbilities: [
-        {
-          name: "冥王の瘴気",
-          disableMessage: true,
-          act: async function (skillUser) {
-            skillUser.flags.zombieProbability = 1;
-          },
-        },
-      ],
-      deathAbilities: [
-        {
-          name: "大蜘蛛のあがき",
-          isOneTimeUse: true,
-          act: async function (skillUser) {
-            for (const monster of skillUser.enemies) {
-              applyBuff(monster, { poisoned: { probability: 0.9 }, spellSeal: { probability: 0.8 } });
-            }
-          },
-        },
-      ],
-      afterActionHealAbilities: [
-        {
-          name: "自動HP大回復",
-          act: async function (skillUser) {
-            applyHeal(skillUser, skillUser.defaultStatus.HP * 0.15);
-          },
-        },
-      ],
-    },
-    tyomazombie: {
-      initialAbilities: [
-        {
-          name: "死肉の怨嗟",
-          disableMessage: true,
-          act: async function (skillUser) {
-            skillUser.flags.zombieProbability = 1;
-            skillUser.flags.zombifyActName = "死肉の怨嗟";
-          },
-        },
-      ],
-      afterActionAbilities: [
-        {
-          name: "超魔の再生力",
-          unavailableIf: (skillUser, executingSkill, executedSkills) => executingSkill === null || executingSkill.type === "notskill" || fieldState.turnNum > 5,
-          act: async function (skillUser, executingSkill) {
-            ascension(skillUser);
-            skillUser.currentStatus.MP -= 50;
-            if (skillUser.currentStatus.MP < 0) {
-              skillUser.currentStatus.MP = 0;
-            }
-            updateMonsterBar(skillUser);
-            await reviveMonster(skillUser, 0.5);
-          },
-        },
-      ],
-      zombifyAct: async function (monster, zombifyActName) {
-        if (zombifyActName === "死肉の怨嗟") {
-          applyBuff(monster, { baiki: { strength: 2, keepOnDeath: true, zombieBuffable: true } });
-        }
-      },
-    },
-    gema: {
-      initialAbilities: [
-        {
-          name: "憎悪の怨嗟",
-          disableMessage: true,
-          act: async function (skillUser) {
-            skillUser.flags.zombieProbability = 1;
-            skillUser.flags.zombifyActName = "憎悪の怨嗟";
-          },
-        },
-      ],
-      supportAbilities: {
-        evenTurnAbilities: [
-          {
-            name: "部下呼び",
-            disableMessage: true,
-            act: async function (skillUser) {
-              await executeRadiantWave(skillUser);
-            },
-          },
-        ],
-      },
-      zombifyAct: async function (monster, zombifyActName) {
-        if (zombifyActName === "憎悪の怨嗟") {
-          applyBuff(monster, { paralyzedBreak: { strength: 2, keepOnDeath: true, zombieBuffable: true } });
-        }
-      },
-      followingAbilities: {
-        name: "教団の光",
-        availableIf: (skillUser, executingSkill) => executingSkill.type === "ritual" && hasEnoughMonstersOfType(skillUser.allies, "ゾンビ", 2),
-        getFollowingSkillName: (executingSkill) => {
-          return "光のはどう体技封じ無視";
-        },
-      },
-    },
-    dokutama: {
-      counterAbilities: [
-        {
-          name: "どくどくボディ",
-          act: async function (skillUser, counterTarget) {
-            for (const monster of skillUser.enemies) {
-              applyBuff(monster, { poisoned: {} }, skillUser);
-            }
-          },
-        },
-      ],
-      deathAbilities: [
-        {
-          name: "ラストポイズン強",
-          isOneTimeUse: true,
-          act: async function (skillUser) {
-            for (const tempTarget of skillUser.enemies) {
-              let skillTarget = tempTarget;
-              if (skillTarget.flags.hasSubstitute) {
-                skillTarget = parties.flat().find((monster) => monster.monsterId === skillTarget.flags.hasSubstitute.targetMonsterId);
-              }
-              const poisonBuff = hasEnoughMonstersOfType(skillUser.allies, "ゾンビ", 5) ? { poisoned: { unDispellableByRadiantWave: true } } : { poisoned: {} };
-              applyBuff(skillTarget, poisonBuff, skillUser);
-            }
-          },
-        },
-      ],
-    },
-    hazama: {
-      initialAbilities: [
-        {
-          name: "狭間変身条件flag付与",
-          disableMessage: true,
-          act: async function (skillUser) {
-            skillUser.flags.hazamaNeverKilled = true;
-          },
-        },
-      ],
-      initialAttackAbilities: [
-        {
-          name: "光をうばうもの",
-          disableMessage: true,
-          act: function (skillUser) {
-            for (const party of parties) {
-              for (const monster of party) {
-                if (monster.buffs.autoRevive) {
-                  delete monster.buffs.autoRevive;
-                  updateMonsterBuffsDisplay(monster);
-                }
-              }
-            }
-          },
-        },
-      ],
-      supportAbilities: {
-        permanentAbilities: [
-          {
-            name: "名もなき化身",
-            disableMessage: true,
-            act: async function (skillUser) {
-              await executeRadiantWave(skillUser);
-            },
-          },
-          {
-            name: "深淵の衣",
-            act: async function (skillUser) {
-              const targetBuffs = ["baiki", "defUp", "spdUp", "intUp", "slashBarrier", "spellBarrier", "martialBarrier", "breathBarrier"];
-              for (const key of targetBuffs) {
-                const buffData = skillUser.buffs[key];
-                if (buffData && !buffData.keepOnDeath && buffData.strength === 1) {
-                  buffData.strength = 2;
-                }
-              }
-              updateMonsterBuffsDisplay(skillUser);
-            },
-          },
-        ],
-      },
-      attackAbilities: {
-        permanentAbilities: [
-          {
-            name: "狭間変身",
-            disableMessage: true,
-            isOneTimeUse: true,
-            unavailableIf: (skillUser) => skillUser.flags.hazamaNeverKilled || skillUser.flags.hasTransformed,
-            act: async function (skillUser) {
-              await transformTyoma(skillUser);
-            },
-          },
-        ],
-      },
-    },
-    garumazzo: {
-      initialAbilities: [
-        {
-          name: "バイオドレイン付与",
-          act: async function (skillUser) {
-            for (const monster of skillUser.enemies) {
-              monster.abilities.additionalDeathAbilities.push({
-                name: "バイオドレイン", // リザオや変身、反射死で発動しない ただしムンの2回目以降は無限回発動
-                message: function (skillUser) {
-                  displayMessage(`${skillUser.name} がチカラつき`, "バイオドレイン の効果が発動！");
-                },
-                finalAbility: true,
-                act: async function (skillUser) {
-                  for (const monster of skillUser.enemies) {
-                    if (isBreakMonster(monster)) {
-                      const randomMultiplier = Math.floor(Math.random() * 11) * 0.01 + 0.95;
-                      applyHeal(monster, 105 * randomMultiplier, false, false); //錬金無視
-                    }
-                  }
-                },
-              });
-            }
-          },
-        },
-      ],
-      attackAbilities: {
-        permanentAbilities: [
-          {
-            name: "魔界の門",
-            act: async function (skillUser) {
-              for (const monster of skillUser.enemies) {
-                if (monster.buffs.maso) {
-                  if (monster.buffs.maso.strength === 4) {
-                    applyBuff(monster, { maso: { strength: 5, maxDepth: 5 }, sealed: {} });
-                  } else if (monster.buffs.maso.strength < 3) {
-                    applyBuff(monster, { maso: { maxDepth: 3 } });
-                  }
-                }
-              }
-            },
-          },
-        ],
-      },
-    },
-    garumazard: {
-      initialAbilities: [
-        {
-          name: "新たなる神眠り無効",
-          disableMessage: true,
-          unavailableIf: (skillUser) => countBreakMonster(skillUser.allies) < 5,
-          act: async function (skillUser) {
-            for (const monster of skillUser.allies) {
-              applyBuff(monster, { garumaBarrier: { keepOnDeath: true }, sleepBarrier: { duration: 3 } });
-            }
-          },
-        },
-      ],
-      initialAttackAbilities: [
-        {
-          name: "新たなる神デバフ付与",
-          message: function (skillUser) {
-            displayMessage(`${skillUser.name}の特性`, "新たなる神 の効果が敵に発動！");
-          },
-          unavailableIf: (skillUser) => countBreakMonster(skillUser.allies) < 5,
-          act: async function (skillUser) {
-            for (const monster of skillUser.enemies) {
-              applyBuff(monster, { baiki: { strength: -1 }, intUp: { strength: -1 }, spellBarrier: { strength: -1 } });
-            }
-          },
-        },
-      ],
-      supportAbilities: {
-        1: [
-          {
-            name: "星のオーラ",
-            message: function (skillUser) {
-              displayMessage(`${skillUser.name}の特性により`, "MP継続回復効果 が発動！");
-            },
-            act: async function (skillUser) {
-              for (const monster of skillUser.allies) {
-                if (isBreakMonster(monster)) {
-                  applyBuff(monster, { continuousMPHealing: { durationPolicy: "roundLimited", duration: 5 } }); //回復量50
-                }
-              }
-            },
-          },
-        ],
-      },
-      attackAbilities: {
-        evenTurnAbilities: [
-          {
-            name: "ブレイクシステム",
-            act: async function (skillUser) {
-              await executeSkill(skillUser, findSkillByName("ブレイクシステム"), null, true, true); // 状態異常check無視 封じcheck無視
-            },
-          },
-        ],
-      },
-    },
-    buon: {
-      supportAbilities: {
-        permanentAbilities: [
-          {
-            name: "ブレイクアーマー",
-            act: async function (skillUser) {
-              for (const monster of skillUser.allies) {
-                if (isBreakMonster(monster)) {
-                  applyBuff(monster, { slashBarrier: { strength: 1 } });
-                  await sleep(100);
-                  applyBuff(monster, { spellBarrier: { strength: 1 } });
-                  await sleep(100);
-                }
-              }
-            },
-          },
-        ],
-      },
-    },
-    ultrametakin: {
-      supportAbilities: {
-        evenTurnAbilities: [
-          {
-            name: "マ素供給",
-            act: async function (skillUser) {
-              for (const monster of skillUser.allies) {
-                if (isBreakMonster(monster)) {
-                  const randomMultiplier = Math.floor(Math.random() * 11) * 0.01 + 0.95;
-                  applyHeal(monster, 110 * randomMultiplier, false, false); //錬金無視
-                }
-              }
-            },
-          },
-        ],
-      },
-      counterAbilities: [
-        {
-          name: "凶メタルボディ",
-          act: async function (skillUser, counterTarget) {
-            applyBuff(counterTarget, { spdUp: { strength: -1 } }, skillUser);
-          },
-        },
-      ],
-    },
-    smetakin: {
-      counterAbilities: [
-        {
-          name: "凶メタルボディ",
-          act: async function (skillUser, counterTarget) {
-            applyBuff(counterTarget, { spdUp: { strength: -1 } }, skillUser);
-          },
-        },
-      ],
-    },
-  };
-
-  return monsterAbilities[monsterId] || {};
-}
-
-const gear = [
-  {
-    name: "hoge",
-    id: "hoge",
-    weight: 5,
-    noWeightMonsters: ["地獄の帝王エスターク"],
-    noWeightSubRace: "サマー",
-    status: { HP: 0, MP: 0, atk: 60, def: 0, spd: 15, int: 0 },
-    statusMultiplier: { atk: 0.08, spd: -0.1 }, // lsと加算
-    initialBuffs: { isUnbreakable: { keepOnDeath: true } }, // 戦闘開始時 演出なし
-    turn1buffs: { dodgeBuff: { strength: 1 } }, // 演出あり
-    alchemy: true, // 特定4系統の場合5%増加
-    healBoost: 1.2, // 回復錬金
-    skillAlchemy: "必殺の双撃", // 双撃は追撃の後半部分にも無理やり反映
-    skillAlchemyStrength: 0.3, // 加算
-    iceGearResistance: 2,
-  },
-  {
-    name: "系統爪パニバリ",
-    id: "familyNail",
-    weight: 0,
-    status: { HP: 0, MP: 0, atk: 0, def: 15, spd: 50, int: 0 },
-    initialBuffs: { isUnbreakable: { keepOnDeath: true, left: 3, isToukon: true, name: "とうこん" }, confusionBarrier: { duration: 3 }, mindBarrier: { duration: 3 } },
-  },
-  {
-    name: "系統爪暗夜",
-    id: "familyNailBeast",
-    weight: 0,
-    status: { HP: 0, MP: 0, atk: 0, def: 15, spd: 50, int: 0 },
-    initialBuffs: { isUnbreakable: { keepOnDeath: true, left: 3, isToukon: true, name: "とうこん" }, sleepBarrier: { duration: 3 }, mindBarrier: { duration: 3 } },
-  },
-  {
-    name: "系統爪ザキ",
-    id: "familyNailZaki",
-    weight: 0,
-    status: { HP: 0, MP: 0, atk: 0, def: 15, spd: 50, int: 0 },
-    initialBuffs: { isUnbreakable: { keepOnDeath: true, left: 3, isToukon: true, name: "とうこん" } },
-  },
-  {
-    name: "系統爪光の洗礼",
-    id: "familyNailRadiantWave",
-    weight: 0,
-    status: { HP: 0, MP: 0, atk: 0, def: 15, spd: 50, int: 0 },
-    initialBuffs: { isUnbreakable: { keepOnDeath: true, left: 3, isToukon: true, name: "とうこん" } },
-  },
-  {
-    name: "系統爪会心完全ガード",
-    id: "familyNailCriticalGuard",
-    weight: 0,
-    status: { HP: 0, MP: 0, atk: 0, def: 15, spd: 50, int: 0 },
-    initialBuffs: { isUnbreakable: { keepOnDeath: true, left: 3, isToukon: true, name: "とうこん" }, criticalGuard: { unDispellable: true, duration: 3 } },
-  },
-  {
-    name: "系統爪超魔王錬金",
-    id: "familyNailTyoma",
-    weight: 0,
-    status: { HP: 0, MP: 0, atk: 0, def: 15, spd: 50, int: 0 },
-    initialBuffs: { isUnbreakable: { keepOnDeath: true, left: 3, isToukon: true, name: "とうこん" } },
-  },
-  {
-    name: "系統爪ザキ&防御力20%",
-    id: "familyNailSlime",
-    weight: 0,
-    status: { HP: 0, MP: 0, atk: 0, def: 15, spd: 50, int: 0 },
-    statusMultiplier: { def: 0.2 },
-  },
-  {
-    name: "エビルクロー",
-    id: "evilClaw",
-    weight: 500,
-    status: { HP: 0, MP: 0, atk: 20, def: 0, spd: 55, int: 0 },
-    statusMultiplier: { spd: 0.05 }, // 系統条件なし
-  },
-  {
-    name: "おうごんのツメ", //+10
-    id: "goldenNail",
-    weight: 5,
-    status: { HP: 0, MP: 0, atk: 0, def: 0, spd: 53, int: 0 },
-  },
-  {
-    name: "源氏の小手", //+10
-    id: "genjiNail",
-    weight: 5,
-    noWeightSubRace: "FFBE",
-    status: { HP: 0, MP: 0, atk: 0, def: 10, spd: 55, int: 0 },
-  },
-  {
-    name: "メタルキングの爪", //+10
-    id: "metalNail",
-    weight: 5,
-    status: { HP: 0, MP: 0, atk: 15, def: 0, spd: 56, int: 0 },
-    initialBuffs: { metalKiller: { keepOnDeath: true, strength: 1.5 } },
-    alchemy: true,
-  },
-  {
-    name: "竜神のツメ", //+10
-    id: "ryujinNail",
-    weight: 2,
-    status: { HP: 0, MP: 0, atk: 0, def: 0, spd: 42, int: 0 },
-    alchemy: true,
-  },
-  {
-    name: "ドラゴンクロー", //+10
-    id: "dragonClaw",
-    weight: 2,
-    status: { HP: 0, MP: 0, atk: 0, def: 0, spd: 42, int: 0 },
-    alchemy: true,
-  },
-  {
-    name: "ファルコンクロー", //+10
-    id: "falconClaw",
-    weight: 2,
-    status: { HP: 0, MP: 0, atk: 0, def: 0, spd: 42, int: 0 },
-    alchemy: true,
-  },
-  {
-    name: "呪われし爪", //+10
-    id: "cursedNail",
-    weight: 1,
-    status: { HP: 0, MP: 0, atk: 0, def: 0, spd: 42, int: 0 },
-    statusMultiplier: { def: -0.2 },
-    alchemy: true,
-  },
-  {
-    name: "はどうのツメ", //+10
-    id: "waveNail",
-    weight: 1,
-    status: { HP: 0, MP: 0, atk: 0, def: 0, spd: 34, int: 0 },
-    alchemy: true,
-  },
-  {
-    name: "奮起のツメ", //+2
-    id: "hunkiNail",
-    weight: 1,
-    status: { HP: 0, MP: 0, atk: 0, def: 0, spd: 34, int: 0 },
-    turn1buffs: { powerCharge: { strength: 1.1 } },
-    alchemy: true,
-  },
-  {
-    name: "大剣豪のつるぎ", //+10
-    id: "daikengou",
-    weight: 20,
-    status: { HP: 0, MP: 0, atk: 90, def: 30, spd: 0, int: 0 },
-    initialBuffs: { slashReflection: { unDispellable: true, strength: 1, durationPolicy: "roundLimited", duration: 3, isKanta: true } },
-    //"hoge.nameは かまえをといた！"
-  },
-  {
-    name: "かがやく魔神剣", //+10 絶技8
-    id: "dreamSword",
-    weight: 5,
-    noWeightMonsters: ["魔神ダークドレアム"],
-    status: { HP: 0, MP: 0, atk: 60, def: 0, spd: 15, int: 0 },
-    skillAlchemy: "真・魔神の絶技",
-    skillAlchemyStrength: 0.08,
-  },
-  {
-    name: "帝王のつるぎ", //+10
-    id: "estaSword",
-    weight: 5,
-    noWeightMonsters: ["地獄の帝王エスターク"],
-    status: { HP: 0, MP: 0, atk: 65, def: 0, spd: 0, int: 0 },
-    statusMultiplier: { atk: 0.08, spd: -0.1 },
-    skillAlchemy: "必殺の双撃",
-    skillAlchemyStrength: 0.3,
-  },
-  {
-    name: "トリリオンダガー", //+7 斬撃3%
-    id: "tririon",
-    weight: 5,
-    status: { HP: 0, MP: 0, atk: 17, def: 0, spd: 30, int: 0 },
-    initialBuffs: { spdUp: { keepOnDeath: true, strength: 1 } },
-  },
-  {
-    name: "ロトのつるぎ", //+10
-    id: "rotoSword",
-    weight: 5,
-    status: { HP: 0, MP: 0, atk: 45, def: 0, spd: 20, int: 0 },
-  },
-  {
-    name: "勇者のつるぎ", //+10 会心5はない
-    id: "yuushaken",
-    weight: 5,
-    status: { HP: 0, MP: 0, atk: 45, def: 0, spd: 20, int: 0 },
-    statusMultiplier: { atk: 0.08 },
-    initialBuffs: { lightBreak: { keepOnDeath: true, strength: 1, durationPolicy: "roundLimited", duration: 3, iconSrc: "lightBreakBoost" } },
-  },
-  {
-    name: "キラーピアス", //+10
-    id: "killerEarrings",
-    weight: 2,
-    status: { HP: 0, MP: 0, atk: 40, def: 0, spd: 10, int: 0 },
-    alchemy: true,
-  },
-  {
-    name: "心砕きのヤリ", //+2
-    id: "kudaki",
-    weight: 1,
-    status: { HP: 0, MP: 0, atk: 22, def: 0, spd: 15, int: 0 },
-  },
-  {
-    name: "昇天のヤリ", //+2
-    id: "shoten",
-    weight: 1,
-    status: { HP: 0, MP: 0, atk: 23, def: 0, spd: 0, int: 28 },
-  },
-  {
-    name: "りゅうおうの杖", //+15
-    id: "dragonCane",
-    weight: 5,
-    noWeightMonsters: ["りゅうおう", "竜王"],
-    status: { HP: 0, MP: 0, atk: 0, def: 0, spd: 0, int: 116 },
-    statusMultiplier: { spd: -0.2 },
-    initialBuffs: { autoRevive: { strength: 1, keepOnDeath: true, unDispellable: true, iconSrc: "autoRevivedivineDispellable" } },
-    skillAlchemy: "咆哮",
-    skillAlchemyStrength: 0.25,
-  },
-  {
-    name: "りゅうおうの杖非素早さ錬金", //+15
-    id: "dragonCaneWithoutSpd",
-    weight: 5,
-    noWeightMonsters: ["りゅうおう", "竜王"],
-    status: { HP: 0, MP: 0, atk: 0, def: 0, spd: 0, int: 116 },
-    initialBuffs: { autoRevive: { strength: 1, keepOnDeath: true, unDispellable: true, iconSrc: "autoRevivedivineDispellable" } },
-    skillAlchemy: "咆哮",
-    skillAlchemyStrength: 0.25,
-    healBoost: 1.2,
-  },
-  {
-    name: "しゅくふくの杖", //+10
-    id: "shukuhuku",
-    weight: 2,
-    status: { HP: 0, MP: 0, atk: 0, def: 0, spd: 0, int: 84 },
-    healBoost: 1.32,
-  },
-  {
-    name: "いかずちの杖", //+10
-    id: "thunderCane",
-    weight: 2,
-    status: { HP: 0, MP: 0, atk: 0, def: 0, spd: 0, int: 84 },
-  },
-  {
-    name: "賢者の杖", //+10
-    id: "ioCane",
-    weight: 2,
-    status: { HP: 0, MP: 0, atk: 0, def: 0, spd: 0, int: 84 },
-  },
-  {
-    name: "まがんの杖", //+10
-    id: "darkCane",
-    weight: 2,
-    status: { HP: 0, MP: 0, atk: 0, def: 0, spd: 0, int: 84 },
-  },
-  {
-    name: "にちりんのこん", //+10
-    id: "nitirin",
-    weight: 2,
-    status: { HP: 0, MP: 0, atk: 38, def: 0, spd: 0, int: 24 },
-  },
-  {
-    name: "ようせいの杖", //+10
-    id: "lightCane",
-    weight: 1,
-    status: { HP: 0, MP: 0, atk: 0, def: 0, spd: 0, int: 68 },
-  },
-  {
-    name: "マグマの杖", //+10
-    id: "fireCane",
-    weight: 1,
-    status: { HP: 0, MP: 0, atk: 0, def: 0, spd: 0, int: 68 },
-  },
-  {
-    name: "うみなりの杖", //+10
-    id: "iceCane",
-    weight: 1,
-    status: { HP: 0, MP: 0, atk: 0, def: 0, spd: 0, int: 68 },
-  },
-  {
-    name: "さばきの杖", //+10
-    id: "windCane",
-    weight: 1,
-    status: { HP: 0, MP: 0, atk: 0, def: 0, spd: 0, int: 68 },
-  },
-  {
-    name: "獣王グレイトアックス", //+10
-    id: "ioCounter",
-    weight: 5,
-    noWeightMonsters: ["獣王クロコダイン"],
-    status: { HP: 0, MP: 0, atk: 45, def: 40, spd: 0, int: 0 },
-  },
-  {
-    name: "メガトンハンマー", //+10 回復錬金
-    id: "megaton",
-    weight: 2,
-    status: { HP: 0, MP: 0, atk: 34, def: 32, spd: 0, int: 0 },
-    healBoost: 1.12,
-  },
-  {
-    name: "魔神のかなづち", //+10
-    id: "kanazuchi",
-    weight: 2,
-    status: { HP: 0, MP: 0, atk: 34, def: 32, spd: 0, int: 0 },
-  },
-  {
-    name: "ボーンクラッシャー", //+10
-    id: "bonecrasher",
-    weight: 1,
-    status: { HP: 0, MP: 0, atk: 28, def: 24, spd: 0, int: 0 },
-  },
-  {
-    name: "源氏の盾", //+10 錬金なし
-    id: "genjiShield",
-    weight: 5,
-    noWeightMonsters: ["氷炎の化身", "降臨しんりゅう", "狂える賢者ベヒーモス", "幻獣バハムート", "幻獣オーディン", "降臨オメガ"],
-    status: { HP: 0, MP: 0, atk: 0, def: 105, spd: 0, int: 0 },
-    initialBuffs: { spellBarrier: { strength: 2 } },
-  },
-  {
-    name: "聖王の大盾", //+10 デイン5軽減
-    id: "holyKingShield",
-    weight: 5,
-    status: { HP: 0, MP: 0, atk: 0, def: 105, spd: 0, int: 0 },
-    lightGearResistance: 2,
-  },
-  {
-    name: "プラチナシールド", //+10 メラ息10軽減
-    id: "platinumShield",
-    weight: 2,
-    status: { HP: 0, MP: 0, atk: 0, def: 84, spd: 0, int: 0 },
-    fireGearResistance: 1,
-  },
-  {
-    name: "オーガシールド", //+10 錬金なし
-    id: "thunderShield",
-    weight: 2,
-    status: { HP: 0, MP: 0, atk: 0, def: 84, spd: 0, int: 0 },
-    thunderGearResistance: 2,
-  },
-  {
-    name: "こおりの盾", //+10 錬金なし
-    id: "iceShield",
-    weight: 1,
-    status: { HP: 0, MP: 0, atk: 0, def: 68, spd: 0, int: 0 },
-    iceGearResistance: 2,
-  },
-  {
-    name: "呪われし盾", //+10 体技5軽減
-    id: "cursedShield",
-    weight: 1,
-    status: { HP: 0, MP: 0, atk: 0, def: 84, spd: 0, int: 0 },
-    statusMultiplier: { spd: -0.2 },
-  },
-  {
-    name: "狭間の闇の大剣", //+10 35%軽減
-    id: "hazamaSword",
-    weight: 5,
-    status: { HP: 0, MP: 0, atk: 50, def: 15, spd: 0, int: 0 },
-  },
-  {
-    name: "狭間の闇のヤリ", //+10 35%軽減
-    id: "hazamaSpear",
-    weight: 5,
-    status: { HP: 40, MP: 0, atk: 40, def: 0, spd: 0, int: 0 },
-  },
-  {
-    name: "狭間の闇の盾", //+10 35%軽減
-    id: "hazamaShield",
-    weight: 5,
-    status: { HP: 0, MP: 0, atk: 0, def: 95, spd: 0, int: 0 },
-  },
-  {
-    name: "狭間の闇のうでわ", //+10 35%軽減
-    id: "hazamaBracelet",
-    weight: 5,
-    status: { HP: 0, MP: 0, atk: 0, def: 20, spd: 30, int: 0 },
-  },
-  {
-    name: "天空のフルート", //+10
-    id: "flute",
-    weight: 5,
-    status: { HP: 0, MP: 0, atk: 30, def: 60, spd: 0, int: 0 },
-    turn1buffs: { dodgeBuff: { strength: 1 } },
-  },
-  {
-    name: "天空の衣", //+10
-    id: "heavenlyClothes",
-    weight: 5,
-    status: { HP: 0, MP: 0, atk: 0, def: 105, spd: 0, int: 0 },
-    turn1buffs: { danceEvasion: { unDispellable: true, duration: 1, durationPolicy: "roundLimited" } },
-  },
-  {
-    name: "あぶない水着", //+10
-    id: "swimSuit",
-    weight: 5,
-    noWeightSubRace: "サマー",
-    status: { HP: 0, MP: 0, atk: 0, def: 1, spd: 45, int: 0 },
-  },
-  {
-    name: "ミルドラースのローブ体技錬金", //+10 体技5%
-    id: "mirudraasRobeMartial",
-    weight: 5,
-    noWeightMonsters: ["大魔王ミルドラース"],
-    status: { HP: 0, MP: 0, atk: 0, def: 0, spd: 24, int: 53 },
-  },
-  {
-    name: "ミルドラースのローブ素早さ20%減錬金", //+10 S-20%
-    id: "mirudraasRobeSpdMinus",
-    weight: 5,
-    noWeightMonsters: ["大魔王ミルドラース"],
-    status: { HP: 0, MP: 0, atk: 0, def: 0, spd: 24, int: 53 },
-    statusMultiplier: { spd: -0.2 },
-  },
-  {
-    name: "輝石のベルト", //+7
-    id: "pharaohBelt",
-    weight: 5,
-    status: { HP: 17, MP: 0, atk: 0, def: 0, spd: 0, int: 0 },
-  },
-  {
-    name: "狭間の闇のはごろも", //+10
-    id: "hazamaClothes",
-    weight: 10,
-    status: { HP: 0, MP: 0, atk: 0, def: 95, spd: 0, int: 0 },
-    initialBuffs: { allElementalBreak: { strength: 1, keepOnDeath: true, iconSrc: "none" } },
-  },
-  {
-    name: "ピエロの帽子", //+10
-    id: "clownHat",
-    weight: 2,
-    status: { HP: 20, MP: 0, atk: 0, def: 0, spd: 0, int: 0 },
-  },
-  {
-    name: "ファラオの腕輪",
-    id: "pharaohBracelet",
-    weight: 2,
-    status: { HP: 0, MP: 0, atk: 37, def: 0, spd: 10, int: 0 },
-  },
-  {
-    name: "炎よけのおまもり", //+10
-    id: "fireCharm",
-    weight: 0,
-    status: { HP: 0, MP: 0, atk: 0, def: 0, spd: 20, int: 0 },
-    fireGearResistance: 2,
-  },
-  {
-    name: "氷よけのおまもり",
-    id: "iceCharm",
-    weight: 0,
-    status: { HP: 0, MP: 0, atk: 0, def: 0, spd: 20, int: 0 },
-    iceGearResistance: 2,
-  },
-  {
-    name: "雷よけのおまもり",
-    id: "thunderCharm",
-    weight: 0,
-    status: { HP: 0, MP: 0, atk: 0, def: 0, spd: 20, int: 0 },
-    thunderGearResistance: 2,
-  },
-  {
-    name: "風よけのおまもり",
-    id: "windCharm",
-    weight: 0,
-    status: { HP: 0, MP: 0, atk: 0, def: 0, spd: 20, int: 0 },
-    windGearResistance: 2,
-  },
-  {
-    name: "爆発よけのおまもり",
-    id: "ioCharm",
-    weight: 0,
-    status: { HP: 0, MP: 0, atk: 0, def: 0, spd: 20, int: 0 },
-    ioGearResistance: 2,
-  },
-  {
-    name: "光よけのおまもり",
-    id: "lightCharm",
-    weight: 0,
-    status: { HP: 0, MP: 0, atk: 0, def: 0, spd: 20, int: 0 },
-    lightGearResistance: 2,
-  },
-  {
-    name: "闇よけのおまもり",
-    id: "darkCharm",
-    weight: 0,
-    status: { HP: 0, MP: 0, atk: 0, def: 0, spd: 20, int: 0 },
-    darkGearResistance: 2,
-  },
-  {
-    name: "強戦士ハート・闇",
-    id: "devilSpellHeart",
-    weight: 0,
-    status: { HP: 0, MP: 0, atk: 0, def: 0, spd: 0, int: 0 },
-  },
-  {
-    name: "武闘家ハート・鋼",
-    id: "materialMartialHeart",
-    weight: 0,
-    status: { HP: 0, MP: 0, atk: 0, def: 0, spd: 15, int: 0 },
-  },
-  {
-    name: "武闘家ハート・竜",
-    id: "dragonMartialHeart",
-    weight: 0,
-    status: { HP: 0, MP: 0, atk: 0, def: 0, spd: 15, int: 0 },
-  },
-  {
-    name: "闇の覇者ハート",
-    id: "tyoryuHeart",
-    weight: 0,
-    status: { HP: 0, MP: 0, atk: 0, def: 0, spd: 10, int: 0 },
-  },
-  {
-    name: "竜のうろこ",
-    id: "dragonScale",
-    weight: 0,
-    status: { HP: 8, MP: 0, atk: 0, def: 0, spd: 0, int: 0 },
-    fireGearResistance: 1,
-  },
-  {
-    name: "シルバーフェザー",
-    id: "silverFeather",
-    weight: 0,
-    status: { HP: 0, MP: 8, atk: 0, def: 0, spd: 0, int: 0 },
-  },
-  {
-    name: "りせいのサンダル",
-    id: "sandals",
-    weight: 0,
-    status: { HP: 0, MP: 0, atk: 0, def: 0, spd: 8, int: 0 },
-  },
-  {
-    name: "クラブオーブ",
-    id: "clubOrb",
-    weight: 0,
-    status: { HP: 0, MP: 0, atk: 0, def: 0, spd: 15, int: 0 },
-  },
-  {
-    name: "ハートオーブ",
-    id: "heartOrb",
-    weight: 0,
-    status: { HP: 0, MP: 0, atk: 0, def: 0, spd: 15, int: 0 },
-  },
-  {
-    name: "うみなりの杖悪魔錬金", //+10
-    id: "iceCaneDevil",
-    weight: 1,
-    status: { HP: 0, MP: 0, atk: 0, def: 0, spd: 0, int: 68 },
-    conditionalMultipliers: [{ targetRace: "悪魔", stat: "spd", value: 0.05 }],
-  },
-  {
-    name: "盗賊ハート・闇", //+5
-    id: "devilSpdHeart",
-    weight: 0,
-    status: { HP: 0, MP: 0, atk: 0, def: 0, spd: 15, int: 0 },
-    conditionalMultipliers: [{ targetRace: "悪魔", stat: "spd", value: 0.05 }],
-  },
-  {
-    name: "盗賊ハート・獣", //+5
-    id: "beastSpdHeart",
-    weight: 0,
-    status: { HP: 0, MP: 0, atk: 0, def: 0, spd: 15, int: 0 },
-    conditionalMultipliers: [{ targetRace: "魔獣", stat: "spd", value: 0.05 }],
-  },
-  {
-    name: "ハザードネイル", //+15
-    id: "hazardNail",
-    weight: 5,
-    noWeightSubRace: "ブレイク",
-    status: { HP: 0, MP: 0, atk: 0, def: 15, spd: 50, int: 0 },
-    // ブレイクモンスターなら素早さ +8%
-    conditionalMultipliers: [{ checkBreak: true, stat: "spd", value: 0.08 }],
-  },
-  {
-    name: "凶帝王のつるぎ", //+15 イオ25% 双閃追加
-    id: "cursedestaSword",
-    weight: 5,
-    noWeightMonsters: ["凶帝王エスターク"],
-    status: { HP: 0, MP: 0, atk: 70, def: 0, spd: 0, int: 0 },
-    // ブレイクモンスターなら素早さ +8%
-    conditionalMultipliers: [{ checkBreak: true, stat: "spd", value: 0.08 }],
-  },
-  {
-    name: "ゾーマのローブ", //+15 偶数真いては ダメージ半減
-    id: "zomaRobe",
-    weight: 5,
-    noWeightMonsters: ["闇の大魔王ゾーマ"],
-    status: { HP: 0, MP: 0, atk: 0, def: 0, spd: 24, int: 58 },
-    // ???系ならHP +10%
-    conditionalMultipliers: [{ targetRace: "???", stat: "HP", value: 0.1 }],
-  },
-  {
-    name: "パラディンハート・蒼",
-    id: "slimeHeart",
-    weight: 0,
-    status: { HP: 0, MP: 0, atk: 0, def: 0, spd: 0, int: 0 },
-    // 固定値加算+30
-    conditionalIncrements: [{ targetRace: "スライム", stat: "HP", value: 30 }],
-  },
-];
-
-// 必要ならばasyncにするのに注意
-const gearAbilities = {
-  waveNail: {
-    initialAbilities: async function (skillUser) {
-      skillUser.skill[3] = "プチ神のはどう";
-    },
-  },
-  rotoSword: {
-    initialAbilities: async function (skillUser) {
-      if (!skillUser.abilities.reviveAct) {
-        applyBuff(skillUser, { autoRevive: { keepOnDeath: true, unDispellable: true, strength: 0.05, act: "ロトの加護", iconSrc: "autoRevivedivineDispellable" } });
-        skillUser.abilities.reviveAct = async function (monster, buffName) {
-          if (buffName === "ロトの加護") {
-            applyBuff(monster, { baiki: { strength: 1 }, defUp: { strength: 1 }, spdUp: { strength: 1 }, intUp: { strength: 1 } });
-          }
-        };
-      }
-    },
-  },
-  clownHat: {
-    initialAbilities: async function (skillUser) {
-      // 装備で上書き
-      skillUser.abilities.counterAbilities = [
-        {
-          name: "帽子反撃",
-          message: function (skillUser) {
-            displayMessage("そうびの特性が 発動！");
-          },
-          act: async function (skillUser, counterTarget) {
-            await executeWave(skillUser);
-            await executeWave(counterTarget);
-          },
-        },
-      ];
-    },
-  },
-  ioCounter: {
-    initialAbilities: async function (skillUser) {
-      // 装備で上書き
-      skillUser.abilities.counterAbilities = [
-        {
-          name: "グレイトアックス反撃",
-          message: function (skillUser) {
-            displayMessage(`${skillUser.name}の 反撃！`);
-          },
-          act: async function (skillUser, counterTarget) {
-            await executeSkill(skillUser, findSkillByName("グレイトアックス反撃"), counterTarget, true, false); // 状態異常check無視 封じcheck有効
-          },
-        },
-      ];
-    },
-  },
-  pharaohBracelet: {
-    initialAbilities: async function (skillUser) {
-      if (skillUser.race.includes("ゾンビ")) {
-        skillUser.buffs.pharaohPower = { keepOnDeath: true }; //直接挿入
-        skillUser.attribute.additionalEvenTurnBuffs = {
-          ...skillUser.attribute.additionalEvenTurnBuffs,
-          baiki: { strength: 1 },
-          spdUp: { strength: 1 },
-          intUp: { strength: 1 },
-        };
-      }
-    },
-  },
-  pharaohBelt: {
-    initialAbilities: async function (skillUser) {
-      skillUser.buffs.pharaohPower = { keepOnDeath: true }; //直接挿入
-      skillUser.attribute.additionalEvenTurnBuffs = {
-        ...skillUser.attribute.additionalEvenTurnBuffs,
-        baiki: { strength: 1 },
-        spdUp: { strength: 1 },
-        intUp: { strength: 1 },
-      };
-    },
-  },
-  familyNailRadiantWave: {
-    // 直接挿入で良いのか 存在しない場合生成
-    initialAbilities: async function (skillUser) {
-      if (!skillUser.abilities.supportAbilities.evenTurnAbilities) {
-        skillUser.abilities.supportAbilities.evenTurnAbilities = [];
-      }
-      skillUser.abilities.supportAbilities.evenTurnAbilities.push({
-        name: "光の洗礼",
-        message: function (skillUser) {
-          displayMessage("そうびの特性により", "光の洗礼 が発動！");
-        },
-        act: async function (skillUser) {
-          await executeRadiantWave(skillUser, false, true); // マソも解除
-        },
-      });
-    },
-  },
-  silverFeather: {
-    initialAbilities: async function (skillUser) {
-      if (!skillUser.abilities.supportAbilities[3]) {
-        skillUser.abilities.supportAbilities[3] = [];
-      }
-      skillUser.abilities.supportAbilities[3].push({
-        name: "シルバーフェザー",
-        message: function (skillUser) {
-          displayMessage("そうびの特性が発動！");
-        },
-        act: async function (skillUser) {
-          applyHeal(skillUser, 60, true);
-        },
-      });
-    },
-  },
-  sandals: {
-    initialAbilities: async function (skillUser) {
-      skillUser.attribute.additionalPermanentBuffs.dodgeBuff = { strength: 1, probability: 0.05, noMissDisplay: true };
-    },
-  },
-  clubOrb: {
-    initialAbilities: async function (skillUser) {
-      skillUser.attribute.additionalPermanentBuffs.martialBarrier = { strength: 1, probability: 0.25, noMissDisplay: true };
-    },
-  },
-  heartOrb: {
-    initialAbilities: async function (skillUser) {
-      skillUser.attribute.additionalPermanentBuffs.autoRevive = { keepOnDeath: true, strength: 0.5, probability: 0.1, noMissDisplay: true };
-    },
-  },
-};
-
-function executeHealSkill(skillUser, skillTarget, minInt, minIntHealAmount, maxInt, maxIntHealAmount, skillPlus = 1.15) {
-  const int = skillUser.currentStatus.int;
-  const randomMultiplier = Math.floor(Math.random() * 11) * 0.01 + 0.95;
-  let healAmount;
-  if (int < minInt) {
-    healAmount = minIntHealAmount;
-  } else if (int > maxInt) {
-    healAmount = maxIntHealAmount;
-  } else {
-    healAmount = ((int - minInt) * (maxIntHealAmount - minIntHealAmount)) / (maxInt - minInt) + Number(minIntHealAmount);
-  }
-  healAmount *= skillPlus;
-  healAmount *= randomMultiplier;
-  // 回復のコツ
-  if (skillUser.buffs.healEnhancement) {
-    healAmount *= 1.15;
-  }
-  applyHeal(skillTarget, healAmount);
-}
-
-//画像の暗転と無効化 trueで暗転
-function toggleDarkenAndClick(imgElement, enable) {
-  if (enable) {
-    // 画像を暗くする
-    imgElement.style.filter = "brightness(40%)";
-    // ポインターイベントを無効化
-    imgElement.style.pointerEvents = "none";
-  } else {
-    // 元の明るさに戻す
-    imgElement.style.filter = "brightness(100%)";
-    // ポインターイベントを有効化
-    imgElement.style.pointerEvents = "auto";
+  // 転移元が存在する場合、転移元から削除
+  if (originalTarget) {
+    originalTarget.abilities.attackAbilities.nextTurnAbilities = originalTarget.abilities.attackAbilities.nextTurnAbilities.filter((ability) => ability.name !== "しはいのさくせんみがわり実行");
+    originalTarget.abilities.additionalDeathAbilities = originalTarget.abilities.additionalDeathAbilities.filter((ability) => ability.name !== "しはいのさくせん転移");
   }
 }
 
-function displayDamage(monster, damage, resistance = 1, isMPdamage = false, reducedByElementalShield = false, isCriticalHit = false) {
-  const monsterIcon = document.getElementById(monster.iconElementId);
-
-  if (damage === 0 && !reducedByElementalShield && resistance !== -1) {
-    // 回復ではなく、障壁以外でダメージ0の場合はmissを表示
-    const missImage = document.createElement("img");
-    missImage.src = "images/systems/miss.png";
-    missImage.style.position = "absolute";
-    missImage.style.width = monsterIcon.offsetWidth + "px";
-    missImage.style.height = "auto";
-    missImage.style.top = "50%";
-    missImage.style.left = "50%";
-    missImage.style.transform = "translate(-50%, -50%)";
-    monsterIcon.parentElement.appendChild(missImage);
-
-    // missImageのアニメーション
-    setTimeout(() => {
-      missImage.style.transition = "transform 0.04s ease-in-out";
-      const currentTransform = missImage.style.transform;
-      missImage.style.transform = `${currentTransform} translateY(-15%)`;
-      setTimeout(() => {
-        missImage.style.transform = currentTransform;
-        setTimeout(() => {
-          missImage.remove();
-        }, 200);
-      }, 40);
-    }, 60);
-  } else {
-    // ミス以外の場合、ダメージ/回復画像と数値を表示 回復0や障壁0を含む
-    // ダメージ効果画像と数値画像をまとめる全体コンテナを作成
-    const damageEffectContainer = document.createElement("div");
-    damageEffectContainer.style.position = "absolute";
-    damageEffectContainer.style.top = "50%";
-    damageEffectContainer.style.left = "50%";
-    damageEffectContainer.style.transform = "translate(-50%, -50%)";
-
-    // ダメージ数値のコンテナ部分
-    const damageContainer = document.createElement("div");
-    damageContainer.style.position = "relative";
-    damageContainer.style.display = "flex";
-    damageContainer.style.justifyContent = "center";
-
-    // ダメージ/回復効果画像を設定
-    let effectImagePath = "";
-    if (resistance === -1) {
-      // 回復の場合
-      effectImagePath = isMPdamage ? "images/systems/effectImages/MPRecovery.png" : "images/systems/effectImages/HPRecovery.png";
-    } else {
-      // ダメージの場合
-      effectImagePath = isMPdamage
-        ? "images/systems/effectImages/enemyDamaged.png" //MPDamaged?
-        : monster.teamID === 0
-          ? "images/systems/effectImages/allyDamaged.png"
-          : "images/systems/effectImages/enemyDamaged.png";
-
-      // 耐性によって画像を変更 (HPダメージの場合のみ)
-      if (!isMPdamage) {
-        if (resistance === 1.5) {
-          effectImagePath = monster.teamID === 0 ? "images/systems/effectImages/allyDamagedWeakness.png" : "images/systems/effectImages/enemyDamagedWeakness.png";
-        } else if (resistance === 2) {
-          effectImagePath = monster.teamID === 0 ? "images/systems/effectImages/allyDamagedSuperWeakness.png" : "images/systems/effectImages/enemyDamagedSuperWeakness.png";
-        } else if (resistance === 2.5) {
-          effectImagePath = monster.teamID === 0 ? "images/systems/effectImages/allyDamagedUltraWeakness.png" : "images/systems/effectImages/enemyDamagedUltraWeakness.png";
-        }
-      }
+// 行動後に竜気を上げる
+async function applyDragonPreemptiveAction(skillUser, executingSkill) {
+  const aliveMasudora = skillUser.allies.filter((member) => member.id === "masudora" && !member.flags.isDead);
+  const firstMasudora = aliveMasudora?.[0];
+  const newStrength = Math.min((firstMasudora?.buffs?.dragonPreemptiveAction?.strength ?? 0) + 1, 9);
+  for (const member of aliveMasudora) {
+    member.buffs.dragonPreemptiveAction = { unDispellable: true, strength: newStrength };
+    await updateMonsterBuffsDisplay(member);
+  }
+  displayMessage("マスタードラゴンの", `天の竜気レベルが ${newStrength}に上がった！`);
+  // 涼風の場合はさらに増加可能性
+  if (executingSkill.name === "涼風一陣" && Math.random() < 0.424) {
+    await sleep(150);
+    const ryouhuStrength = Math.min(newStrength + 1, 9);
+    for (const member of aliveMasudora) {
+      member.buffs.dragonPreemptiveAction = { unDispellable: true, strength: ryouhuStrength };
+      await updateMonsterBuffsDisplay(member);
     }
-    // 効果画像部分
-    const effectImage = document.createElement("img");
-    effectImage.src = effectImagePath;
-    effectImage.style.position = "absolute";
-    let scale = 1;
-    if (resistance > 1.4 || (isCriticalHit && resistance !== -1)) {
-      scale = 2;
-    } else if (resistance === -1) {
-      scale = 0.8;
-    }
-    effectImage.style.width = monsterIcon.offsetWidth * scale + "px";
-    effectImage.style.height = "auto";
-    // effectImage を damageEffectContainer の中心に配置
-    effectImage.style.top = "50%";
-    effectImage.style.left = "50%";
-    effectImage.style.transform = "translate(-50%, -50%)";
-
-    // 既に表示されているダメージエフェクトの数を取得
-    const existingDamageEffects = monsterIcon.parentElement.querySelectorAll('div[style*="translate(-50%, -50%)"], img[src*="Damaged"], img[src*="MPDamaged"]').length;
-
-    // ダメージエフェクトが既に存在する場合はランダムな位置にずらす
-    if (resistance !== -1 && existingDamageEffects > 1) {
-      const randomOffsetX = Math.floor(Math.random() * 21) - 10; // -10px から 10px までのランダムな値
-      const randomOffsetY = Math.floor(Math.random() * 21) - 10;
-      damageEffectContainer.style.transform = `translate(-50%, -50%) translate(${randomOffsetX}px, ${randomOffsetY}px)`; // コンテナごとずらす
-    }
-
-    // isCriticalHitがtrueのとき文字列を表示
-    if (isCriticalHit && !isMPdamage && resistance !== -1) {
-      const criticalTextContainer = document.createElement("div");
-      criticalTextContainer.style.position = "absolute";
-      criticalTextContainer.style.whiteSpace = "nowrap";
-      criticalTextContainer.style.top = "-250%"; // 効果画像の上部に配置
-      criticalTextContainer.style.left = "50%";
-      criticalTextContainer.style.textAlign = "center"; // 文字列を中央揃え
-      criticalTextContainer.style.textShadow =
-        "black 0.3px 0px 0.7px, black -0.3px 0px 0.7px, black 0px -0.3px 0.7px, black 0px 0.3px 0.7px, black 0.3px 0.3px 0.7px, black -0.3px 0.3px 0.7px, black 0.3px -0.3px 0.7px, black -0.3px -0.3px 0.7px";
-      criticalTextContainer.style.fontFamily = "Hiragino Maru Gothic ProN";
-      criticalTextContainer.style.fontSize = "1rem"; // フォントサイズを調整
-      criticalTextContainer.style.fontWeight = "bold"; // 太字に
-      criticalTextContainer.style.transform = "translateX(-50%) rotate(-5deg)";
-      criticalTextContainer.style.zIndex = "5";
-      const firstLine = document.createElement("div");
-      const secondLine = document.createElement("div");
-      if (monster.teamID === 1) {
-        firstLine.textContent = "かいしんの";
-        criticalTextContainer.style.color = "#1fbaf8";
-        effectImage.src = "images/systems/effectImages/enemyDamagedCritical.png";
-      } else {
-        firstLine.textContent = "つうこんの";
-        criticalTextContainer.style.color = "#e14f1e";
-        effectImage.src = "images/systems/effectImages/allyDamagedCritical.png";
-      }
-      secondLine.textContent = "いちげき !!";
-      secondLine.style.marginTop = "-5px";
-      criticalTextContainer.appendChild(firstLine);
-      criticalTextContainer.appendChild(secondLine);
-      damageEffectContainer.appendChild(criticalTextContainer); // コンテナに追加
-    }
-
-    // 子要素を追加
-    damageEffectContainer.appendChild(effectImage);
-    damageEffectContainer.appendChild(damageContainer);
-    monsterIcon.parentElement.appendChild(damageEffectContainer);
-
-    // ダメージ/回復量の数値画像を生成
-    const digits = Math.abs(damage).toString().split("");
-    for (let i = 0; i < digits.length; i++) {
-      const digitImage = document.createElement("img");
-      digitImage.src =
-        resistance === -1
-          ? isMPdamage
-            ? `images/systems/MPRecoveryNumbers/${digits[i]}.png`
-            : `images/systems/HPRecoveryNumbers/${digits[i]}.png`
-          : isMPdamage
-            ? `images/systems/MPDamageNumbers/${digits[i]}.png`
-            : `images/systems/HPDamageNumbers/${digits[i]}.png`;
-      digitImage.style.maxWidth = "60%";
-      if (resistance > 1.4) {
-        digitImage.style.maxWidth = "80%";
-      }
-      digitImage.style.height = "auto";
-      digitImage.style.marginLeft = "-1.5px";
-      digitImage.style.marginRight = "-1.5px";
-      damageContainer.appendChild(digitImage);
-
-      // 各数字のアニメーションを設定
-      const delay = i * 30;
-      setTimeout(() => {
-        digitImage.style.transition = "transform 0.03s ease-in-out";
-        digitImage.style.transform = "translateY(-15%)";
-        setTimeout(() => {
-          digitImage.style.transform = "translateY(-50%)";
-          setTimeout(() => {
-            digitImage.style.transform = "translateY(-15%)";
-            setTimeout(() => {
-              digitImage.style.transform = "translateY(0)";
-            }, 30);
-          }, 30);
-        }, 30);
-      }, delay);
-    }
-
-    // ダメージ/回復表示を消去
-    setTimeout(
-      () => {
-        damageEffectContainer.remove(); // コンテナごと削除
-      },
-      digits.length * 30 + 90 + 140,
-    );
+    displayMessage("マスタードラゴンの", `天の竜気レベルが ${ryouhuStrength}に上がった！`);
   }
 }
 
-//////////
+// ==========================================
+// MARK: 演出 - 待機制御
+// ==========================================
 
 // 指定 milliseconds だけ処理を一時停止する関数
 // global: waitMultiplierを使用
@@ -11133,7 +8177,7 @@ document.getElementById("resetBtn").addEventListener("click", async function () 
   document.getElementById("resetBtn").disabled = true;
   document.getElementById("skipBtn").disabled = true;
   document.getElementById("finishBtn").disabled = true;
-  col("戦闘リセット");
+  console.log("戦闘リセット");
   fieldState.isBattleOver = true;
   // 戦闘終了フラグを立て、既存のsleep処理を中断、skip状態化、skip解除表示
   setSkipMode(true);
@@ -11150,12 +8194,12 @@ document.getElementById("resetBtn").addEventListener("click", async function () 
 });
 
 document.getElementById("finishBtn").addEventListener("click", async function () {
-  //displayで全体切り替え、battle画面へ
+  // displayで全体切り替え、battle画面へ
   document.getElementById("pageHeader").style.display = "block";
   document.getElementById("adjustPartyPage").style.display = "block";
   document.getElementById("battlePage").style.display = "none";
   // 戦闘終了フラグを立て、skipしてコマンド画面に
-  col("手動で戦闘終了");
+  console.log("手動で戦闘終了");
   fieldState.isBattleOver = true;
   setSkipMode(true);
   stopBGM();
@@ -11167,11 +8211,16 @@ document.getElementById("finishBtn").addEventListener("click", async function ()
       stopBuffDisplayLoop(monster);
     }
   }
-  // skip状態の解除と表示戻し: 次のplayerBのパテ選択決定時に
-  // 一定時間対戦開始を封じる
+  // skip状態の解除と表示戻し: 次のplayerBのパテ選択決定時に一定時間対戦開始を封じる
 });
 
-////////////////
+document.getElementById("spdSetting").addEventListener("change", function (event) {
+  waitMultiplier = Number(event.target.value);
+});
+
+// ==========================================
+// MARK: 演出 - 汎用メッセージ
+// ==========================================
 
 function displayMessage(line1Text, line2Text = "", centerText = false) {
   const messageLine1 = document.getElementById("message-line1");
@@ -11206,6 +8255,54 @@ function displayMessage(line1Text, line2Text = "", centerText = false) {
   }
 }
 
+function waitingMessage(skillUser) {
+  if (skillUser) {
+    console.log(`${skillUser.name}は ようすを うかがっている！`);
+    displayMessage(`${skillUser.name}は`, "ようすを うかがっている！");
+  }
+}
+
+function displaySkillExecutionMessage(skillUser, executingSkill) {
+  const skillName = executingSkill.displayName || executingSkill.name;
+  if (executingSkill.specialMessage) {
+    displayMessage(...executingSkill.specialMessage(skillUser.name));
+  } else if (executingSkill.isCounterSkill) {
+    displayMessage(`${skillUser.name}の 反撃！`);
+  } else if (executingSkill.type === "spell") {
+    displayMessage(`${skillUser.name}は`, `${skillName}を となえた！`);
+  } else if (executingSkill.type === "slash") {
+    displayMessage(`${skillUser.name}は`, `${skillName}を はなった！`);
+  } else if (executingSkill.name === "ぼうぎょ") {
+    displayMessage(`${skillUser.name}は身を守っている！`);
+  } else if (executingSkill.type === "notskill") {
+    displayMessage(`${skillUser.name}の攻撃！`);
+  } else {
+    displayMessage(`${skillUser.name}の`, `${skillName}！`);
+  }
+}
+
+function displayBuffMessage(buffTarget, buffName, buffData) {
+  const masterData = BUFF_MASTER[buffName] || {};
+  const getMessage = buffData.getMessage || masterData.getMessage;
+
+  if (getMessage) {
+    const { start, message } = getMessage(buffTarget, buffData);
+    displayMessage(start, message);
+  } else if (masterData.isStackable && masterData.name) {
+    const suffix = buffData.strength < 0 ? "さがった！！" : "あがった！！";
+    displayMessage(`${buffTarget.name}の`, `${masterData.name}が ${suffix}`);
+  }
+}
+
+function displayMiss(skillTarget) {
+  displayMessage("しかし なにも おこらなかった！");
+  displayDamage(skillTarget, 0);
+}
+
+// ==========================================
+// MARK: 演出 - 特技説明文生成
+// ==========================================
+
 function displayskillMessage(skillInfo, line1Text = "", line2Text = "", line3Text = "", line4Text = "") {
   const messageLine1 = document.getElementById("message-line1");
   const messageLine2 = document.getElementById("message-line2");
@@ -11233,6 +8330,457 @@ function displayskillMessage(skillInfo, line1Text = "", line2Text = "", line3Tex
   img.src = getSkillTypeIcons(skillInfo);
   img.id = "skillTypeIcon";
   messageLine1.prepend(img);
+}
+
+// スキル説明文生成
+function displaySkillDescription(skillUser, skillInfo, displaySkillName) {
+  const MPcost = calculateMPcost(skillUser, skillInfo);
+  const SDproperties = createSDproperties(skillInfo);
+  const SDmain = createSDmain(skillInfo);
+  const SDappliedEffect = createSDappliedEffect(skillInfo);
+
+  const args = [`${displaySkillName}＋3【消費MP：${MPcost}】`];
+  // propertyも手動設定されている場合は反映
+  if (skillInfo.description1) {
+    args.push(skillInfo.description1);
+  } else if (SDproperties) {
+    args.push(SDproperties);
+  }
+  // property以降の文言について、個別指定されている場合はそれを参照
+  if (skillInfo.description2) {
+    args.push(skillInfo.description2);
+    if (skillInfo.description3) {
+      args.push(skillInfo.description3);
+    }
+  } else {
+    // 手動設定がなければ自動生成
+    if (SDmain) {
+      args.push(SDmain);
+    }
+    if (SDappliedEffect) {
+      args.push(SDappliedEffect);
+    }
+
+    // 元skillのdescriptionが存在している場合のみ 現状はみだしているものが多い
+    if ((SDmain || SDappliedEffect) && skillInfo.followingSkill) {
+      const followingSkill = findSkillByName(skillInfo.followingSkill);
+      let Fmain = createSDmain(followingSkill);
+      let FappliedEffect = createSDappliedEffect(followingSkill);
+      const followingDescription = Fmain || FappliedEffect ? `その後　${Fmain}${FappliedEffect}` : null;
+      if (followingDescription) {
+        args.push(followingDescription);
+      }
+    }
+  }
+  displayskillMessage(skillInfo, ...args);
+}
+
+// スキル説明文生成：プロパティ部分
+function createSDproperties(skillInfo) {
+  const skillProperties = [];
+  let skillPropertiesText = "";
+  if (skillInfo.domainElement) {
+    skillProperties.push("領界変化");
+  }
+  if (skillInfo.isOneTimeUse) {
+    skillProperties.push("戦闘中１回");
+  }
+  if (skillInfo.order === "preemptive") {
+    skillProperties.push("先制");
+  }
+  if (skillInfo.order === "anchor") {
+    skillProperties.push("アンカー");
+  }
+  if (skillInfo.ignoreEvasion || (skillInfo.scalingStat === "fix" && skillInfo.name !== "ステテコダンス" && (skillInfo.type === "martial" || skillInfo.type === "dance"))) {
+    skillProperties.push("みかわし不可");
+  }
+  if (skillInfo.ignoreDazzle || (skillInfo.scalingStat === "fix" && skillInfo.name !== "キャンセルステップ" && (skillInfo.type === "martial" || skillInfo.type === "dance"))) {
+    skillProperties.push("マヌーサ無効");
+  }
+  if (skillInfo.ignoreSubstitute) {
+    skillProperties.push("みがわり無視");
+  }
+  if (skillInfo.ignoreReflection || isNoDamageWaveSkill(skillInfo)) {
+    skillProperties.push("反射無視");
+  }
+  if (skillInfo.ignoreProtection) {
+    skillProperties.push("軽減無視");
+  }
+  if (skillInfo.ignoreGuard) {
+    skillProperties.push("ぼうぎょ無視");
+  }
+  if (skillInfo.appliedEffect?.maso && !skillInfo.appliedEffect.maso.hasOwnProperty("strength")) {
+    const maxDepth = skillInfo.appliedEffect.maso.maxDepth;
+    skillProperties.push(`深度${maxDepth}まで`);
+  }
+  if (skillInfo.masoMultiplier && skillInfo.masoMultiplier[4] >= 5) {
+    skillProperties.push("深度特効強");
+  }
+  if (skillInfo.ignorePetrification) {
+    skillProperties.push("アストロン貫通");
+  }
+  if (skillInfo.name === "イオラの嵐") {
+    skillProperties.push("鬼眼レベル2まで");
+  }
+
+  if (skillProperties.length > 0) {
+    for (const property of skillProperties) {
+      skillPropertiesText += `【${property}】`;
+    }
+  }
+  return skillPropertiesText;
+}
+
+// スキル説明文生成：主要部分
+function createSDmain(skillInfo) {
+  let skillDescriptionText = "";
+  if (skillInfo.scalingStat !== "none") {
+    if (skillInfo.MPDamageRatio) {
+      const MPcostText = skillInfo.MPcostRatio === 1 ? "全て" : `${skillInfo.MPcostRatio * 100}%`;
+      skillDescriptionText += `MPを${MPcostText}消費し　`;
+    }
+    if (skillInfo.targetRace) {
+      skillDescriptionText += `${skillInfo.targetRace}系の　`;
+    }
+    if (skillInfo.targetTeam === "enemy") {
+      skillDescriptionText += "敵";
+    } else if (skillInfo.targetTeam === "ally") {
+      skillDescriptionText += "味方";
+    }
+    if (skillInfo.targetType === "single") {
+      skillDescriptionText += "1体に";
+    } else if (skillInfo.targetType === "all") {
+      skillDescriptionText += "全体に";
+    } else if (skillInfo.targetType === "random") {
+      skillDescriptionText = "ランダムに"; // 上書き
+    }
+
+    if (skillInfo.hitCount || skillInfo.maxHitCount) {
+      const minHit = skillInfo.hitCount ?? 1;
+      if (skillInfo.maxHitCount != null && skillInfo.maxHitCount > minHit) {
+        skillDescriptionText += `${minHit}〜${skillInfo.maxHitCount}回　`;
+      } else {
+        skillDescriptionText += `${minHit}回　`;
+      }
+    } else {
+      skillDescriptionText += "　";
+    }
+
+    if (skillInfo.ratio) {
+      if (skillInfo.scalingStat === "atk") {
+        skillDescriptionText += "攻撃力依存で　";
+      } else if (skillInfo.scalingStat === "def") {
+        skillDescriptionText += "防御力依存で　";
+      } else if (skillInfo.scalingStat === "spd") {
+        skillDescriptionText += "素早さ依存で　";
+      } else if (skillInfo.scalingStat === "int") {
+        skillDescriptionText += "賢さ依存で　";
+      }
+    } else if (skillInfo.scalingStat === "fix" && skillInfo.damageByLevel) {
+      skillDescriptionText += "レベル依存で　";
+    } else if (skillInfo.scalingStat === "int" && skillInfo.type !== "spell") {
+      skillDescriptionText += "呪文計算で　";
+    } else if (skillInfo.MPDamageRatio) {
+      skillDescriptionText += "消費量に応じて　";
+    }
+
+    const elementName = {
+      fire: "メラ系の",
+      ice: "ヒャド系の",
+      thunder: "ギラ系の",
+      wind: "バギ系の",
+      io: "イオ系の",
+      light: "デイン系の",
+      dark: "ドルマ系の",
+      none: "無属性の",
+    }[skillInfo.element];
+    if (elementName) {
+      skillDescriptionText += `${elementName}`;
+    }
+    const skillTypeName = getSkillTypeName(skillInfo.type);
+    if (skillTypeName) {
+      skillDescriptionText += `${skillTypeName}攻撃　`;
+    }
+  }
+  return skillDescriptionText;
+}
+
+// スキル説明文生成：追加効果部分
+function createSDappliedEffect(skillInfo) {
+  let skillDescriptionText = "";
+  let appliedEffectText = "";
+  let isStackableBuffExisting;
+
+  // 追加効果用textを用意
+  if (skillInfo.waveEffect === "disruptiveWave") {
+    appliedEffectText = "状態変化を解除　";
+    isStackableBuffExisting = true; // "の"にする
+  } else if (skillInfo.waveEffect === "divineWave") {
+    appliedEffectText = "状態変化を解除（上位効果）　";
+    isStackableBuffExisting = true; // "の"にする
+  } else if (skillInfo.appliedEffect) {
+    const result = getBuffName(skillInfo.appliedEffect);
+    appliedEffectText = result[0]; // 空白は既に含まれている
+    isStackableBuffExisting = result[1];
+  }
+
+  // ダメージあり
+  if (skillInfo.scalingStat !== "none") {
+    if (skillInfo.hasEnhancedWeakness) {
+      skillDescriptionText += "弱点倍率が1.8倍　";
+    }
+    if (skillInfo.critRate && skillInfo.critRate === 1) {
+      skillDescriptionText += "この攻撃は　必ず会心の一撃になる　";
+    } else if (skillInfo.critRate && skillInfo.critRate !== 0) {
+      skillDescriptionText += "会心の一撃が出やすい　";
+    }
+
+    // 追加効果
+    if (skillInfo.name === "失望の光舞") {
+      skillDescriptionText += "命中時　状態変化・くじけぬ心解除　";
+    } else if (skillInfo.name === "絶望の天舞") {
+      skillDescriptionText += "命中時　状態変化解除（上位効果）・くじけぬ心解除　";
+    } else if (skillInfo.tensionClearProbability) {
+      skillDescriptionText += "命中時　状態変化・ため状態を解除する　";
+    } else if (appliedEffectText) {
+      skillDescriptionText += `命中時　${appliedEffectText}`;
+    } else if (skillInfo.removeUnbreakableRate) {
+      if (skillInfo.removeUnbreakableRate < 1) {
+        skillDescriptionText += "命中時　確率でくじけぬ心を解除する　";
+      } else {
+        skillDescriptionText += "命中時　くじけぬ心を解除する　";
+      }
+    } else if (skillInfo.zakiRate) {
+      skillDescriptionText += "確率で即死させる　";
+    }
+
+    // HP割合依存
+    if (skillInfo.damageByHpPercent) {
+      skillDescriptionText += "自分の残りHPが多いほど　威力大　";
+    }
+    // HP割合反転依存
+    if (skillInfo.lowHpDamageMultiplier) {
+      skillDescriptionText += "自分の残りHPが少ないほど　威力大　";
+    }
+    // 種族特効
+    if (skillInfo.raceBane) {
+      skillDescriptionText += `${skillInfo.raceBane.join("・")}系に　威力${skillInfo.raceBaneMultiplier}倍　`;
+    }
+    // みがわり特効
+    if (skillInfo.substituteMultiplier) {
+      skillDescriptionText += `みがわり状態の敵に　威力${skillInfo.substituteMultiplier}倍　`;
+    }
+    // アンカーボーナス
+    if (skillInfo.anchorBonus) {
+      skillDescriptionText += `最後の行動なら　威力${skillInfo.anchorBonus}倍　`;
+    }
+    // 吸収
+    if (skillInfo.HPabsorptionRatio) {
+      skillDescriptionText += `ダメージの${skillInfo.HPabsorptionRatio * 100}%の　HPを吸収する　`;
+    }
+    if (skillInfo.MPabsorptionRatio) {
+      skillDescriptionText += `ダメージの${skillInfo.MPabsorptionRatio * 100}%の　MPを吸収する　`;
+    }
+    // 状態異常特効・マ素特効
+    // 1. データの集約
+    const multiplierGroups = {};
+    if (skillInfo.abnormalityMultiplier) {
+      Object.entries(skillInfo.abnormalityMultiplier).forEach(([key, mult]) => {
+        (multiplierGroups[mult] ??= []).push(abnormalityBuffNameList[key] || key);
+      });
+    }
+    if (skillInfo.masoMultiplier?.[1]) {
+      (multiplierGroups[skillInfo.masoMultiplier[1]] ??= []).push("マ素");
+    }
+    // 2. 追加するテキストの配列を作成
+    const additions = Object.entries(multiplierGroups).map(([mult, names]) => `${[...new Set(names)].join("・")}状態の敵に　威力${mult}倍 `);
+    // 3. 「さらに」の判定と結合
+    // 直前が"倍"で終わる場合だけ先頭に「さらに」を付与
+    if (additions.length > 0 && skillDescriptionText.trim().endsWith("倍")) {
+      additions[0] = "さらに　" + additions[0];
+    }
+    skillDescriptionText += additions.join("");
+  } else {
+    // ダメージなしの場合
+    if (appliedEffectText) {
+      // 助詞を選択 stackable存在時またはactがいてはの場合、"の"
+      const josi = isStackableBuffExisting ? "の　" : "を　";
+      // 対象を追加
+      if (skillInfo.targetRace) {
+        skillDescriptionText += `${skillInfo.targetRace}系の`;
+      }
+      if (skillInfo.targetTeam === "enemy") {
+        skillDescriptionText += "敵";
+      } else if (skillInfo.targetTeam === "ally") {
+        skillDescriptionText += "味方";
+      }
+      if (skillInfo.targetType === "single") {
+        skillDescriptionText += `1体${josi}`;
+      } else if (skillInfo.targetType === "all") {
+        skillDescriptionText += `全体${josi}`;
+      }
+
+      // ランダムは完全上書き
+      if (skillInfo.targetType === "random") {
+        skillDescriptionText = "ランダムに　";
+      }
+      // 追加効果textを追加 (命中時表記はしない)
+      skillDescriptionText += `${appliedEffectText}`;
+    }
+  }
+
+  // ダメージ有無にかかわらず適用
+  if (skillInfo.ignoreTypeEvasion) {
+    const skillTypeName = getSkillTypeName(skillInfo.type);
+    if (skillTypeName) {
+      skillDescriptionText += `${skillTypeName}無効状態を貫通する　`;
+    }
+  }
+  if (skillInfo.selfDamage) {
+    skillDescriptionText += "その後　自分もダメージを受ける　";
+  }
+  if (skillInfo.transformTo) {
+    const nextSkill = findSkillByName(skillInfo.transformTo);
+    if (nextSkill) {
+      skillDescriptionText += `このとくぎは使用後に　「${nextSkill.name}」に変化する　`;
+    }
+  }
+  return skillDescriptionText;
+}
+
+function getBuffName(appliedEffect) {
+  // 何段階上げる/下げると表記される群
+  const stackableBuffNameList = {
+    baiki: "攻撃力",
+    defUp: "防御力",
+    spdUp: "素早さ",
+    intUp: "賢さ",
+    spellBarrier: "呪文防御",
+    slashBarrier: "斬撃防御",
+    martialBarrier: "体技防御",
+    breathBarrier: "息防御",
+    fireResistance: "メラ耐性",
+    iceResistance: "ヒャド耐性",
+    thunderResistance: "ギラ耐性",
+    windResistance: "バギ耐性",
+    ioResistance: "イオ耐性",
+    lightResistance: "デイン耐性",
+    darkResistance: "ドルマ耐性",
+    zakiResistance: "ザキ耐性",
+    kiganLevel: "鬼眼レベル",
+    maso: "マソ深度",
+  };
+
+  const specialBuffHandlers = {
+    protection: (buffData) => `ダメージ${buffData.strength * 100}%軽減`,
+    countDown: (buffData) => `カウント${buffData.count}`,
+    crimsonMist: (buffData) => `被ダメージ${buffData.strength * 100}%上昇`, // 波濤 深淵の儀式
+  };
+
+  let stackableBuffsToApply = [];
+  let stackableBuffsStrength = 1;
+  let stackabledeBuffsToApply = [];
+  let stackabledeBuffsStrength = 1;
+  let stackableProbabilityExists = false;
+  let abnormalityBuffsToApply = [];
+  let abnormalityProbabilityExists = false;
+
+  let descriptionText = "";
+
+  for (const buffName in appliedEffect) {
+    const buffData = appliedEffect[buffName];
+
+    if (stackableBuffNameList[buffName]) {
+      // バフかどうかの判定フラグ
+      const isBuff = buffData.strength > 0 || buffName === "maso";
+
+      // 1. 対象となる配列の決定と追加
+      const targetArray = isBuff ? stackableBuffsToApply : stackabledeBuffsToApply;
+      targetArray.push(stackableBuffNameList[buffName]);
+
+      // 2. 基準強度の算出
+      const multiplier = isBuff ? 1 : -1;
+      const baseStrength = buffData.strength * multiplier || 1;
+
+      // 3. ランダム強度を含めた最終強度の算出
+      let finalStrength;
+      if (Array.isArray(buffData.randomStrengths) && buffData.randomStrengths.length > 0) {
+        const values = buffData.randomStrengths.map((item) => item.value);
+        // バフなら最大値、デバフなら最小値の反転（=最大減少値）を取得
+        const limitVal = isBuff ? Math.max(...values) : Math.min(...values) * -1;
+        finalStrength = `${baseStrength}〜${limitVal}`;
+      } else {
+        finalStrength = baseStrength;
+      }
+
+      // 4. 該当する変数へ強度を代入
+      if (isBuff) {
+        stackableBuffsStrength = finalStrength;
+      } else {
+        stackabledeBuffsStrength = finalStrength;
+      }
+
+      // 5. "確率で"表示フラグの更新
+      if (buffData.probability || (buffName === "maso" && !buffData.strength)) {
+        stackableProbabilityExists = true;
+      }
+    } else {
+      let text;
+      if (specialBuffHandlers[buffName]) {
+        text = specialBuffHandlers[buffName](buffData);
+      } else if (abnormalityBuffNameList[buffName]) {
+        text = abnormalityBuffNameList[buffName];
+      }
+      if (text) {
+        // 毒を猛毒に変更
+        if (buffName === "poisoned" && !buffData.isLight) {
+          text = "猛毒";
+        }
+        if (["poisoned", "healBlock", "reviveBlock", "countDown"].includes(buffName) && buffData.unDispellableByRadiantWave) {
+          text = `解除不可の${text}`;
+        }
+        abnormalityBuffsToApply.push(`${text}`);
+        // "確率で"表示をするか
+        if (buffData.probability) {
+          abnormalityProbabilityExists = true;
+        }
+      }
+    }
+  }
+
+  let shouldFixLastWord = false;
+  let isStackableBuffExisting = false;
+  if (stackableBuffsToApply.length > 0) {
+    shouldFixLastWord = true;
+    isStackableBuffExisting = true;
+    let text = `${stackableBuffsToApply.join("・")}を${stackableBuffsStrength}段階上げ　`;
+    text = stackableProbabilityExists ? `確率で${text}` : text;
+    // マソのみ重複がないのでここで完全に置換
+    if (stackableBuffsToApply[0] === "マソ深度" && appliedEffect.maso?.strength) {
+      isStackableBuffExisting = false;
+      text = `マソ深度${appliedEffect.maso.strength}にす　`;
+    }
+    descriptionText += `${text}`;
+  }
+  if (stackabledeBuffsToApply.length > 0) {
+    shouldFixLastWord = true;
+    isStackableBuffExisting = true;
+    let text = `${stackabledeBuffsToApply.join("・")}を${stackabledeBuffsStrength}段階下げ　`;
+    text = stackableProbabilityExists && stackableBuffsToApply.length <= 0 ? `確率で${text}` : text;
+    descriptionText += `${text}`;
+  }
+  if (abnormalityBuffsToApply.length > 0) {
+    shouldFixLastWord = false; // 置換不要
+    let text = `${abnormalityBuffsToApply.join("・")}状態にする　`;
+    text = abnormalityProbabilityExists && !(stackableProbabilityExists && (stackableBuffsToApply.length > 0 || stackabledeBuffsToApply.length > 0)) ? `確率で${text}` : text;
+    descriptionText += `${text}`;
+  }
+  // 必要ならば最後の文字を置換
+  if (shouldFixLastWord) {
+    descriptionText = descriptionText.slice(0, -1) + "る　";
+  }
+
+  return [descriptionText, isStackableBuffExisting];
 }
 
 function getSkillTypeIcons(skillInfo, returnColor = false) {
@@ -11276,137 +8824,514 @@ function getSkillTypeIcons(skillInfo, returnColor = false) {
   }
 }
 
-function isDamageExistingSkill(skillInfo) {
-  let currentSkill = skillInfo;
-  while (currentSkill) {
-    if (currentSkill.scalingStat !== "none") {
-      return true;
-    }
-    // 次のスキルがあればループを継続
-    if (!currentSkill.followingSkill) break;
-    currentSkill = findSkillByName(currentSkill.followingSkill);
+// ==========================================
+// MARK: 演出 - 耐性アイコン表示
+// ==========================================
+
+function displaySkillResistances(skillUser, originalSkillInfo) {
+  clearAllSkillResistance();
+  // originalがscalingStat: "none"で、followingがnoneではないskillは対象を入れ替えて、適切な属性や反射表示を行う
+  const followingSkills = [
+    "昇天斬り",
+    "昇天のこぶし",
+    "蘇生封じの術",
+    "真・カラミティエンド",
+    "グランドアビス",
+    "修羅の闇",
+    "ミナデイン",
+    "ダークミナデイン",
+    "クロスレジェンド",
+    "真・闘気拳",
+    "超はどうほう",
+    "はどうほう",
+  ];
+  const skillInfo = followingSkills.includes(originalSkillInfo.name) ? findSkillByName(originalSkillInfo.followingSkill) : originalSkillInfo;
+
+  if (skillInfo.targetTeam !== "enemy" || skillInfo.targetType === "dead" || skillInfo.targetType === "self") {
+    return;
   }
-  return false;
-}
+  // 耐性計算対象となる属性を取得 例外は以下
+  const targetElement = ["氷の王国", "神獣の氷縛"].includes(skillInfo.name) ? "ice" : skillInfo.element;
 
-function hasWaveEffect(skillInfo) {
-  let currentSkill = skillInfo;
-  while (currentSkill) {
-    if (currentSkill.waveEffect) {
-      return true;
+  for (const monster of skillUser.enemies) {
+    // 死亡時は削除のみ
+    if (monster.flags.isDead) {
+      continue;
     }
-    // 次のスキルがあればループを継続
-    if (!currentSkill.followingSkill) break;
-    currentSkill = findSkillByName(currentSkill.followingSkill);
-  }
-  return false;
-}
+    let wrapper = document.getElementById(monster.iconElementId).parentNode;
+    if (currentTeamIndex === 1) {
+      wrapper = document.getElementById(monster.reversedIconElementId).parentNode;
+    }
 
-// 連鎖的に判定 反射表示するかどうかに利用
-function isSomeFollowingSkillReflected(skillInfo, skillTarget) {
-  if (isSkillReflected(skillInfo, skillTarget)) return true;
+    const resistanceValue = calculateResistance(skillUser, targetElement, monster, fieldState.isDistorted, skillInfo);
+    let resistanceText;
+    let textColor;
+    let iconType = null;
 
-  let nextSkill = skillInfo.followingSkill;
-  while (nextSkill) {
-    const nextSkillInfo = findSkillByName(nextSkill);
-    if (!nextSkillInfo) break; // スキルが見つからない場合はループを終了
-
-    if (isSkillReflected(nextSkillInfo, skillTarget)) {
-      return true;
+    if (resistanceValue !== -1 && isSomeFollowingSkillReflected(skillInfo, monster)) {
+      resistanceText = "反射";
+      textColor = "#c9caca"; // fbfafc
+      iconType = "reflect";
+    } else if (targetElement === "notskill" || (targetElement === "none" && resistanceValue === 1)) {
+      // 反射以外で、通常攻撃または無属性かつ耐性普通の場合、非表示
+      continue;
+    } else if (targetElement === "none" && skillInfo.scalingStat === "none") {
+      // ダメージなし特技で無属性は非表示 氷の王国, 神獣の氷縛などは例外
+      continue;
     } else {
-      nextSkill = nextSkillInfo.followingSkill;
+      switch (resistanceValue) {
+        case 2.5:
+          resistanceText = "超弱点";
+          textColor = "rgb(149, 221, 236)";
+          iconType = "superWeak";
+          break;
+        case 2:
+          resistanceText = "大弱点";
+          textColor = "rgb(149, 221, 236)";
+          iconType = "majorWeak";
+          break;
+        case 1.5:
+          resistanceText = "弱点";
+          textColor = "rgb(149, 221, 236)";
+          iconType = "weak";
+          break;
+        case 1:
+          resistanceText = "普通";
+          textColor = "white";
+          // iconTypeは設定しない
+          break;
+        case 0.75:
+          resistanceText = "軽減";
+          textColor = "#feb242";
+          iconType = "reduce";
+          break;
+        case 0.5:
+          resistanceText = "半減";
+          textColor = "#f7772f";
+          iconType = "half";
+          break;
+        case 0.25:
+          resistanceText = "激減";
+          textColor = "#d5382e";
+          iconType = "greatlyReduce";
+          break;
+        case 0:
+          resistanceText = "無効";
+          textColor = "#d5382e";
+          iconType = "invalid";
+          break;
+        case -1:
+          resistanceText = "吸収";
+          textColor = "#d58afb";
+          iconType = "absorb";
+          break;
+      }
+    }
+
+    // コンテナ要素を作成
+    const container = document.createElement("div");
+    container.classList.add("resistance-container");
+    // container.style.position = "absolute";
+    wrapper.appendChild(container);
+
+    // 属性表示
+    const elementName = {
+      fire: "メラ",
+      ice: "ヒャド",
+      thunder: "ギラ",
+      wind: "バギ",
+      io: "イオ",
+      light: "デイン",
+      dark: "ドルマ",
+    }[targetElement];
+
+    if (elementName && resistanceText !== "反射") {
+      const elementTextElement = document.createElement("div");
+      elementTextElement.classList.add("element-name-text");
+      elementTextElement.textContent = elementName;
+      // elementTextElement.style.position = "relative";
+      elementTextElement.style.color = "#edfd19";
+      elementTextElement.style.fontSize = "0.5rem";
+      elementTextElement.style.zIndex = "11"; // 一応
+      container.appendChild(elementTextElement);
+    }
+
+    // 耐性表示
+    const resistanceElement = document.createElement("div");
+    resistanceElement.classList.add("resistance-text");
+    resistanceElement.textContent = resistanceText;
+    // resistanceElement.style.position = "relative";
+    resistanceElement.style.color = textColor;
+    if (iconType === "superWeak" || iconType === "majorWeak") {
+      resistanceElement.style.fontSize = "0.8rem";
+    } else {
+      resistanceElement.style.fontSize = "1rem";
+    }
+    resistanceElement.style.borderRadius = "3px";
+    resistanceElement.style.zIndex = "10";
+    container.appendChild(resistanceElement);
+
+    // アイコン表示
+    if (iconType) {
+      const iconElement = createResistanceIcon(iconType, textColor);
+      container.appendChild(iconElement);
     }
   }
-  return false;
 }
 
-function addMirrorEffect(targetImageId) {
-  // 対象の画像要素を取得
-  const targetImage = document.getElementById(targetImageId);
-
-  // ミラー要素を作成
-  const mirror = document.createElement("div");
-  mirror.style.position = "absolute";
-  mirror.style.top = "-15%";
-  mirror.style.width = "130%";
-  mirror.style.height = "130%";
-  mirror.style.borderRadius = "50%";
-  mirror.style.overflow = "hidden";
-
-  // 縁の要素を作成
-  const border = document.createElement("div");
-  border.style.position = "absolute";
-  border.style.top = "0";
-  border.style.left = "0";
-  border.style.width = "100%";
-  border.style.height = "100%";
-  border.style.borderRadius = "50%";
-  border.style.border = "3px solid #fffcfb";
-  border.style.boxSizing = "border-box";
-  mirror.appendChild(border);
-
-  // 内側の要素を作成
-  const inner = document.createElement("div");
-  inner.style.position = "absolute";
-  inner.style.top = "0";
-  inner.style.left = "0";
-  inner.style.width = "100%";
-  inner.style.height = "100%";
-  inner.style.backgroundColor = "#9347d1";
-  inner.style.opacity = "0.8";
-  inner.style.mixBlendMode = "screen"; // 透過しながら光らせる効果
-  mirror.appendChild(inner);
-
-  // ミラー要素を画像要素の親に追加
-  targetImage.parentNode.appendChild(mirror);
-  // 300msかけてフェードアウト
-  setTimeout(() => {
-    inner.style.transition = "opacity 0.5s ease-in-out";
-    inner.style.opacity = "0";
-    // 縁を狭めるアニメーション
-    border.style.transition = "border-width 0.5s ease-in-out"; // border-width をアニメーション
-    border.style.borderWidth = "2px"; // 縁の幅を 0px に
-  }, 0);
-
-  // 完全に消えたら要素を削除
-  setTimeout(() => {
-    mirror.remove();
-  }, 300);
-}
-
-//global: imageCache = {};を使用
-async function imageExists(imageUrl) {
-  // 画像のURLごとにキャッシュを保持
-  if (!(imageUrl in imageCache)) {
-    imageCache[imageUrl] = new Promise((resolve) => {
-      const img = new Image();
-      img.onload = () => resolve(true);
-      img.onerror = () => resolve(false);
-      img.src = imageUrl;
-    });
+// 耐性表示を全てクリア preparebattleでも実行して初期化
+function clearAllSkillResistance() {
+  for (let i = 0; i < 5; i++) {
+    const iconElement = document.getElementById(`enemyBattleIcon${i}`);
+    const existingResistance = iconElement.parentNode.querySelector(".resistance-container");
+    if (existingResistance) {
+      existingResistance.remove();
+    }
   }
-  return await imageCache[imageUrl];
 }
 
-// 取得用関数
-async function getImageUrlsThatExist(imageCache) {
-  const existingImageUrls = [];
-  for (const imageUrl in imageCache) {
-    if (imageCache.hasOwnProperty(imageUrl)) {
-      try {
-        const exists = await imageCache[imageUrl]; // Promiseの結果を待つ
-        if (exists) {
-          existingImageUrls.push(imageUrl);
-        }
-      } catch (error) {
-        console.error(`Error checking image URL ${imageUrl}:`, error);
+function createResistanceIcon(iconType, color) {
+  const iconContainer = document.createElement("div");
+  iconContainer.classList.add("resistance-icon");
+  iconContainer.style.position = "absolute";
+  iconContainer.style.zIndex = "9"; // resistance-textより下に配置
+  iconContainer.style.height = "2rem";
+  iconContainer.style.width = "2rem";
+  iconContainer.style.display = "flex";
+  iconContainer.style.justifyContent = "center";
+  iconContainer.style.alignItems = "center";
+
+  switch (iconType) {
+    case "reflect":
+      const reflectIcon = document.createElement("div");
+      reflectIcon.style.width = "1.5rem";
+      reflectIcon.style.height = "1.5rem";
+      reflectIcon.style.backgroundColor = color;
+      reflectIcon.style.transform = "rotate(45deg)";
+      reflectIcon.style.border = "1.5px solid black";
+      iconContainer.appendChild(reflectIcon);
+      break;
+    case "absorb":
+      const absorbIcon = document.createElement("div");
+      iconContainer.style.transform = "translate(0%, 15%)";
+      absorbIcon.style.width = "1rem";
+      absorbIcon.style.height = "1rem";
+      absorbIcon.style.border = `0.2rem solid ${color}`;
+      absorbIcon.style.borderRadius = "50%";
+      iconContainer.appendChild(absorbIcon);
+      break;
+    case "invalid":
+      const invalidIcon = document.createElement("div");
+      iconContainer.style.transform = "translate(0%, 14%)";
+      invalidIcon.style.position = "relative";
+      invalidIcon.style.width = "1.9rem";
+      invalidIcon.style.height = "1.9rem";
+
+      const line1 = document.createElement("div");
+      line1.style.position = "absolute";
+      line1.style.top = "50%";
+      line1.style.left = "50%";
+      line1.style.transform = "translate(-50%, -50%) rotate(45deg)";
+      line1.style.width = "1.9rem";
+      line1.style.height = "0.5rem";
+      line1.style.backgroundColor = color;
+
+      const line2 = document.createElement("div");
+      line2.style.position = "absolute";
+      line2.style.top = "50%";
+      line2.style.left = "50%";
+      line2.style.transform = "translate(-50%, -50%) rotate(-45deg)";
+      line2.style.width = "1.9rem";
+      line2.style.height = "0.5rem";
+      line2.style.backgroundColor = color;
+
+      invalidIcon.appendChild(line1);
+      invalidIcon.appendChild(line2);
+      iconContainer.appendChild(invalidIcon);
+      break;
+    case "greatlyReduce":
+      iconContainer.appendChild(createArrows(3, color, "down"));
+      iconContainer.style.transform = "translate(0%, 55%)";
+      break;
+    case "half":
+      iconContainer.appendChild(createArrows(2, color, "down"));
+      iconContainer.style.transform = "translate(0%, 55%)";
+      break;
+    case "reduce":
+      iconContainer.appendChild(createArrows(1, color, "down"));
+      iconContainer.style.transform = "translate(0%, 55%)";
+      break;
+    case "weak":
+      iconContainer.appendChild(createArrows(1, color, "up"));
+      iconContainer.style.transform = "translate(0%, -30%)";
+      break;
+    case "majorWeak":
+      iconContainer.appendChild(createArrows(2, color, "up"));
+      iconContainer.style.transform = "translate(0%, -30%)";
+      break;
+    case "superWeak":
+      iconContainer.appendChild(createArrows(3, color, "up"));
+      iconContainer.style.transform = "translate(0%, -30%)";
+      break;
+  }
+
+  return iconContainer;
+}
+
+function createArrows(count, color, direction = "down") {
+  const isUp = direction === "up";
+  const arrowsContainer = document.createElement("div");
+  arrowsContainer.style.display = "flex";
+
+  for (let i = 0; i < count; i++) {
+    const arrow = document.createElement("div");
+    arrow.style.position = "relative";
+    arrow.style.margin = "-0.2rem";
+    // 3本表示のとき真ん中だけずらす
+    if (count === 3 && i === 1) {
+      arrow.style.transform = "translate(0%, 40%)";
+    }
+
+    // 三角形（傘）部分
+    const triangle = document.createElement("div");
+    triangle.style.width = "0";
+    triangle.style.height = "0";
+    triangle.style.borderLeft = "0.5rem solid transparent";
+    triangle.style.borderRight = "0.5rem solid transparent";
+    // 上向きなら borderBottom、下向きなら borderTop に色をつける
+    triangle.style[isUp ? "borderBottom" : "borderTop"] = `0.8rem solid ${color}`;
+
+    // 長方形（柄）部分
+    const rect = document.createElement("div");
+    rect.style.position = "absolute";
+    rect.style.left = "50%";
+    rect.style.transform = "translateX(-50%)";
+    rect.style.width = "0.5rem";
+    rect.style.height = "1.6rem";
+    rect.style.backgroundColor = color;
+    // 下向き矢印のときは傘の上に柄を配置
+    if (!isUp) {
+      rect.style.top = "-1.6rem";
+    }
+
+    // 要素の追加順序（上向きは傘→柄、下向きは柄→傘）
+    if (isUp) {
+      arrow.appendChild(triangle);
+      arrow.appendChild(rect);
+    } else {
+      arrow.appendChild(rect);
+      arrow.appendChild(triangle);
+    }
+
+    arrowsContainer.appendChild(arrow);
+  }
+  return arrowsContainer;
+}
+
+// ==========================================
+// MARK: 演出 - モンスターアイコン・バー
+// ==========================================
+
+// 敵コマンド入力時に引数にtrueを渡して一時的に反転 反転戻す時と初期処理では引数なしで通常表示
+function prepareBattlePageIcons(reverseDisplay = false) {
+  // 初期化で全て非表示にする 対面は削除できるが、両方ともに2体の場合残り3体の表示が残るのを防止
+  for (let i = 0; i < 5; i++) {
+    deleteIconAndBuffDisplay(`allyBattleIcon${i}`);
+    deleteIconAndBuffDisplay(`enemyBattleIcon${i}`);
+  }
+  for (const party of parties) {
+    for (const monster of party) {
+      updateBattleIcons(monster, reverseDisplay);
+    }
+  }
+}
+
+// 死亡処理で起動、死亡時や亡者化のicon変化処理、prepareBattlePageIconsでも起動して敵skill選択時の反転にそれを反映する
+// 状態を変化させてから配列を渡せば、状態に合わせて自動的に更新
+function updateBattleIcons(monster, reverseDisplay = false) {
+  const upperTeamId = reverseDisplay ? 0 : 1;
+  const targetElementId = reverseDisplay ? monster.reversedIconElementId : monster.iconElementId;
+  const targetElement = document.getElementById(targetElementId);
+  targetElement.src = monster.iconSrc;
+  // 対面monsterが存在しないとき、対面のアイコンを非表示に
+  if (!monster.enemies[monster.index]) {
+    const enemyTargetElementId = reverseDisplay ? monster.iconElementId : monster.reversedIconElementId;
+    deleteIconAndBuffDisplay(enemyTargetElementId);
+  }
+
+  targetElement.style.visibility = "visible";
+  // 上側表示かつ死亡は非表示、下かつ死亡は暗転、亡者は全て中間
+  if (monster.teamID === upperTeamId && monster.flags?.isDead) {
+    targetElement.style.visibility = "hidden";
+  } else {
+    if (monster.flags?.isZombie) {
+      targetElement.style.filter = "brightness(80%)"; // todo:不要か？
+    } else if (!monster.flags?.isZombie && monster.teamID !== upperTeamId && monster.flags?.isDead) {
+      targetElement.style.filter = "brightness(25%)";
+    } else {
+      targetElement.style.filter = "brightness(100%)";
+    }
+  }
+}
+
+function deleteIconAndBuffDisplay(elementId) {
+  const elem = document.getElementById(elementId);
+  if (!elem) return;
+  elem.parentNode.querySelectorAll(".buffContainer").forEach((c) => c.remove());
+  elem.src = "";
+  elem.style.visibility = "hidden";
+}
+
+// HP,MPのテキスト表示とバーを更新する これは戦闘開始時と毎ダメージ処理後applyDamage内で起動
+function updateMonsterBar(monster, displayRedBar = false, isReversed = false) {
+  // IDのプレフィックスを切り替える
+  let prefix = monster.teamID === 0 ? "ally" : "enemy";
+  if (isReversed) {
+    prefix = prefix === "ally" ? "enemy" : "ally"; // 逆転フラグがtrueならプレフィックスを反転
+  }
+
+  // 表示対象の要素を取得
+  const hpBarElement = document.getElementById(`${prefix}HpBar${monster.index}`);
+  const mpBarElement = document.getElementById(`${prefix}MpBar${monster.index}`);
+  const hpBarInner = document.getElementById(`${prefix}HpBarInner${monster.index}`);
+  const mpBarInner = document.getElementById(`${prefix}MpBarInner${monster.index}`);
+  const hpBarTextElement = document.getElementById(`${prefix}HpBarText${monster.index}`);
+  const mpBarTextElement = document.getElementById(`${prefix}MpBarText${monster.index}`);
+
+  // prefixが敵かつ死亡(亡者化)している場合は非表示化
+  if (prefix === "enemy" && (monster.flags.isDead || monster.flags.isZombie)) {
+    hpBarElement.style.visibility = "hidden";
+  } else {
+    // prefixが味方の場合、または敵かつ生存しているときに、HP表示化処理と更新処理
+    hpBarElement.style.visibility = "visible"; // 表示化
+
+    // HPバーの更新
+    const currentHpPercentage = parseFloat(hpBarInner.style.width); // 現在の幅を取得
+    const hpPercentage = (monster.currentStatus.HP / monster.defaultStatus.HP) * 100;
+    hpBarInner.style.width = `${hpPercentage}%`; // 即座に幅を更新
+
+    // ダメージ表示
+    const damageDisplayId = `${prefix}DamageDisplay${monster.index}`;
+    const damageDisplay = document.getElementById(damageDisplayId);
+
+    if (displayRedBar && damageDisplay) {
+      // ダメージがある場合
+      damageDisplay.style.width = `${currentHpPercentage}%`; // 赤いバーを現在のHPの長さに設定
+      damageDisplay.style.transition = "none"; // 一旦トランジションを無効化
+      damageDisplay.offsetWidth; // ブラウザにスタイルの適用を強制
+      damageDisplay.style.transition = "width 0.2s ease-in-out"; // トランジションを有効化
+      damageDisplay.style.width = `${hpPercentage}%`; // 0.2秒かけて新しいHPの長さまで縮める
+
+      // 0.2秒後に赤いバーを非表示にする
+      setTimeout(() => {
+        damageDisplay.style.width = "0%";
+      }, 200);
+    } else {
+      // ダメージがない場合
+      damageDisplay.style.width = "0%"; // 赤いバーを非表示にする
+      damageDisplay.style.transition = "none"; // トランジションを無効化
+    }
+
+    // テキストの更新 敵monsterはtext存在しないのでnullならば操作しない
+    if (hpBarTextElement) {
+      hpBarTextElement.textContent = monster.currentStatus.HP;
+    }
+  }
+
+  // prefixが味方の場合のみ、MP表示化処理と更新処理
+  if (prefix === "ally") {
+    mpBarElement.style.visibility = "visible"; // 表示化
+    const mpPercentage = (monster.currentStatus.MP / monster.defaultStatus.MP) * 100;
+    mpBarInner.style.width = `${mpPercentage}%`;
+    mpBarTextElement.textContent = monster.currentStatus.MP;
+  }
+}
+
+// 敵skill選択時や戻す時に起動
+async function setMonsterBarDisplay(isReverse = false) {
+  document.querySelectorAll(".bar").forEach((bar) => {
+    bar.style.visibility = "hidden";
+  });
+  for (const party of parties) {
+    for (const monster of party) {
+      updateMonsterBar(monster, false, isReverse);
+      await updateMonsterBuffsDisplay(monster, isReverse);
+    }
+  }
+}
+
+function adjustFieldStateDisplay() {
+  const fieldStateDisplay1 = document.getElementById("fieldStateDisplay1");
+  const fieldStateDisplay2 = document.getElementById("fieldStateDisplay2");
+  let display1Content = "";
+  let display2Content = "";
+
+  if (fieldState.psychoField) {
+    display1Content = `フィールド効果無効 残り${fieldState.psychoField}ラウンド`;
+  } else {
+    if (fieldState.isReverse) {
+      display1Content = `リバース 残り${fieldState.isReverse}ラウンド`;
+    } else if (fieldState.disableReverse) {
+      display1Content = `リバース無効 残り${fieldState.disableReverse}ラウンド`;
+    }
+
+    if (fieldState.isDistorted) {
+      const text = `属性歪曲 残り${fieldState.isDistorted}ラウンド`;
+      if (display1Content === "") {
+        display1Content = text;
+      } else {
+        display2Content = text;
       }
     }
   }
-  return existingImageUrls;
+
+  // display1の表示設定
+  if (display1Content === "") {
+    fieldStateDisplay1.style.visibility = "hidden";
+  } else {
+    fieldStateDisplay1.style.visibility = "visible";
+    fieldStateDisplay1.textContent = display1Content;
+  }
+
+  // display2の表示設定
+  if (display2Content === "") {
+    fieldStateDisplay2.style.visibility = "hidden";
+  } else {
+    fieldStateDisplay2.style.visibility = "visible";
+    fieldStateDisplay2.textContent = display2Content;
+  }
 }
 
-//global: buffDisplayTimers = {};を使用
+// allのyes btnと、skillTarget選択後に起動する場合、+=1された次のモンスターをstickOut
+// backBtnとprepareBattleで起動する場合、-1された相手もしくは0の状態でstickOut
+// 一旦全削除用function、コマンド選択終了時にも起動
+function removeAllStickOut() {
+  const allMonsterIconsToStickOut = document.querySelectorAll(".battleIconWrapper");
+  allMonsterIconsToStickOut.forEach((monsterIcon) => {
+    monsterIcon.classList.remove("stickOut");
+  });
+}
+
+// 防御の引っ込みを消す ターン終了時に起動 死亡時は個別に削除
+function removeAllRecede() {
+  const allMonsterIconsToRecede = document.querySelectorAll(".battleIconWrapper");
+  allMonsterIconsToRecede.forEach((monsterIcon) => {
+    monsterIcon.classList.remove("recede");
+  });
+}
+
+// 現在選択中のmonster imgにclass:stickOutを付与
+function adjustMonsterIconStickOut() {
+  removeAllStickOut();
+  const targetBattleIconToStickOut = document.getElementById(`allyBattleIcon${currentMonsterIndex}`);
+  targetBattleIconToStickOut.parentNode.classList.add("stickOut");
+}
+
+// ==========================================
+// MARK: 演出 - バフアイコン
+// ==========================================
+
+// global: buffDisplayTimers = {};を使用
 async function updateMonsterBuffsDisplay(monster, isReversed = false) {
   // 前回のタイマーをクリア
   stopBuffDisplayLoop(monster);
@@ -11648,129 +9573,399 @@ function stopBuffDisplayLoop(monster) {
   }
 }
 
-//光の波動 dispellableByRadiantWave指定以外を残す
-async function executeRadiantWave(monster, skipMissDisplay = false, removeMaso = false, removeSeal = false) {
-  const newBuffs = {};
-  let debuffRemoved = false; // バフが削除されたかどうかを追跡するフラグ
-  for (const key in monster.buffs) {
-    const value = monster.buffs[key];
-    if (value.dispellableByRadiantWave) {
-      debuffRemoved = true;
-    } else {
-      newBuffs[key] = value;
-    }
-  }
-  monster.buffs = newBuffs;
-  // マ素解除判定
-  if (removeMaso && monster.buffs.maso && monster.buffs.maso.strength !== 5) {
-    delete monster.buffs.maso;
-    debuffRemoved = true;
-  }
-  // 封印解除判定
-  if (removeSeal && monster.buffs.sealed) {
-    delete monster.buffs.sealed;
-    debuffRemoved = true;
-  }
-  // ひれつによる強制みがわり中の場合、みがわりを解除
-  if (monster.flags.isSubstituting && monster.flags.isSubstituting.isBoogie) {
-    deleteSubstitute(monster);
-  }
+// ==========================================
+// MARK: 演出 - ダメージ・反射・障壁・連携
+// ==========================================
 
-  if (!debuffRemoved && !skipMissDisplay) {
-    displayMiss(monster);
-  }
-  updateCurrentStatus(monster);
-  await updateMonsterBuffsDisplay(monster);
-}
+function displayDamage(monster, damage, resistance = 1, isMPdamage = false, reducedByElementalShield = false, isCriticalHit = false) {
+  const monsterIcon = document.getElementById(monster.iconElementId);
 
-//keepOnDeath・状態異常フラグ2種・かみは解除不可・(かみは限定解除)は解除しない  別途指定: 非keepOnDeathバフ 力ため 行動早い 無属性無効 会心完全ガード //これは石化でのkeep処理と共通
-async function executeWave(monster, isDivine = false, isDamageExisting = false) {
-  const keepKeys = ["powerCharge", "manaBoost", "breathCharge", "statusLock", "preemptiveAction", "anchorAction"];
-  const newBuffs = {};
-  let buffRemoved = false; // バフが削除されたかどうかを追跡するフラグ
-  for (const key in monster.buffs) {
-    const value = monster.buffs[key];
-    // keepOnDeathでも削除するバフ群 竜王杖や極天地のようなunDispellable指定以外は削除
-    const deleteKeys = ["counterAttack", "autoRevive", "tabooSeal", "angelMark"];
-    if (deleteKeys.includes(key) && !value.unDispellable && (!value.divineDispellable || isDivine)) {
-      buffRemoved = true; // バフが削除されたことを記録
-      continue;
-    }
+  if (damage === 0 && !reducedByElementalShield && resistance !== -1) {
+    // 回復ではなく、障壁以外でダメージ0の場合はmissを表示
+    const missImage = document.createElement("img");
+    missImage.src = "images/systems/miss.png";
+    missImage.style.position = "absolute";
+    missImage.style.width = monsterIcon.offsetWidth + "px";
+    missImage.style.height = "auto";
+    missImage.style.top = "50%";
+    missImage.style.left = "50%";
+    missImage.style.transform = "translate(-50%, -50%)";
+    monsterIcon.parentElement.appendChild(missImage);
 
-    if (keepKeys.includes(key) || value.keepOnDeath || value.unDispellable || value.dispellableByRadiantWave || value.unDispellableByRadiantWave || (!isDivine && value.divineDispellable)) {
-      newBuffs[key] = value;
-    } else {
-      buffRemoved = true; //上記の条件に当てはまらない場合も削除扱い
-    }
-  }
-  monster.buffs = newBuffs;
-
-  if (!buffRemoved && !isDamageExisting) {
-    displayMiss(monster); // バフが削除されなかった場合にdisplayMiss関数を呼び出す
-  }
-  updateCurrentStatus(monster);
-  await updateMonsterBuffsDisplay(monster);
-}
-
-// みがわり系の処理
-function applySubstitute(skillUser, skillTarget, isAll = false, isCover = false, isBoogie = false) {
-  // 自分がみがわりや仁王・覆う中は発動しない isAllの場合for文内の途中でisSubstitutingが付与されるので、あらかじめここで弾く
-  // 仁王立ち後のみがわりは使用者targetともに外れてないとreturn 覆う中の仁王は覆う・覆われ以外に対して仁王付与
-  if (skillUser.flags.isSubstituting || skillUser.flags.hasSubstitute) {
-    return;
-  }
-  if (isAll) {
-    for (const target of skillUser.allies) {
-      processSubstitute(skillUser, target, isAll, isCover, isBoogie);
-    }
+    // missImageのアニメーション
+    setTimeout(() => {
+      missImage.style.transition = "transform 0.04s ease-in-out";
+      const currentTransform = missImage.style.transform;
+      missImage.style.transform = `${currentTransform} translateY(-15%)`;
+      setTimeout(() => {
+        missImage.style.transform = currentTransform;
+        setTimeout(() => {
+          missImage.remove();
+        }, 200);
+      }, 40);
+    }, 60);
   } else {
-    processSubstitute(skillUser, skillTarget, isAll, isCover, isBoogie);
+    // ミス以外の場合、ダメージ/回復画像と数値を表示 回復0や障壁0を含む
+    // ダメージ効果画像と数値画像をまとめる全体コンテナを作成
+    const damageEffectContainer = document.createElement("div");
+    damageEffectContainer.style.position = "absolute";
+    damageEffectContainer.style.top = "50%";
+    damageEffectContainer.style.left = "50%";
+    damageEffectContainer.style.transform = "translate(-50%, -50%)";
+
+    // ダメージ数値のコンテナ部分
+    const damageContainer = document.createElement("div");
+    damageContainer.style.position = "relative";
+    damageContainer.style.display = "flex";
+    damageContainer.style.justifyContent = "center";
+
+    // ダメージ/回復効果画像を設定
+    let effectImagePath = "";
+    if (resistance === -1) {
+      // 回復の場合
+      effectImagePath = isMPdamage ? "images/systems/effectImages/MPRecovery.png" : "images/systems/effectImages/HPRecovery.png";
+    } else {
+      // ダメージの場合
+      effectImagePath = isMPdamage
+        ? "images/systems/effectImages/enemyDamaged.png" // MPDamaged?
+        : monster.teamID === 0
+          ? "images/systems/effectImages/allyDamaged.png"
+          : "images/systems/effectImages/enemyDamaged.png";
+
+      // 耐性によって画像を変更 (HPダメージの場合のみ)
+      if (!isMPdamage) {
+        if (resistance === 1.5) {
+          effectImagePath = monster.teamID === 0 ? "images/systems/effectImages/allyDamagedWeakness.png" : "images/systems/effectImages/enemyDamagedWeakness.png";
+        } else if (resistance === 2) {
+          effectImagePath = monster.teamID === 0 ? "images/systems/effectImages/allyDamagedSuperWeakness.png" : "images/systems/effectImages/enemyDamagedSuperWeakness.png";
+        } else if (resistance === 2.5) {
+          effectImagePath = monster.teamID === 0 ? "images/systems/effectImages/allyDamagedUltraWeakness.png" : "images/systems/effectImages/enemyDamagedUltraWeakness.png";
+        }
+      }
+    }
+    // 効果画像部分
+    const effectImage = document.createElement("img");
+    effectImage.src = effectImagePath;
+    effectImage.style.position = "absolute";
+    let scale = 1;
+    if (resistance > 1.4 || (isCriticalHit && resistance !== -1)) {
+      scale = 2;
+    } else if (resistance === -1) {
+      scale = 0.8;
+    }
+    effectImage.style.width = monsterIcon.offsetWidth * scale + "px";
+    effectImage.style.height = "auto";
+    // effectImage を damageEffectContainer の中心に配置
+    effectImage.style.top = "50%";
+    effectImage.style.left = "50%";
+    effectImage.style.transform = "translate(-50%, -50%)";
+
+    // 既に表示されているダメージエフェクトの数を取得
+    const existingDamageEffects = monsterIcon.parentElement.querySelectorAll('div[style*="translate(-50%, -50%)"], img[src*="Damaged"], img[src*="MPDamaged"]').length;
+
+    // ダメージエフェクトが既に存在する場合はランダムな位置にずらす
+    if (resistance !== -1 && existingDamageEffects > 1) {
+      const randomOffsetX = Math.floor(Math.random() * 21) - 10; // -10px から 10px までのランダムな値
+      const randomOffsetY = Math.floor(Math.random() * 21) - 10;
+      damageEffectContainer.style.transform = `translate(-50%, -50%) translate(${randomOffsetX}px, ${randomOffsetY}px)`; // コンテナごとずらす
+    }
+
+    // isCriticalHitがtrueのとき文字列を表示
+    if (isCriticalHit && !isMPdamage && resistance !== -1) {
+      const criticalTextContainer = document.createElement("div");
+      criticalTextContainer.style.position = "absolute";
+      criticalTextContainer.style.whiteSpace = "nowrap";
+      criticalTextContainer.style.top = "-250%"; // 効果画像の上部に配置
+      criticalTextContainer.style.left = "50%";
+      criticalTextContainer.style.textAlign = "center"; // 文字列を中央揃え
+      criticalTextContainer.style.textShadow =
+        "black 0.3px 0px 0.7px, black -0.3px 0px 0.7px, black 0px -0.3px 0.7px, black 0px 0.3px 0.7px, black 0.3px 0.3px 0.7px, black -0.3px 0.3px 0.7px, black 0.3px -0.3px 0.7px, black -0.3px -0.3px 0.7px";
+      criticalTextContainer.style.fontFamily = "Hiragino Maru Gothic ProN";
+      criticalTextContainer.style.fontSize = "1rem"; // フォントサイズを調整
+      criticalTextContainer.style.fontWeight = "bold"; // 太字に
+      criticalTextContainer.style.transform = "translateX(-50%) rotate(-5deg)";
+      criticalTextContainer.style.zIndex = "5";
+      const firstLine = document.createElement("div");
+      const secondLine = document.createElement("div");
+      if (monster.teamID === 1) {
+        firstLine.textContent = "かいしんの";
+        criticalTextContainer.style.color = "#1fbaf8";
+        effectImage.src = "images/systems/effectImages/enemyDamagedCritical.png";
+      } else {
+        firstLine.textContent = "つうこんの";
+        criticalTextContainer.style.color = "#e14f1e";
+        effectImage.src = "images/systems/effectImages/allyDamagedCritical.png";
+      }
+      secondLine.textContent = "いちげき !!";
+      secondLine.style.marginTop = "-5px";
+      criticalTextContainer.appendChild(firstLine);
+      criticalTextContainer.appendChild(secondLine);
+      damageEffectContainer.appendChild(criticalTextContainer); // コンテナに追加
+    }
+
+    // 子要素を追加
+    damageEffectContainer.appendChild(effectImage);
+    damageEffectContainer.appendChild(damageContainer);
+    monsterIcon.parentElement.appendChild(damageEffectContainer);
+
+    // ダメージ/回復量の数値画像を生成
+    const digits = Math.abs(damage).toString().split("");
+    for (let i = 0; i < digits.length; i++) {
+      const digitImage = document.createElement("img");
+      digitImage.src =
+        resistance === -1
+          ? isMPdamage
+            ? `images/systems/MPRecoveryNumbers/${digits[i]}.png`
+            : `images/systems/HPRecoveryNumbers/${digits[i]}.png`
+          : isMPdamage
+            ? `images/systems/MPDamageNumbers/${digits[i]}.png`
+            : `images/systems/HPDamageNumbers/${digits[i]}.png`;
+      digitImage.style.maxWidth = "60%";
+      if (resistance > 1.4) {
+        digitImage.style.maxWidth = "80%";
+      }
+      digitImage.style.height = "auto";
+      digitImage.style.marginLeft = "-1.5px";
+      digitImage.style.marginRight = "-1.5px";
+      damageContainer.appendChild(digitImage);
+
+      // 各数字のアニメーションを設定
+      const delay = i * 30;
+      setTimeout(() => {
+        digitImage.style.transition = "transform 0.03s ease-in-out";
+        digitImage.style.transform = "translateY(-15%)";
+        setTimeout(() => {
+          digitImage.style.transform = "translateY(-50%)";
+          setTimeout(() => {
+            digitImage.style.transform = "translateY(-15%)";
+            setTimeout(() => {
+              digitImage.style.transform = "translateY(0)";
+            }, 30);
+          }, 30);
+        }, 30);
+      }, delay);
+    }
+
+    // ダメージ/回復表示を消去
+    setTimeout(
+      () => {
+        damageEffectContainer.remove(); // コンテナごと削除
+      },
+      digits.length * 30 + 90 + 140,
+    );
   }
 }
 
-// みがわり系の付与
-function processSubstitute(skillUser, skillTarget, isAll, isCover, isBoogie) {
-  // processを経ていないので石化判定なども実行
-  if (
-    skillTarget.flags.isDead ||
-    skillTarget.flags.isZombie ||
-    skillUser.flags.isDead ||
-    skillUser.flags.isZombie ||
-    skillUser.monsterId === skillTarget.monsterId //自分自身は仁王立ちの対象にしない
-  ) {
+function addMirrorEffect(targetImageId) {
+  // 対象の画像要素を取得
+  const targetImage = document.getElementById(targetImageId);
+
+  // ミラー要素を作成
+  const mirror = document.createElement("div");
+  mirror.style.position = "absolute";
+  mirror.style.top = "-15%";
+  mirror.style.width = "130%";
+  mirror.style.height = "130%";
+  mirror.style.borderRadius = "50%";
+  mirror.style.overflow = "hidden";
+
+  // 縁の要素を作成
+  const border = document.createElement("div");
+  border.style.position = "absolute";
+  border.style.top = "0";
+  border.style.left = "0";
+  border.style.width = "100%";
+  border.style.height = "100%";
+  border.style.borderRadius = "50%";
+  border.style.border = "3px solid #fffcfb";
+  border.style.boxSizing = "border-box";
+  mirror.appendChild(border);
+
+  // 内側の要素を作成
+  const inner = document.createElement("div");
+  inner.style.position = "absolute";
+  inner.style.top = "0";
+  inner.style.left = "0";
+  inner.style.width = "100%";
+  inner.style.height = "100%";
+  inner.style.backgroundColor = "#9347d1";
+  inner.style.opacity = "0.8";
+  inner.style.mixBlendMode = "screen"; // 透過しながら光らせる効果
+  mirror.appendChild(inner);
+
+  // ミラー要素を画像要素の親に追加
+  targetImage.parentNode.appendChild(mirror);
+  // 300msかけてフェードアウト
+  setTimeout(() => {
+    inner.style.transition = "opacity 0.5s ease-in-out";
+    inner.style.opacity = "0";
+    // 縁を狭めるアニメーション
+    border.style.transition = "border-width 0.5s ease-in-out"; // border-width をアニメーション
+    border.style.borderWidth = "2px"; // 縁の幅を 0px に
+  }, 0);
+
+  // 完全に消えたら要素を削除
+  setTimeout(() => {
+    mirror.remove();
+  }, 300);
+}
+
+function addHexagonShine(targetElementId, cracked = false) {
+  const targetElement = document.getElementById(targetElementId);
+  if (!targetElement) {
+    console.error("Target element not found.");
     return;
   }
-  // みがわり中 またはuser targetいずれかにみがわり封じでmiss
-  if (skillTarget.buffs.stoned || skillTarget.buffs.substituteSeal || skillUser.buffs.substituteSeal || skillTarget.flags.isSubstituting || skillTarget.flags.hasSubstitute) {
-    displayMiss(skillTarget);
-    return;
+
+  const hexagon = document.createElement("div");
+  hexagon.style.position = "absolute";
+  hexagon.style.width = "180%";
+  hexagon.style.height = "180%";
+  hexagon.style.top = "-45%";
+  hexagon.style.clipPath = "polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%)";
+  hexagon.style.backgroundColor = "white";
+  hexagon.style.opacity = "0.8";
+  hexagon.style.mixBlendMode = "screen";
+  hexagon.style.transformOrigin = "center"; // 回転の中心を設定
+
+  targetElement.parentNode.appendChild(hexagon);
+
+  hexagon.style.overflow = "hidden"; // 追加: ひび割れがクリップされないようにする
+
+  if (cracked) {
+    hexagon.style.opacity = "1";
+    const cracks = document.createElement("div");
+    cracks.style.position = "absolute";
+    cracks.style.width = "100%";
+    cracks.style.height = "100%";
+    cracks.style.top = "0";
+    cracks.style.left = "0";
+    cracks.style.overflow = "visible"; // 追加: ひび割れがクリップされないようにする
+
+    const numCracks = 20;
+    for (let i = 0; i < numCracks; i++) {
+      const crack = document.createElement("div");
+      crack.style.position = "absolute";
+      crack.style.width = "2px";
+      crack.style.height = 50 + Math.random() * 20 + "%"; // ひびの長さを50%~70%でランダムに
+      crack.style.background = "rgba(0, 0, 0, 0.3)";
+      crack.style.transformOrigin = "bottom";
+      crack.style.left = "calc(50% - 1px)";
+      crack.style.bottom = "50%";
+
+      const angle = (360 / numCracks) * i + Math.random() * 5 - 2.5; // ランダムな角度のずれを追加
+      crack.style.transform = `rotate(${angle}deg)`;
+      cracks.appendChild(crack);
+    }
+    hexagon.appendChild(cracks);
   }
-  // みがわり仁王成功時
-  skillTarget.flags.hasSubstitute = {};
-  skillTarget.flags.hasSubstitute.targetMonsterId = skillUser.monsterId;
-  // 初回のみ生成
-  if (!skillUser.flags.hasOwnProperty("isSubstituting")) {
-    skillUser.flags.isSubstituting = {};
-    skillUser.flags.isSubstituting.targetMonsterId = [];
-  }
-  // みがわり先をpush
-  skillUser.flags.isSubstituting.targetMonsterId.push(skillTarget.monsterId);
-  // 覆う
-  if (isCover) {
-    skillTarget.flags.hasSubstitute.cover = true;
-    skillUser.flags.isSubstituting.cover = true;
-  }
-  // ブギーフラグ(光の波動解除可能)
-  if (isBoogie) {
-    skillUser.flags.isSubstituting.isBoogie = true;
-    updateMonsterBuffsDisplay(skillTarget); // ブギーも必要
-  }
-  if (isAll) {
-    displayMessage("モンスターたちは", "敵の行動をうけなくなった！");
-    updateMonsterBuffsDisplay(skillTarget); // isallのときだけfieldなので必要
+
+  let timeOutDuration = 0;
+  if (cracked) {
+    hexagon.style.transition = "opacity 0.3s ease-in-out, transform 0.3s ease-in-out";
+    timeOutDuration = 200;
   } else {
-    displayMessage(`${skillTarget.name}は`, "敵の行動をうけなくなった！");
+    hexagon.style.transition = "opacity 0.5s ease-in-out, transform 0.5s ease-in-out"; // もと0.5
+    timeOutDuration = 300;
   }
+
+  setTimeout(() => {
+    hexagon.style.opacity = "0";
+    if (cracked) {
+      hexagon.style.transform = "scale(1.3)"; // 少し拡大しながら消える
+    }
+  }, 0);
+
+  setTimeout(() => {
+    hexagon.remove();
+  }, timeOutDuration);
+}
+
+function showCooperationEffect(currentTeamID, cooperationAmount) {
+  const cooperationDisplayContainer = document.getElementById("cooperationDisplayContainer");
+  const cooperationAmountSpan = document.getElementById("cooperationAmount");
+  const cooperationMultiplierSpan = document.getElementById("cooperationMultiplier");
+
+  // 連携数、倍率を設定
+  cooperationAmountSpan.textContent = cooperationAmount;
+  cooperationMultiplierSpan.textContent = {
+    1: 1,
+    2: 1.2,
+    3: 1.3,
+    4: 1.4,
+    5: 1.5,
+    6: 1.5,
+  }[cooperationAmount];
+
+  // 敵の場合色変更
+  if (currentTeamID === 0) {
+    cooperationDisplayContainer.style.color = "#ffaf06";
+  } else {
+    cooperationDisplayContainer.style.color = "#e72e2c";
+  }
+
+  // 初期状態：左に隠れている状態にする
+  cooperationDisplayContainer.style.transform = "translateX(-100%)";
+  cooperationDisplayContainer.style.visibility = "visible"; // 表示化
+
+  // アニメーション開始：左からスライドイン
+  setTimeout(() => {
+    // 少し遅らせてアニメーションを滑らかにする
+    cooperationDisplayContainer.style.transition = "transform 0.1s ease-in-out"; // transitionを追加
+    cooperationDisplayContainer.style.transform = "translateX(0)";
+  }, 10);
+
+  // 一定時間後に非表示にする
+  setTimeout(() => {
+    cooperationDisplayContainer.style.transition = "opacity 0.1s ease-in-out"; // opacityのみtransitionを設定
+    cooperationDisplayContainer.style.opacity = "0";
+
+    cooperationDisplayContainer.addEventListener(
+      "transitionend",
+      function () {
+        cooperationDisplayContainer.style.visibility = "hidden";
+        cooperationDisplayContainer.style.opacity = "1";
+        cooperationDisplayContainer.style.transition = ""; // transitionをリセット
+      },
+      { once: true },
+    );
+  }, 500);
+}
+
+// ==========================================
+// MARK: 演出 - 画像プリロード
+// ==========================================
+
+// global: imageCache = {};を使用
+async function imageExists(imageUrl) {
+  // 画像のURLごとにキャッシュを保持
+  if (!(imageUrl in imageCache)) {
+    imageCache[imageUrl] = new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => resolve(true);
+      img.onerror = () => resolve(false);
+      img.src = imageUrl;
+    });
+  }
+  return await imageCache[imageUrl];
+}
+
+// 取得用関数
+async function getImageUrlsThatExist(imageCache) {
+  const existingImageUrls = [];
+  for (const imageUrl in imageCache) {
+    if (imageCache.hasOwnProperty(imageUrl)) {
+      try {
+        const exists = await imageCache[imageUrl]; // Promiseの結果を待つ
+        if (exists) {
+          existingImageUrls.push(imageUrl);
+        }
+      } catch (error) {
+        console.error(`Error checking image URL ${imageUrl}:`, error);
+      }
+    }
+  }
+  return existingImageUrls;
 }
 
 // 先に読み込み
@@ -11947,813 +10142,10 @@ function preloadImages() {
   }
 }
 
-// MPcostを返す スキル選択時と実行時
-function calculateMPcost(skillUser, executingSkill) {
-  if (executingSkill.MPcostRatio) {
-    return Math.floor(skillUser.currentStatus.MP * executingSkill.MPcostRatio); // 現在MPに対する割合 切り捨て
-  }
-  let calcMPcost = executingSkill.MPcost;
-  //メタル
-  if (skillUser.buffs.mpCostMultiplier) {
-    calcMPcost = Math.ceil(calcMPcost * skillUser.buffs.mpCostMultiplier.strength);
-  }
-  //超伝説
-  if (skillUser.race.includes("超伝説") && !skillUser.buffs.tagTransformation) {
-    calcMPcost = Math.ceil(calcMPcost * 1.2);
-  }
-  //コツの半減 todo: メゾラにギラコツのMP半減乗ってない
-  if (
-    (skillUser.buffs.breathEnhancement && executingSkill.type === "breath") ||
-    (skillUser.buffs.elementEnhancement && executingSkill.type === "spell" && skillUser.buffs.elementEnhancement.element === executingSkill.element) ||
-    (skillUser.buffs.healEnhancement && (executingSkill.targetType === "dead" || executingSkill.isHealSkill))
-  ) {
-    calcMPcost = Math.floor(calcMPcost * 0.5);
-  }
-  return calcMPcost;
-}
+// ==========================================
+// MARK: 演出 - BGM制御（YouTube API）
+// ==========================================
 
-function hasEnoughMpForSkill(skillUser, executingSkill) {
-  const mpCost = calculateMPcost(skillUser, executingSkill);
-  if (skillUser.currentStatus.MP >= mpCost && !(executingSkill.MPcostRatio && skillUser.currentStatus.MP === 0)) {
-    return true;
-  } else {
-    return false;
-  }
-}
-
-// 基本的に封じは有効: AI後追加skill 自動発動skillの一部(はどうほう) 反撃系全て 竜の心臓 涼風(どちらかでも封じ状態ならば両方ミス)
-// 封じ有効なもののうち、一部はskillではなくabilityのunavailableIfで指定: しのルーレット 極天地(どちらかでも封じ状態ならば両方ミス)
-// 封じ無視 引数指定: 自動発動skillの一部(真いては 防衛指令 アスゼロ? 堕天使? ブレイクシステム? 原始の嵐?) 一応死亡時(起爆装置 トラウマ 邪悪な残り火?) オーブのチカラ
-// 封じ無視 skipSkillSealCheckに直接指定: AI後追加skill(教団の光) 勇者の家庭教師
-
-function isSkillSealed(skillUser, executingSkill, displaySealedMessage = false) {
-  let currentSkill = executingSkill;
-  while (currentSkill) {
-    if (skillUser.buffs[`${currentSkill.type}Seal`] && !currentSkill.skipSkillSealCheck) {
-      if (displaySealedMessage) {
-        const arg = `${getSkillTypeName(currentSkill.type)}はふうじこめられている！`;
-        col(arg);
-        displayMessage(arg);
-      }
-      return true;
-    }
-    if (currentSkill.followingSkill) {
-      currentSkill = findSkillByName(currentSkill.followingSkill);
-    } else {
-      break;
-    }
-  }
-  return false;
-}
-
-function cannotUseSkill(skillUser, skillInfo) {
-  return (
-    skillUser.flags.unavailableSkills.includes(skillInfo.name) ||
-    isSkillSealed(skillUser, skillInfo) ||
-    !hasEnoughMpForSkill(skillUser, skillInfo) ||
-    Boolean(skillInfo.substituteParams && (skillUser.flags.isSubstituting || skillUser.flags.hasSubstitute || skillUser.buffs.substituteSeal))
-  );
-}
-
-// 引数名はnot skillUser
-async function transformTyoma(monster) {
-  // 冗長性
-  if (monster.flags.isDead || monster.flags.hasTransformed || !monster.race.includes("超魔王")) {
-    return;
-  }
-  await sleep(200);
-  monster.iconSrc = `images/icons/${monster.id}Transformed.jpeg`;
-  updateBattleIcons(monster);
-  // 複数回変身に注意
-  monster.flags.hasTransformed = true;
-  await executeRadiantWave(monster, false, false, true); // 封印は共通で解除
-
-  // skill変更と 各種message
-  if (monster.name === "憎悪のエルギオス") {
-    // 絶望の天舞への移行はturn最初に実行
-    delete monster.buffs.stoned;
-    displayMessage("＊「憎悪のはげしさを…… 絶望の深さを…", "  今こそ 思いしらせてくれるわッ！！");
-  } else if (monster.name === "死を統べる者ネルゲル") {
-    monster.attribute.additionalPermanentBuffs.spellBarrier = { unDispellable: true, strength: 2, duration: 0 };
-    monster.attribute.additionalPermanentBuffs.breathBarrier = { unDispellable: true, strength: 2, duration: 0 };
-    monster.skill[0] = "終の流星";
-    monster.skill[1] = "暴獣の右ウデ";
-    displayMessage("＊「……大いなる闇の根源よ。", "  我にチカラを 与えたまえ！");
-    await sleep(200);
-    displayMessage("＊「見よっ この強靱なる肉体をぉ！", "  この絶大なる魔力をぉ！");
-  } else if (monster.name === "魔扉の災禍オムド・レクス") {
-    monster.skill[0] = "クロノストーム";
-    monster.skill[2] = "永劫の闇冥";
-    displayMessage("＊「くだらぬ希望など", "  すべて消し去ってやろう。");
-  } else if (monster.name === "新たなる神ラプソーン") {
-    applyBuff(monster, { ioBreak: { keepOnDeath: true, strength: 3, iconSrc: "ioBreakBoost" } });
-    monster.skill[0] = "真・神々の怒り";
-    monster.skill[1] = "爆炎の儀式";
-    displayMessage("＊「死してなお消えぬほどの 永遠の恐怖を", "  その魂に 焼きつけてくれるわっ！！");
-  } else if (monster.name === "万物の王オルゴ・デミーラ") {
-    monster.skill[0] = "リーサルエッジ";
-    monster.skill[1] = "火艶乱拳";
-    monster.flags.zombieProbability = 1;
-    monster.flags.isUnAscensionable = true;
-    monster.flags.zombifyActName = "不滅の美";
-    monster.flags.reviveNextTurn = "怨嗟のうめき";
-    displayMessage("＊「オホホホ。", "  おバカさんにも ほどがあるわね。");
-  } else if (monster.name === "名もなき闇の王") {
-    monster.skill[2] = "名もなき儀式";
-    displayMessage("＊「我に 恐怖に歪む顔を 見せよ…。");
-  } else if (monster.name === "闇の覇者りゅうおう") {
-    displayMessage(`${monster.name}の姿が しだいに`, "うすれてゆく……。");
-    await sleep(150);
-    displayMessage(`${monster.name}が しょうたいを`, "あらわした！！");
-    monster.skill[0] = {
-      1: "竜の炎",
-      2: "破滅の炎",
-      3: "終焉の炎",
-    }[monster.buffs.tyoryuLevel.strength];
-    monster.skill[1] = {
-      1: "竜牙",
-      2: "王の竜牙",
-      3: "覇者の竜牙",
-    }[monster.buffs.tyoryuLevel.strength];
-  } else if (monster.name === "魔界の神バーン") {
-    displayMessage("＊「今ここに！！！", "  魔の時代来たる！！！！");
-    await sleep(150);
-    displayMessage("＊「さあッ！！！", "  刮目せよっ！！！！");
-    monster.skill[0] = "極・天地魔闘の構え";
-    monster.skill[1] = "真・カラミティエンド";
-    monster.attribute.additionalPermanentBuffs.slashBarrier = { unDispellable: true, strength: 2, duration: 0 };
-    monster.attribute.additionalPermanentBuffs.martialBarrier = { unDispellable: true, strength: 2, duration: 0 };
-    // アタカン削除
-    if (monster.buffs.slashReflection && monster.buffs.slashReflection.name === "光魔の杖") {
-      delete monster.buffs.slashReflection;
-    }
-    // 魔力覚醒力ため削除
-    if (monster.buffs.manaBoost && monster.buffs.manaBoost.name === "光魔の杖") {
-      delete monster.buffs.manaBoost;
-    }
-    if (monster.buffs.powerCharge && monster.buffs.powerCharge.name === "光魔の杖") {
-      delete monster.buffs.powerCharge;
-    }
-  } else if (monster.name === "剣神ピサロ") {
-    monster.skill[0] = "憤怒の雷";
-    monster.skill[1] = "ねだやしの業火";
-    applyBuff(monster, { thunderBreak: { keepOnDeath: true, strength: 2 } });
-    displayMessage("＊「ぐはあああ……！", "  ねだやしにしてくれるわっ！");
-  } else if (monster.name === "殺りくの神ダークドレアム") {
-    await sleep(300);
-    monster.skill[0] = "滅亡の絶技";
-    applyBuff(monster, { slashBreak: { keepOnDeath: true, strength: 2 } });
-    displayMessage("＊「さて……  おあそびは  ここまでだな。", "  そろそろ  おわらせよう……。");
-    monster.flags.releaseDreamTransformationTurn = fieldState.turnNum + 1;
-  }
-  await sleep(400);
-
-  // 共通バフ
-  applyBuff(monster, { demonKingBarrier: { divineDispellable: true } });
-  await sleep(150);
-  applyBuff(monster, { nonElementalResistance: {} });
-  await sleep(150);
-  if (monster.name !== "名もなき闇の王") {
-    applyBuff(monster, { protection: { divineDispellable: true, strength: 0.5, duration: 3 } });
-    await sleep(150);
-  }
-
-  // 各種buff
-  if (monster.name === "憎悪のエルギオス") {
-    applyBuff(monster, { dodgeBuff: { strength: 1, keepOnDeath: true } });
-    monster.abilities.attackAbilities.nextTurnAbilities.push({
-      act: async function (skillUser) {
-        await executeSkill(skillUser, findSkillByName("堕天使の理"), null, true, true); // 状態異常check無視 封じcheck無視
-      },
-    });
-  } else if (monster.name === "死を統べる者ネルゲル") {
-    applyBuff(monster, { internalDefUp: { keepOnDeath: true, strength: 0.5 } });
-  } else if (monster.name === "名もなき闇の王") {
-    monster.buffs.darkBreak.strength = 4;
-    applyBuff(monster, { internalDefUp: { keepOnDeath: true, strength: 1 } });
-    applyBuff(monster, { isUnbreakable: { keepOnDeath: true, left: 3, name: "ラストスタンド" } });
-  } else if (monster.name === "闇の覇者りゅうおう") {
-    applyBuff(monster, { fireBreak: { strength: 3, keepOnDeath: true, iconSrc: "fireBreakBoost" } });
-    if (monster.gear?.name === "闇の覇者ハート") {
-      applyBuff(monster, { internalDefUp: { keepOnDeath: true, strength: 1 } });
-      await sleep(100);
-    }
-    if (monster.buffs.tyoryuLevel.strength > 1) {
-      applyBuff(monster, { metal: { keepOnDeath: true, strength: 0.66 }, spdUp: { strength: 2, keepOnDeath: true, iconSrc: "spdUpkeepOnDeathstr2" } });
-    }
-    applyBuff(monster, { isUnbreakable: { keepOnDeath: true, left: 3, name: "ラストスタンド" } });
-    delete monster.buffs.tyoryuLevel.unDispellable;
-    monster.buffs.tyoryuLevel.keepOnDeath = true;
-  }
-
-  // 回復
-  if (monster.name !== "死を統べる者ネルゲル") {
-    //ネルのみHP回復を実行しない
-    await sleep(400);
-    applyDamage(monster, monster.defaultStatus.HP, -1);
-  }
-  await sleep(500);
-  applyDamage(monster, monster.defaultStatus.MP, -1, true); //MP
-
-  // 回復後発動する変身時特性など
-  if (monster.name === "憎悪のエルギオス") {
-    await sleep(400);
-    for (const target of monster.enemies) {
-      if (!target.buffs.angelMark) {
-        applyBuff(target, { healBlock: {} });
-      }
-    }
-  } else if (monster.name === "魔扉の災禍オムド・レクス") {
-    await sleep(400);
-    displayMessage(`${monster.name}の特性`, "歪みの根源 が発動！");
-    await changeField("isDistorted", 11);
-  } else if (monster.name === "新たなる神ラプソーン") {
-    await sleep(400);
-    displayMessage("無属性とくぎを防ぐ状態が", "解除された！");
-    for (const party of parties) {
-      for (const tempTarget of party) {
-        let skillTarget = tempTarget;
-        if (skillTarget.flags.hasSubstitute) {
-          skillTarget = parties.flat().find((monster) => monster.monsterId === skillTarget.flags.hasSubstitute.targetMonsterId);
-        }
-        if (skillTarget.buffs.nonElementalResistance && skillTarget.name !== "新たなる神ラプソーン") {
-          delete skillTarget.buffs.nonElementalResistance;
-          await updateMonsterBuffsDisplay(skillTarget);
-        }
-      }
-    }
-  } else if (monster.name === "闇の覇者りゅうおう") {
-    await sleep(400);
-    displayMessage(`${monster.name}の特性`, "闇の世界 が発動！");
-    for (const target of monster.enemies) {
-      applyBuff(target, { dazzle: { probability: 1 } });
-    }
-    await changeField("disableReverse", 6);
-  } else if (monster.name === "殺りくの神ダークドレアム") {
-    // 悪夢の覚醒 全属性シールド付与
-    const damageDealt = monster.flags.damageDealt - 3000;
-    await sleep(300);
-    applyBuff(monster, { elementalShield: { targetElement: "all", remain: damageDealt, unDispellable: true, iconSrc: "elementalShieldAll" } });
-    displayMessage(`${monster.name}は`, `${damageDealt}の全属性シールドを得た！`);
-    col(`${monster.name}は ${damageDealt}の全属性シールドを得た！`);
-    await sleep(450);
-    // 孤高の覇者 みがわり・ゴルアス封じ(変身解除時削除)
-    displayMessage(`${monster.name}の特性`, "孤高の覇者 が発動！");
-    await sleep(200);
-    deleteSubstitute(monster);
-    applyBuff(monster, { substituteSeal: { keepOnDeath: true }, stoneBarrier: { keepOnDeath: true } });
-    displayMessage(`${monster.name}は`, "みがわり・石化を ふうじられた！");
-  }
-  await sleep(400);
-}
-
-function deleteSubstitute(target) {
-  const allMonsters = parties.flat();
-  if (target.flags.isSubstituting) {
-    // targetがみがわり中の場合 targetがみがわっている相手(hasSubstituteのtargetが死亡者と一致)からみがわり所持を削除 その後targetのみがわり中も削除
-    for (const monster of allMonsters) {
-      if (monster.flags.hasSubstitute && monster.flags.hasSubstitute.targetMonsterId === target.monsterId) {
-        delete monster.flags.hasSubstitute;
-        updateMonsterBuffsDisplay(monster);
-      }
-    }
-    delete target.flags.isSubstituting;
-    updateMonsterBuffsDisplay(target);
-  }
-  if (target.flags.hasSubstitute) {
-    // targetがみがわられ中の場合 みがわり中の相手のみがわり先一覧からtargetを削除 もし空になったら完全削除 その後targetのみがわられ中を削除
-    const substitutingMonster = allMonsters.find((monster) => monster.monsterId === target.flags.hasSubstitute.targetMonsterId);
-    if (substitutingMonster) {
-      // その要素のflags.isSubstituting.targetMonsterIdの配列内から、target.monsterIdと等しい文字列を削除する。
-      substitutingMonster.flags.isSubstituting.targetMonsterId = substitutingMonster.flags.isSubstituting.targetMonsterId.filter((id) => id !== target.monsterId);
-      //空になったら削除・みがわり表示更新
-      if (substitutingMonster.flags.isSubstituting.targetMonsterId.length === 0) {
-        delete substitutingMonster.flags.isSubstituting;
-        updateMonsterBuffsDisplay(substitutingMonster);
-      }
-    }
-    delete target.flags.hasSubstitute;
-    updateMonsterBuffsDisplay(target);
-  }
-}
-
-function getNormalAttackName(skillUser) {
-  let NormalAttackName = "通常攻撃";
-  //上から優先的に処理して当てはまったらその時点で確定
-  if (skillUser.gear?.name === "心砕きのヤリ") {
-    NormalAttackName = "心砕き攻撃";
-  } else if (skillUser.gear?.name === "昇天のヤリ") {
-    NormalAttackName = "昇天槍攻撃";
-  } else if (skillUser.gear?.name === "系統爪ザキ" || skillUser.gear?.name === "系統爪ザキ&防御力20%") {
-    NormalAttackName = "通常攻撃ザキ攻撃";
-  } else if (skillUser.gear?.name === "キラーピアス" || skillUser.gear?.name === "源氏の小手") {
-    NormalAttackName = "はやぶさ攻撃弱";
-  } else if (skillUser.gear?.name === "おうごんのツメ") {
-    NormalAttackName = "おうごんのツメ攻撃";
-  } else if (skillUser.gear?.name === "ハザードネイル") {
-    NormalAttackName = "ハザードネイル攻撃";
-  } else if (skillUser.gear?.name === "ファルコンクロー") {
-    NormalAttackName = "ファルコンクロー攻撃";
-  } else if (skillUser.gear?.name === "メガトンハンマー") {
-    NormalAttackName = "通常攻撃アイアンヒット";
-  } else if (skillUser.buffs.alwaysCrit) {
-    NormalAttackName = "会心通常攻撃";
-  } else if (skillUser.buffs.speedBasedAttack) {
-    NormalAttackName = "魔獣の追撃";
-  } else if (skillUser.race.includes("ゾンビ") && skillUser.allies.some((monster) => monster.name === "スカルスパイダー")) {
-    NormalAttackName = "一族のけがれ攻撃";
-  } else if (skillUser.flags.orugoDeleteUnbreakableAttack) {
-    NormalAttackName = "通常攻撃時くじけぬ心を解除";
-  } else if (skillUser.name === "守護神ゴーレム") {
-    NormalAttackName = "防御力依存攻撃";
-  } else if (skillUser.name === "ファイナルウェポン") {
-    NormalAttackName = "アサルトシステム";
-  } else if (skillUser.name === "凶帝王エスターク") {
-    NormalAttackName = "イオ系攻撃";
-  } else if (skillUser.name === "魔界の神バーン" && skillUser.buffs.vearnBarrier) {
-    NormalAttackName = "絶大な力";
-  } else if (skillUser.flags.abanTransformed && skillUser.name === "大勇者と超魔の武人") {
-    NormalAttackName = "アバン通常攻撃息";
-  } else if (skillUser.name === "新生転生マジェス・ドレアム") {
-    NormalAttackName = "悪夢の追撃";
-  }
-  return NormalAttackName;
-}
-
-function col(argument) {
-  console.log(argument);
-}
-
-function displayMiss(skillTarget) {
-  displayMessage("しかし なにも おこらなかった！");
-  displayDamage(skillTarget, 0);
-}
-
-// 自分を含めた数 requiredCountが0以下の場合はtrue
-function hasEnoughMonstersOfType(party, targetRace, requiredCount) {
-  return requiredCount <= 0 || party.filter((m) => m?.race?.includes(targetRace)).length >= requiredCount;
-}
-
-// 自分を含め味方内の対象系統数をカウント
-function countSameRaceMonsters(skillUser, targetRaceArg = null) {
-  const targetRace = targetRaceArg || skillUser.race[0];
-  return skillUser.allies.filter((m) => m?.race?.includes(targetRace)).length;
-}
-
-// 竜気 行動後に上げる
-async function applyDragonPreemptiveAction(skillUser, executingSkill) {
-  const aliveMasudora = skillUser.allies.filter((member) => member.id === "masudora" && !member.flags.isDead);
-  const firstMasudora = aliveMasudora?.[0];
-  const newStrength = Math.min((firstMasudora?.buffs?.dragonPreemptiveAction?.strength ?? 0) + 1, 9);
-  for (const member of aliveMasudora) {
-    member.buffs.dragonPreemptiveAction = { unDispellable: true, strength: newStrength };
-    await updateMonsterBuffsDisplay(member);
-  }
-  displayMessage("マスタードラゴンの", `天の竜気レベルが ${newStrength}に上がった！`);
-  // 涼風の場合はさらに増加可能性
-  if (executingSkill.name === "涼風一陣" && Math.random() < 0.424) {
-    await sleep(150);
-    const ryouhuStrength = Math.min(newStrength + 1, 9);
-    for (const member of aliveMasudora) {
-      member.buffs.dragonPreemptiveAction = { unDispellable: true, strength: ryouhuStrength };
-      await updateMonsterBuffsDisplay(member);
-    }
-    displayMessage("マスタードラゴンの", `天の竜気レベルが ${ryouhuStrength}に上がった！`);
-  }
-}
-
-// 継続回復
-async function executeContinuousHealing(monster) {
-  if (monster.buffs.continuousHealing) {
-    await sleep(200);
-    applyHeal(monster, monster.buffs.continuousHealing.strength);
-    await sleep(200);
-  }
-}
-
-function addHexagonShine(targetElementId, cracked = false) {
-  const targetElement = document.getElementById(targetElementId);
-  if (!targetElement) {
-    console.error("Target element not found.");
-    return;
-  }
-
-  const hexagon = document.createElement("div");
-  hexagon.style.position = "absolute";
-  hexagon.style.width = "180%";
-  hexagon.style.height = "180%";
-  hexagon.style.top = "-45%";
-  hexagon.style.clipPath = "polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%)";
-  hexagon.style.backgroundColor = "white";
-  hexagon.style.opacity = "0.8";
-  hexagon.style.mixBlendMode = "screen";
-  hexagon.style.transformOrigin = "center"; // 回転の中心を設定
-
-  targetElement.parentNode.appendChild(hexagon);
-
-  hexagon.style.overflow = "hidden"; // 追加: ひび割れがクリップされないようにする
-
-  if (cracked) {
-    hexagon.style.opacity = "1";
-    const cracks = document.createElement("div");
-    cracks.style.position = "absolute";
-    cracks.style.width = "100%";
-    cracks.style.height = "100%";
-    cracks.style.top = "0";
-    cracks.style.left = "0";
-    cracks.style.overflow = "visible"; // 追加: ひび割れがクリップされないようにする
-
-    const numCracks = 20;
-    for (let i = 0; i < numCracks; i++) {
-      const crack = document.createElement("div");
-      crack.style.position = "absolute";
-      crack.style.width = "2px";
-      crack.style.height = 50 + Math.random() * 20 + "%"; // ひびの長さを50%~70%でランダムに
-      crack.style.background = "rgba(0, 0, 0, 0.3)";
-      crack.style.transformOrigin = "bottom";
-      crack.style.left = "calc(50% - 1px)";
-      crack.style.bottom = "50%";
-
-      const angle = (360 / numCracks) * i + Math.random() * 5 - 2.5; // ランダムな角度のずれを追加
-      crack.style.transform = `rotate(${angle}deg)`;
-      cracks.appendChild(crack);
-    }
-    hexagon.appendChild(cracks);
-  }
-
-  let timeOutDuration = 0;
-  if (cracked) {
-    hexagon.style.transition = "opacity 0.3s ease-in-out, transform 0.3s ease-in-out";
-    timeOutDuration = 200;
-  } else {
-    hexagon.style.transition = "opacity 0.5s ease-in-out, transform 0.5s ease-in-out"; //もと0.5
-    timeOutDuration = 300;
-  }
-
-  setTimeout(() => {
-    hexagon.style.opacity = "0";
-    if (cracked) {
-      hexagon.style.transform = "scale(1.3)"; // 少し拡大しながら消える
-    }
-  }, 0);
-
-  setTimeout(() => {
-    hexagon.remove();
-  }, timeOutDuration);
-}
-
-/**
- * フィールド効果を展開・変更する
- * @param {string} newFieldKey - 展開するフィールドのキー ("psychoField" | "isReverse" | "isDistorted" | "disableReverse" | "stonedBlock")
- * @param {number|null} customDuration - 持続ターン数
- * @returns {Promise<boolean>} - 展開に成功したかどうか
- */
-async function changeField(newFieldKey, customDuration = 1) {
-  const fieldDefinitions = {
-    psychoField: {
-      canApply: () => true, // 常に上書き可能
-      message: "フィールド効果が無効化された！",
-      onApply: async () => {
-        const otherKeys = ["isReverse", "isDistorted", "disableReverse", "stonedBlock"];
-        for (const key of otherKeys) {
-          delete fieldState[key];
-        }
-      },
-    },
-    isReverse: {
-      canApply: (fs) => !fs.psychoField && !fs.disableReverse,
-      message: "全員の 行動順と素早さが\n逆転した！",
-      onApply: null,
-    },
-    isDistorted: {
-      canApply: (fs) => !fs.psychoField,
-      message: null,
-      onApply: async () => {
-        // 属性歪曲時は全モンスターの属性耐性バフ/デバフを解除
-        await deleteElementalBuffs();
-      },
-    },
-    disableReverse: {
-      canApply: (fs) => !fs.psychoField,
-      message: null,
-      onApply: async () => {
-        // リバース無効展開時、すでにリバース状態であれば解除
-        delete fieldState.isReverse;
-      },
-    },
-    stonedBlock: {
-      canApply: (fs) => !fs.psychoField,
-      message: "アストロンを ふうじられた！",
-      onApply: async () => {
-        // 全体の石化封じアイコン表示を更新
-        for (const party of parties) {
-          for (const monster of party) {
-            await updateMonsterBuffsDisplay(monster);
-          }
-        }
-      },
-    },
-  };
-
-  const fieldDef = fieldDefinitions[newFieldKey];
-  if (!fieldDef) {
-    console.error(`未定義のフィールド効果: ${newFieldKey}`);
-    return false;
-  }
-
-  // 1. 展開可能条件のチェック
-  if (!fieldDef.canApply(fieldState)) {
-    return false;
-  }
-
-  // 2. メッセージ表示
-  if (fieldDef.message) {
-    const lines = fieldDef.message.split("\n");
-    displayMessage(lines[0], lines[1] || "");
-    await sleep(200);
-  }
-
-  // 3. 展開・付随処理（既に展開されている場合は長い方を採用）
-  const currentDuration = fieldState[newFieldKey];
-  fieldState[newFieldKey] = currentDuration != null ? Math.max(currentDuration, customDuration) : customDuration;
-
-  if (fieldDef.onApply) {
-    await fieldDef.onApply();
-  }
-
-  adjustFieldStateDisplay();
-  return true;
-}
-
-function adjustFieldStateDisplay() {
-  const fieldStateDisplay1 = document.getElementById("fieldStateDisplay1");
-  const fieldStateDisplay2 = document.getElementById("fieldStateDisplay2");
-  let display1Content = "";
-  let display2Content = "";
-
-  if (fieldState.psychoField) {
-    display1Content = `フィールド効果無効 残り${fieldState.psychoField}ラウンド`;
-  } else {
-    if (fieldState.isReverse) {
-      display1Content = `リバース 残り${fieldState.isReverse}ラウンド`;
-    } else if (fieldState.disableReverse) {
-      display1Content = `リバース無効 残り${fieldState.disableReverse}ラウンド`;
-    }
-
-    if (fieldState.isDistorted) {
-      const text = `属性歪曲 残り${fieldState.isDistorted}ラウンド`;
-      if (display1Content === "") {
-        display1Content = text;
-      } else {
-        display2Content = text;
-      }
-    }
-  }
-
-  // display1の表示設定
-  if (display1Content === "") {
-    fieldStateDisplay1.style.visibility = "hidden";
-  } else {
-    fieldStateDisplay1.style.visibility = "visible";
-    fieldStateDisplay1.textContent = display1Content;
-  }
-
-  // display2の表示設定
-  if (display2Content === "") {
-    fieldStateDisplay2.style.visibility = "hidden";
-  } else {
-    fieldStateDisplay2.style.visibility = "visible";
-    fieldStateDisplay2.textContent = display2Content;
-  }
-}
-
-// 昇天
-function ascension(monster, ignoreUnAscensionable = false) {
-  if (!monster.flags.isZombie) {
-    return false;
-  }
-  if (!ignoreUnAscensionable && monster.flags.isUnAscensionable) {
-    displayMiss(monster);
-    return false;
-  }
-  delete monster.flags.isZombie;
-  // zombieBuffableのバフの一部を個別に削除  全削除：封印(黄泉・神獣・氷の王国)  個別削除：亡者の怨嗟鏡 死肉の怨嗟 憎悪の怨嗟 // 反撃ののろし 超魔改良 蘇生封じの術 グランドアビス 修羅の闇は残す
-  delete monster.buffs.sealed;
-  ["slashReflection", "baiki", "paralyzedBreak"].forEach((key) => {
-    if (monster.buffs[key]?.zombieBuffable) delete monster.buffs[key];
-  });
-  monster.flags.isDead = true;
-  monster.commandInput = "skipThisTurn";
-  updateMonsterBar(monster); //isDead付与後にupdateでbar非表示化
-  updateBattleIcons(monster);
-  /*
-  let wrapper = document.getElementById(target.iconElementId).parentElement;
-  const buffContainer = wrapper.querySelector(".buffContainer");
-  if (buffContainer) {
-    buffContainer.remove();
-  }*/
-  updateMonsterBuffsDisplay(monster);
-  document.getElementById(monster.iconElementId).parentNode.classList.remove("stickOut");
-  document.getElementById(monster.iconElementId).parentNode.classList.remove("recede");
-  return true;
-}
-
-function showCooperationEffect(currentTeamID, cooperationAmount) {
-  const cooperationDisplayContainer = document.getElementById("cooperationDisplayContainer");
-  const cooperationAmountSpan = document.getElementById("cooperationAmount");
-  const cooperationMultiplierSpan = document.getElementById("cooperationMultiplier");
-
-  // 連携数、倍率を設定
-  cooperationAmountSpan.textContent = cooperationAmount;
-  cooperationMultiplierSpan.textContent = {
-    1: 1,
-    2: 1.2,
-    3: 1.3,
-    4: 1.4,
-    5: 1.5,
-    6: 1.5,
-  }[cooperationAmount];
-
-  // 敵の場合色変更
-  if (currentTeamID === 0) {
-    cooperationDisplayContainer.style.color = "#ffaf06";
-  } else {
-    cooperationDisplayContainer.style.color = "#e72e2c";
-  }
-
-  // 初期状態：左に隠れている状態にする
-  cooperationDisplayContainer.style.transform = "translateX(-100%)";
-  cooperationDisplayContainer.style.visibility = "visible"; // 表示化
-
-  // アニメーション開始：左からスライドイン
-  setTimeout(() => {
-    // 少し遅らせてアニメーションを滑らかにする
-    cooperationDisplayContainer.style.transition = "transform 0.1s ease-in-out"; // transitionを追加
-    cooperationDisplayContainer.style.transform = "translateX(0)";
-  }, 10);
-
-  // 一定時間後に非表示にする
-  setTimeout(() => {
-    cooperationDisplayContainer.style.transition = "opacity 0.1s ease-in-out"; // opacityのみtransitionを設定
-    cooperationDisplayContainer.style.opacity = "0";
-
-    cooperationDisplayContainer.addEventListener(
-      "transitionend",
-      function () {
-        cooperationDisplayContainer.style.visibility = "hidden";
-        cooperationDisplayContainer.style.opacity = "1";
-        cooperationDisplayContainer.style.transition = ""; // transitionをリセット
-      },
-      { once: true },
-    );
-  }, 500);
-}
-
-function isPartyWipedOut(party) {
-  return party.every((m) => isDead(m) && !m.flags.reviveNextTurn && !m.flags.waitingForRevive);
-}
-
-// 戦闘終了判断
-// updateIsBattleOverを分離してhandleDeathと昇天でisDead付与時に起動する案は保留
-function isBattleOver() {
-  // 既にこの関数であるいはbtnで終了フラグが立てられている場合
-  if (fieldState.isBattleOver) {
-    return true;
-  }
-  // どちらかのパテで、全員が死亡かつ次ターン蘇生もリザオ・tag・亡者化・供物変身による蘇生もない場合 戦闘終了フラグを立てる
-  const allyWiped = isPartyWipedOut(parties[0]);
-  const enemyWiped = isPartyWipedOut(parties[1]);
-  if (allyWiped || enemyWiped) {
-    fieldState.isBattleOver = true;
-    if (allyWiped) {
-      col("味方全滅により戦闘終了フラグが立てられました");
-      displayMessage("試合をあきらめた");
-    } else {
-      col("敵全滅により戦闘終了フラグが立てられました");
-      displayMessage(`${parties[1][0].name}たちを やっつけた！`);
-    }
-    stopBGM();
-    return true;
-  } else {
-    return false;
-  }
-}
-
-// 敵全滅判定
-function isAllEnemyDead(monster) {
-  return monster.enemies.every((monster) => monster.flags.isDead);
-}
-
-// skip判断
-function skipThisMonsterAction(skillUser) {
-  // 敵全員が死亡または亡者で、かつ1体でも次ターン蘇生がいる場合
-  if (!fieldState.isBattleOver && skillUser.enemies.every((monster) => monster.flags.isDead || monster.flags.isZombie) && skillUser.enemies.some((monster) => monster.flags.reviveNextTurn)) {
-    return true;
-  } else {
-    return false;
-  }
-}
-
-function waitingMessage(skillUser) {
-  if (skillUser) {
-    col(`${skillUser.name}は ようすを うかがっている！`);
-    displayMessage(`${skillUser.name}は`, "ようすを うかがっている！");
-  }
-}
-
-// 体重計
-function calculateWeight() {
-  let weightSum = 0;
-  for (const monster of selectingParty.filter((element) => Object.keys(element).length !== 0)) {
-    weightSum += monster.weight;
-    const gearData = monster.gear;
-    if (gearData && !gearData.noWeightMonsters?.includes(monster.name) && !(gearData.noWeightSubRace && monster.subRace.includes(gearData.noWeightSubRace))) {
-      weightSum += gearData.weight;
-    }
-  }
-  document.getElementById("weightSum").textContent = `w${weightSum}`;
-}
-
-// isDeadもZombieも持たないランダムな味方を返す
-function getRandomLivingPartyMember(skillUser) {
-  const livingMembers = skillUser.allies.filter((member) => !member.flags.isDead && !member.flags.isZombie);
-
-  if (livingMembers.length === 0) {
-    return null; // 生きているメンバーがいない場合はnullを返す
-  }
-
-  const randomIndex = Math.floor(Math.random() * livingMembers.length);
-  return livingMembers[randomIndex];
-}
-
-// followingを遡らず単一の特技について判定 反射条件: 反射持ちかつ、波動系含む反射無視ではないならば
-function isSkillReflected(executingSkill, skillTarget) {
-  return (
-    !skillTarget.buffs.disableReflection &&
-    executingSkill.targetTeam === "enemy" &&
-    !executingSkill.ignoreReflection &&
-    !isNoDamageWaveSkill(executingSkill) &&
-    (skillTarget.buffs[executingSkill.type + "Reflection"] || (skillTarget.buffs.slashReflection && skillTarget.buffs.slashReflection.isKanta && executingSkill.type === "notskill"))
-  );
-}
-
-// 使用不可の場合true
-function isSkillUnavailableForAI(skillName) {
-  const skillInfo = findSkillByName(skillName);
-  const unavailableSkillsOnAI = [
-    "エンドブレス",
-    "ツイスター",
-    "ツイスター下位",
-    "神楽の術",
-    "神楽の術下位",
-    "閃く短刀",
-    "キングストーム",
-    "キングストーム下位",
-    "ミナデイン",
-    "ダークミナデイン",
-    "グランドショット",
-    "ビッグバンバースト",
-    "会心斬",
-    "真・獣王会心撃",
-    "けがれの封印",
-    "苦悶の魔弾",
-    "メドローア",
-    "禁呪マダンテ",
-    "クロスマダンテ",
-    "圧縮マダンテ",
-    "呪いのベホマズン",
-    "死神の大鎌",
-    "凶帝王の双閃",
-    "バイオスタンプ",
-    "覇者の竜牙",
-    "第三の瞳",
-    "ギガ・マホトラ",
-    "ギガ・マホヘル",
-    "究極の絶技",
-    "いやしの雨",
-    "きょうふのはもん",
-    "超はどうほう",
-    "リザオラル", // isHealSkillを指定しているため、いのちだいじに使用特技に対象に選ばれることを仮防止
-  ];
-  const availableFollowingSkillsOnAI = ["必殺の双撃", "無双のつるぎ", "いてつくマヒャド"];
-  return (
-    unavailableSkillsOnAI.includes(skillName) ||
-    isNoDamageWaveSkill(skillInfo) ||
-    skillInfo.order !== undefined ||
-    skillInfo.isOneTimeUse ||
-    (skillInfo.followingSkill && !availableFollowingSkillsOnAI.includes(skillName))
-  );
-}
-
-function intensityPoisonDepth(skillTarget) {
-  if (skillTarget.buffs.poisonDepth && !skillTarget.flags.isDead && !skillTarget.flags.isZombie) {
-    displayMessage(`${skillTarget.name}は`, "毒性深化が すすんだ！");
-    skillTarget.buffs.poisonDepth.strength = Math.min(skillTarget.buffs.poisonDepth.strength + 2, 7);
-  }
-}
-
-let YTplayer;
-let iframe; // iframe要素への参照を保持
 function onYouTubeIframeAPIReady() {
   YTplayer = new YT.Player("YTbgm", {
     events: {
@@ -12772,6 +10164,7 @@ function toggleBGM() {
     playBGM();
   }
 }
+
 function playBGM() {
   if (YTplayer) {
     if (document.getElementById("enableBGMCheckbox").checked) {
@@ -12797,7 +10190,7 @@ function stopBGM() {
         YTplayer.setVolume(volume);
       } else {
         clearInterval(fadeOut); // フェードアウト終了
-        YTplayer.pauseVideo(); // 動画を停止
+        YTplayer.pauseVideo();
         if (iframe) {
           iframe.blur();
         }
@@ -12807,1436 +10200,17 @@ function stopBGM() {
   }
 }
 
+// ==========================================
+// MARK: 初期化処理
+// ==========================================
 // YouTube Iframe API をロード
 const tag = document.createElement("script");
 tag.src = "https://www.youtube.com/iframe_api";
 const firstScriptTag = document.getElementsByTagName("script")[0];
 firstScriptTag.parentNode.insertBefore(tag, firstScriptTag);
 
-function getRandomIntInclusive(min, max) {
-  min = Math.ceil(min);
-  max = Math.floor(max);
-  return Math.floor(Math.random() * (max - min + 1) + min); //The maximum is inclusive and the minimum is inclusive
-}
+// タブ表示
+switchTab(0);
 
-function isBreakMonster(monster) {
-  return Boolean(monster.subRace?.includes("ブレイク"));
-}
-
-function countBreakMonster(party) {
-  return party.filter(isBreakMonster).length;
-}
-
-// 耐性表示を全てクリア preparebattleでも実行して初期化
-function clearAllSkillResistance() {
-  for (let i = 0; i < 5; i++) {
-    const iconElement = document.getElementById(`enemyBattleIcon${i}`);
-    clearResistanceDisplay(iconElement.parentNode);
-  }
-}
-
-function clearResistanceDisplay(targetWrapper) {
-  const existingResistance = targetWrapper.querySelector(".resistance-container");
-  if (existingResistance) {
-    existingResistance.remove();
-  }
-}
-
-function displaySkillResistances(skillUser, originalSkillInfo) {
-  clearAllSkillResistance();
-  // originalがscalingStat: "none"で、followingがnoneではないskillは対象を入れ替えて、適切な属性や反射表示を行う
-  const followingSkills = [
-    "昇天斬り",
-    "昇天のこぶし",
-    "蘇生封じの術",
-    "真・カラミティエンド",
-    "グランドアビス",
-    "修羅の闇",
-    "ミナデイン",
-    "ダークミナデイン",
-    "クロスレジェンド",
-    "真・闘気拳",
-    "超はどうほう",
-    "はどうほう",
-  ];
-  const skillInfo = followingSkills.includes(originalSkillInfo.name) ? findSkillByName(originalSkillInfo.followingSkill) : originalSkillInfo;
-
-  if (skillInfo.targetTeam !== "enemy" || skillInfo.targetType === "dead" || skillInfo.targetType === "self") {
-    return;
-  }
-  // 耐性計算対象となる属性を取得 例外は以下
-  const targetElement = ["氷の王国", "神獣の氷縛"].includes(skillInfo.name) ? "ice" : skillInfo.element;
-
-  for (const monster of skillUser.enemies) {
-    // 死亡時は削除のみ
-    if (monster.flags.isDead) {
-      continue;
-    }
-    let wrapper = document.getElementById(monster.iconElementId).parentNode;
-    if (currentTeamIndex === 1) {
-      wrapper = document.getElementById(monster.reversedIconElementId).parentNode;
-    }
-
-    const resistanceValue = calculateResistance(skillUser, targetElement, monster, fieldState.isDistorted, skillInfo);
-    let resistanceText;
-    let textColor;
-    let iconType = null;
-
-    if (resistanceValue !== -1 && isSomeFollowingSkillReflected(skillInfo, monster)) {
-      resistanceText = "反射";
-      textColor = "#c9caca"; //fbfafc
-      iconType = "reflect";
-    } else if (targetElement === "notskill" || (targetElement === "none" && resistanceValue === 1)) {
-      // 反射以外で、通常攻撃または無属性かつ耐性普通の場合、非表示
-      continue;
-    } else if (targetElement === "none" && skillInfo.scalingStat === "none") {
-      // ダメージなし特技で無属性は非表示 氷の王国, 神獣の氷縛などは例外
-      continue;
-    } else {
-      switch (resistanceValue) {
-        case 2.5:
-          resistanceText = "超弱点";
-          textColor = "rgb(149, 221, 236)";
-          iconType = "superWeak";
-          break;
-        case 2:
-          resistanceText = "大弱点";
-          textColor = "rgb(149, 221, 236)";
-          iconType = "majorWeak";
-          break;
-        case 1.5:
-          resistanceText = "弱点";
-          textColor = "rgb(149, 221, 236)";
-          iconType = "weak";
-          break;
-        case 1:
-          resistanceText = "普通";
-          textColor = "white";
-          //iconTypeは設定しない
-          break;
-        case 0.75:
-          resistanceText = "軽減";
-          textColor = "#feb242";
-          iconType = "reduce";
-          break;
-        case 0.5:
-          resistanceText = "半減";
-          textColor = "#f7772f";
-          iconType = "half";
-          break;
-        case 0.25:
-          resistanceText = "激減";
-          textColor = "#d5382e";
-          iconType = "greatlyReduce";
-          break;
-        case 0:
-          resistanceText = "無効";
-          textColor = "#d5382e";
-          iconType = "invalid";
-          break;
-        case -1:
-          resistanceText = "吸収";
-          textColor = "#d58afb";
-          iconType = "absorb";
-          break;
-      }
-    }
-
-    // コンテナ要素を作成
-    const container = document.createElement("div");
-    container.classList.add("resistance-container");
-    //container.style.position = "absolute";
-    wrapper.appendChild(container);
-
-    // 属性表示
-    const elementName = {
-      fire: "メラ",
-      ice: "ヒャド",
-      thunder: "ギラ",
-      wind: "バギ",
-      io: "イオ",
-      light: "デイン",
-      dark: "ドルマ",
-    }[targetElement];
-
-    if (elementName && resistanceText !== "反射") {
-      const elementTextElement = document.createElement("div");
-      elementTextElement.classList.add("element-name-text");
-      elementTextElement.textContent = elementName;
-      // elementTextElement.style.position = "relative";
-      elementTextElement.style.color = "#edfd19";
-      elementTextElement.style.fontSize = "0.5rem";
-      elementTextElement.style.zIndex = "11"; //一応
-      container.appendChild(elementTextElement);
-    }
-
-    // 耐性表示
-    const resistanceElement = document.createElement("div");
-    resistanceElement.classList.add("resistance-text");
-    resistanceElement.textContent = resistanceText;
-    //resistanceElement.style.position = "relative";
-    resistanceElement.style.color = textColor;
-    if (iconType === "superWeak" || iconType === "majorWeak") {
-      resistanceElement.style.fontSize = "0.8rem";
-    } else {
-      resistanceElement.style.fontSize = "1rem";
-    }
-    resistanceElement.style.borderRadius = "3px";
-    resistanceElement.style.zIndex = "10";
-    container.appendChild(resistanceElement);
-
-    // アイコン表示
-    if (iconType) {
-      const iconElement = createResistanceIcon(iconType, textColor);
-      container.appendChild(iconElement);
-    }
-  }
-}
-
-function createResistanceIcon(iconType, color) {
-  const iconContainer = document.createElement("div");
-  iconContainer.classList.add("resistance-icon");
-  iconContainer.style.position = "absolute";
-  iconContainer.style.zIndex = "9"; // resistance-textより下に配置
-  iconContainer.style.height = "2rem";
-  iconContainer.style.width = "2rem";
-  iconContainer.style.display = "flex";
-  iconContainer.style.justifyContent = "center";
-  iconContainer.style.alignItems = "center";
-
-  switch (iconType) {
-    case "reflect":
-      const reflectIcon = document.createElement("div");
-      reflectIcon.style.width = "1.5rem";
-      reflectIcon.style.height = "1.5rem";
-      reflectIcon.style.backgroundColor = color;
-      reflectIcon.style.transform = "rotate(45deg)";
-      reflectIcon.style.border = "1.5px solid black";
-      iconContainer.appendChild(reflectIcon);
-      break;
-    case "absorb":
-      const absorbIcon = document.createElement("div");
-      iconContainer.style.transform = "translate(0%, 15%)";
-      absorbIcon.style.width = "1rem";
-      absorbIcon.style.height = "1rem";
-      absorbIcon.style.border = `0.2rem solid ${color}`;
-      absorbIcon.style.borderRadius = "50%";
-      iconContainer.appendChild(absorbIcon);
-      break;
-    case "invalid":
-      const invalidIcon = document.createElement("div");
-      iconContainer.style.transform = "translate(0%, 14%)";
-      invalidIcon.style.position = "relative";
-      invalidIcon.style.width = "1.9rem";
-      invalidIcon.style.height = "1.9rem";
-
-      const line1 = document.createElement("div");
-      line1.style.position = "absolute";
-      line1.style.top = "50%";
-      line1.style.left = "50%";
-      line1.style.transform = "translate(-50%, -50%) rotate(45deg)";
-      line1.style.width = "1.9rem";
-      line1.style.height = "0.5rem";
-      line1.style.backgroundColor = color;
-
-      const line2 = document.createElement("div");
-      line2.style.position = "absolute";
-      line2.style.top = "50%";
-      line2.style.left = "50%";
-      line2.style.transform = "translate(-50%, -50%) rotate(-45deg)";
-      line2.style.width = "1.9rem";
-      line2.style.height = "0.5rem";
-      line2.style.backgroundColor = color;
-
-      invalidIcon.appendChild(line1);
-      invalidIcon.appendChild(line2);
-      iconContainer.appendChild(invalidIcon);
-      break;
-    case "greatlyReduce":
-      iconContainer.appendChild(createArrows(3, color, "down"));
-      iconContainer.style.transform = "translate(0%, 55%)";
-      break;
-    case "half":
-      iconContainer.appendChild(createArrows(2, color, "down"));
-      iconContainer.style.transform = "translate(0%, 55%)";
-      break;
-    case "reduce":
-      iconContainer.appendChild(createArrows(1, color, "down"));
-      iconContainer.style.transform = "translate(0%, 55%)";
-      break;
-    case "weak":
-      iconContainer.appendChild(createArrows(1, color, "up"));
-      iconContainer.style.transform = "translate(0%, -30%)";
-      break;
-    case "majorWeak":
-      iconContainer.appendChild(createArrows(2, color, "up"));
-      iconContainer.style.transform = "translate(0%, -30%)";
-      break;
-    case "superWeak":
-      iconContainer.appendChild(createArrows(3, color, "up"));
-      iconContainer.style.transform = "translate(0%, -30%)";
-      break;
-  }
-
-  return iconContainer;
-}
-
-function createArrows(count, color, direction = "down") {
-  const isUp = direction === "up";
-  const arrowsContainer = document.createElement("div");
-  arrowsContainer.style.display = "flex";
-
-  for (let i = 0; i < count; i++) {
-    const arrow = document.createElement("div");
-    arrow.style.position = "relative";
-    arrow.style.margin = "-0.2rem";
-    // 3本表示のとき真ん中だけずらす
-    if (count === 3 && i === 1) {
-      arrow.style.transform = "translate(0%, 40%)";
-    }
-
-    // 三角形（傘）部分
-    const triangle = document.createElement("div");
-    triangle.style.width = "0";
-    triangle.style.height = "0";
-    triangle.style.borderLeft = "0.5rem solid transparent";
-    triangle.style.borderRight = "0.5rem solid transparent";
-    // 上向きなら borderBottom、下向きなら borderTop に色をつける
-    triangle.style[isUp ? "borderBottom" : "borderTop"] = `0.8rem solid ${color}`;
-
-    // 長方形（柄）部分
-    const rect = document.createElement("div");
-    rect.style.position = "absolute";
-    rect.style.left = "50%";
-    rect.style.transform = "translateX(-50%)";
-    rect.style.width = "0.5rem";
-    rect.style.height = "1.6rem";
-    rect.style.backgroundColor = color;
-    // 下向き矢印のときは傘の上に柄を配置
-    if (!isUp) {
-      rect.style.top = "-1.6rem";
-    }
-
-    // 要素の追加順序（上向きは傘→柄、下向きは柄→傘）
-    if (isUp) {
-      arrow.appendChild(triangle);
-      arrow.appendChild(rect);
-    } else {
-      arrow.appendChild(rect);
-      arrow.appendChild(triangle);
-    }
-
-    arrowsContainer.appendChild(arrow);
-  }
-  return arrowsContainer;
-}
-
-// global: presetCommands = []を使用 1ラウンド目のコマンド決定時に自動更新
-function recordPresetCommands() {
-  presetCommands.length = 0;
-  for (const party of parties) {
-    const partyPreset = [];
-    for (const monster of party) {
-      partyPreset.push({
-        command: monster.commandInput,
-        target: monster.commandTargetInput,
-      });
-    }
-    presetCommands.push(partyPreset);
-  }
-}
-
-// 記録したコマンドで対戦開始
-document.getElementById("startBattleWithPresetCommandBtn").addEventListener("click", function () {
-  // 非表示化 プリセット存在時に再戦等でpreparebattleが実行されれば再表示 finishBtn実行時はプリセット削除 一体でもコマンドを開始したらbtnは非表示
-  document.getElementById("startBattleWithPresetCommandBtn").style.display = "none";
-  startBattleWithPresetCommands();
-});
-
-function startBattleWithPresetCommands() {
-  for (let partyIndex = 0; partyIndex < parties.length; partyIndex++) {
-    const party = parties[partyIndex];
-    const partyPreset = presetCommands[partyIndex];
-    for (let monsterIndex = 0; monsterIndex < party.length; monsterIndex++) {
-      if (partyPreset && partyPreset[monsterIndex]) {
-        party[monsterIndex].commandInput = partyPreset[monsterIndex].command;
-        party[monsterIndex].commandTargetInput = partyPreset[monsterIndex].target;
-      }
-    }
-  }
-  currentTeamIndex = 1;
-  handleYesButtonClick();
-}
-
-// スキル説明文生成
-function displaySkillDescription(skillUser, skillInfo, displaySkillName) {
-  const MPcost = calculateMPcost(skillUser, skillInfo);
-  const SDproperties = createSDproperties(skillInfo);
-  const SDmain = createSDmain(skillInfo);
-  const SDappliedEffect = createSDappliedEffect(skillInfo);
-
-  const args = [`${displaySkillName}＋3【消費MP：${MPcost}】`];
-  // propertyも手動設定されている場合は反映
-  if (skillInfo.description1) {
-    args.push(skillInfo.description1);
-  } else if (SDproperties) {
-    args.push(SDproperties);
-  }
-  // property以降の文言について、個別指定されている場合はそれを参照
-  if (skillInfo.description2) {
-    args.push(skillInfo.description2);
-    if (skillInfo.description3) {
-      args.push(skillInfo.description3);
-    }
-  } else {
-    // 手動設定がなければ自動生成
-    if (SDmain) {
-      args.push(SDmain);
-    }
-    if (SDappliedEffect) {
-      args.push(SDappliedEffect);
-    }
-
-    // 元skillのdescriptionが存在している場合のみ 現状はみだしているものが多い
-    if ((SDmain || SDappliedEffect) && skillInfo.followingSkill) {
-      const followingSkill = findSkillByName(skillInfo.followingSkill);
-      let Fmain = createSDmain(followingSkill);
-      let FappliedEffect = createSDappliedEffect(followingSkill);
-      const followingDescription = Fmain || FappliedEffect ? `その後　${Fmain}${FappliedEffect}` : null;
-      if (followingDescription) {
-        args.push(followingDescription);
-      }
-    }
-  }
-  displayskillMessage(skillInfo, ...args);
-}
-
-// スキル説明文生成：プロパティ部分
-function createSDproperties(skillInfo) {
-  const skillProperties = [];
-  let skillPropertiesText = "";
-  if (skillInfo.domainElement) {
-    skillProperties.push("領界変化");
-  }
-  if (skillInfo.isOneTimeUse) {
-    skillProperties.push("戦闘中１回");
-  }
-  if (skillInfo.order === "preemptive") {
-    skillProperties.push("先制");
-  }
-  if (skillInfo.order === "anchor") {
-    skillProperties.push("アンカー");
-  }
-  if (skillInfo.ignoreEvasion || (skillInfo.scalingStat === "fix" && skillInfo.name !== "ステテコダンス" && (skillInfo.type === "martial" || skillInfo.type === "dance"))) {
-    skillProperties.push("みかわし不可");
-  }
-  if (skillInfo.ignoreDazzle || (skillInfo.scalingStat === "fix" && skillInfo.name !== "キャンセルステップ" && (skillInfo.type === "martial" || skillInfo.type === "dance"))) {
-    skillProperties.push("マヌーサ無効");
-  }
-  if (skillInfo.ignoreSubstitute) {
-    skillProperties.push("みがわり無視");
-  }
-  if (skillInfo.ignoreReflection || isNoDamageWaveSkill(skillInfo)) {
-    skillProperties.push("反射無視");
-  }
-  if (skillInfo.ignoreProtection) {
-    skillProperties.push("軽減無視");
-  }
-  if (skillInfo.ignoreGuard) {
-    skillProperties.push("ぼうぎょ無視");
-  }
-  if (skillInfo.appliedEffect?.maso && !skillInfo.appliedEffect.maso.hasOwnProperty("strength")) {
-    const maxDepth = skillInfo.appliedEffect.maso.maxDepth;
-    skillProperties.push(`深度${maxDepth}まで`);
-  }
-  if (skillInfo.masoMultiplier && skillInfo.masoMultiplier[4] >= 5) {
-    skillProperties.push("深度特効強");
-  }
-  if (skillInfo.ignorePetrification) {
-    skillProperties.push("アストロン貫通");
-  }
-  if (skillInfo.name === "イオラの嵐") {
-    skillProperties.push("鬼眼レベル2まで");
-  }
-
-  if (skillProperties.length > 0) {
-    for (const property of skillProperties) {
-      skillPropertiesText += `【${property}】`;
-    }
-  }
-  return skillPropertiesText;
-}
-
-// スキル説明文生成：主要部分
-function createSDmain(skillInfo) {
-  let skillDescriptionText = "";
-  if (skillInfo.scalingStat !== "none") {
-    if (skillInfo.MPDamageRatio) {
-      const MPcostText = skillInfo.MPcostRatio === 1 ? "全て" : `${skillInfo.MPcostRatio * 100}%`;
-      skillDescriptionText += `MPを${MPcostText}消費し　`;
-    }
-    if (skillInfo.targetRace) {
-      skillDescriptionText += `${skillInfo.targetRace}系の　`;
-    }
-    if (skillInfo.targetTeam === "enemy") {
-      skillDescriptionText += "敵";
-    } else if (skillInfo.targetTeam === "ally") {
-      skillDescriptionText += "味方";
-    }
-    if (skillInfo.targetType === "single") {
-      skillDescriptionText += "1体に";
-    } else if (skillInfo.targetType === "all") {
-      skillDescriptionText += "全体に";
-    } else if (skillInfo.targetType === "random") {
-      skillDescriptionText = "ランダムに"; //上書き
-    }
-
-    if (skillInfo.hitCount || skillInfo.maxHitCount) {
-      const minHit = skillInfo.hitCount ?? 1;
-      if (skillInfo.maxHitCount != null && skillInfo.maxHitCount > minHit) {
-        skillDescriptionText += `${minHit}〜${skillInfo.maxHitCount}回　`;
-      } else {
-        skillDescriptionText += `${minHit}回　`;
-      }
-    } else {
-      skillDescriptionText += "　";
-    }
-
-    if (skillInfo.ratio) {
-      if (skillInfo.scalingStat === "atk") {
-        skillDescriptionText += "攻撃力依存で　";
-      } else if (skillInfo.scalingStat === "def") {
-        skillDescriptionText += "防御力依存で　";
-      } else if (skillInfo.scalingStat === "spd") {
-        skillDescriptionText += "素早さ依存で　";
-      } else if (skillInfo.scalingStat === "int") {
-        skillDescriptionText += "賢さ依存で　";
-      }
-    } else if (skillInfo.scalingStat === "fix" && skillInfo.damageByLevel) {
-      skillDescriptionText += "レベル依存で　";
-    } else if (skillInfo.scalingStat === "int" && skillInfo.type !== "spell") {
-      skillDescriptionText += "呪文計算で　";
-    } else if (skillInfo.MPDamageRatio) {
-      skillDescriptionText += "消費量に応じて　";
-    }
-
-    const elementName = {
-      fire: "メラ系の",
-      ice: "ヒャド系の",
-      thunder: "ギラ系の",
-      wind: "バギ系の",
-      io: "イオ系の",
-      light: "デイン系の",
-      dark: "ドルマ系の",
-      none: "無属性の",
-    }[skillInfo.element];
-    if (elementName) {
-      skillDescriptionText += `${elementName}`;
-    }
-    const skillTypeName = getSkillTypeName(skillInfo.type);
-    if (skillTypeName) {
-      skillDescriptionText += `${skillTypeName}攻撃　`;
-    }
-  }
-  return skillDescriptionText;
-}
-
-// スキル説明文生成：追加効果部分
-function createSDappliedEffect(skillInfo) {
-  let skillDescriptionText = "";
-  let appliedEffectText = "";
-  let isStackableBuffExisting;
-
-  // 追加効果用textを用意
-  if (skillInfo.waveEffect === "disruptiveWave") {
-    appliedEffectText = "状態変化を解除　";
-    isStackableBuffExisting = true; // "の"にする
-  } else if (skillInfo.waveEffect === "divineWave") {
-    appliedEffectText = "状態変化を解除（上位効果）　";
-    isStackableBuffExisting = true; // "の"にする
-  } else if (skillInfo.appliedEffect) {
-    const result = getBuffName(skillInfo.appliedEffect);
-    appliedEffectText = result[0]; // 空白は既に含まれている
-    isStackableBuffExisting = result[1];
-  }
-
-  // ダメージあり
-  if (skillInfo.scalingStat !== "none") {
-    if (skillInfo.hasEnhancedWeakness) {
-      skillDescriptionText += "弱点倍率が1.8倍　";
-    }
-    if (skillInfo.critRate && skillInfo.critRate === 1) {
-      skillDescriptionText += "この攻撃は　必ず会心の一撃になる　";
-    } else if (skillInfo.critRate && skillInfo.critRate !== 0) {
-      skillDescriptionText += "会心の一撃が出やすい　";
-    }
-
-    // 追加効果
-    if (skillInfo.name === "失望の光舞") {
-      skillDescriptionText += "命中時　状態変化・くじけぬ心解除　";
-    } else if (skillInfo.name === "絶望の天舞") {
-      skillDescriptionText += "命中時　状態変化解除（上位効果）・くじけぬ心解除　";
-    } else if (skillInfo.tensionClearProbability) {
-      skillDescriptionText += "命中時　状態変化・ため状態を解除する　";
-    } else if (appliedEffectText) {
-      skillDescriptionText += `命中時　${appliedEffectText}`;
-    } else if (skillInfo.removeUnbreakableRate) {
-      if (skillInfo.removeUnbreakableRate < 1) {
-        skillDescriptionText += "命中時　確率でくじけぬ心を解除する　";
-      } else {
-        skillDescriptionText += "命中時　くじけぬ心を解除する　";
-      }
-    } else if (skillInfo.zakiRate) {
-      skillDescriptionText += "確率で即死させる　";
-    }
-
-    // HP割合依存
-    if (skillInfo.damageByHpPercent) {
-      skillDescriptionText += "自分の残りHPが多いほど　威力大　";
-    }
-    // HP割合反転依存
-    if (skillInfo.lowHpDamageMultiplier) {
-      skillDescriptionText += "自分の残りHPが少ないほど　威力大　";
-    }
-    // 種族特効
-    if (skillInfo.raceBane) {
-      skillDescriptionText += `${skillInfo.raceBane.join("・")}系に　威力${skillInfo.raceBaneMultiplier}倍　`;
-    }
-    // みがわり特効
-    if (skillInfo.substituteMultiplier) {
-      skillDescriptionText += `みがわり状態の敵に　威力${skillInfo.substituteMultiplier}倍　`;
-    }
-    // アンカーボーナス
-    if (skillInfo.anchorBonus) {
-      skillDescriptionText += `最後の行動なら　威力${skillInfo.anchorBonus}倍　`;
-    }
-    // 吸収
-    if (skillInfo.HPabsorptionRatio) {
-      skillDescriptionText += `ダメージの${skillInfo.HPabsorptionRatio * 100}%の　HPを吸収する　`;
-    }
-    if (skillInfo.MPabsorptionRatio) {
-      skillDescriptionText += `ダメージの${skillInfo.MPabsorptionRatio * 100}%の　MPを吸収する　`;
-    }
-    // 状態異常特効・マ素特効
-    // 1. データの集約
-    const multiplierGroups = {};
-    if (skillInfo.abnormalityMultiplier) {
-      Object.entries(skillInfo.abnormalityMultiplier).forEach(([key, mult]) => {
-        (multiplierGroups[mult] ??= []).push(abnormalityBuffNameList[key] || key);
-      });
-    }
-    if (skillInfo.masoMultiplier?.[1]) {
-      (multiplierGroups[skillInfo.masoMultiplier[1]] ??= []).push("マ素");
-    }
-    // 2. 追加するテキストの配列を作成
-    const additions = Object.entries(multiplierGroups).map(([mult, names]) => `${[...new Set(names)].join("・")}状態の敵に　威力${mult}倍 `);
-    // 3. 「さらに」の判定と結合
-    // 直前が"倍"で終わる場合だけ先頭に「さらに」を付与
-    if (additions.length > 0 && skillDescriptionText.trim().endsWith("倍")) {
-      additions[0] = "さらに　" + additions[0];
-    }
-    skillDescriptionText += additions.join("");
-  } else {
-    // ダメージなしの場合
-    if (appliedEffectText) {
-      // 助詞を選択 stackable存在時またはactがいてはの場合、"の"
-      const josi = isStackableBuffExisting ? "の　" : "を　";
-      // 対象を追加
-      if (skillInfo.targetRace) {
-        skillDescriptionText += `${skillInfo.targetRace}系の`;
-      }
-      if (skillInfo.targetTeam === "enemy") {
-        skillDescriptionText += "敵";
-      } else if (skillInfo.targetTeam === "ally") {
-        skillDescriptionText += "味方";
-      }
-      if (skillInfo.targetType === "single") {
-        skillDescriptionText += `1体${josi}`;
-      } else if (skillInfo.targetType === "all") {
-        skillDescriptionText += `全体${josi}`;
-      }
-
-      // ランダムは完全上書き
-      if (skillInfo.targetType === "random") {
-        skillDescriptionText = "ランダムに　";
-      }
-      // 追加効果textを追加 (命中時表記はしない)
-      skillDescriptionText += `${appliedEffectText}`;
-    }
-  }
-
-  // ダメージ有無にかかわらず適用
-  if (skillInfo.ignoreTypeEvasion) {
-    const skillTypeName = getSkillTypeName(skillInfo.type);
-    if (skillTypeName) {
-      skillDescriptionText += `${skillTypeName}無効状態を貫通する　`;
-    }
-  }
-  if (skillInfo.selfDamage) {
-    skillDescriptionText += "その後　自分もダメージを受ける　";
-  }
-  if (skillInfo.transformTo) {
-    const nextSkill = findSkillByName(skillInfo.transformTo);
-    if (nextSkill) {
-      skillDescriptionText += `このとくぎは使用後に　「${nextSkill.name}」に変化する　`;
-    }
-  }
-  return skillDescriptionText;
-}
-
-function getSkillTypeName(skillType) {
-  return {
-    spell: "呪文",
-    slash: "斬撃",
-    martial: "体技",
-    breath: "息",
-    ritual: "儀式",
-    dance: "踊り",
-  }[skillType];
-}
-
-// global変数: まとめて--状態とつけられる状態異常名
-const abnormalityBuffNameList = {
-  //powerChargeなど
-  //damageLimit: `被ダメージ上限値${buffData.strength}`
-  //statusLock: "状態変化を封じる",
-  //familybuff
-  //dodgeBuff
-
-  spellSeal: "呪文封じ",
-  breathSeal: "息封じ",
-  slashSeal: "斬撃封じ",
-  martialSeal: "体技封じ",
-  fear: "行動停止",
-  tempted: "みりょう",
-  sealed: "封印",
-  asleep: "眠り",
-  confused: "混乱",
-  paralyzed: "マヒ",
-  stoned: "石化",
-  dazzle: "マヌーサ",
-  poisoned: "毒",
-  dotDamage: "継続ダメージ",
-  dotMPDamage: "継続MPダメージ",
-  HPabsorption: "HP吸収",
-  MPabsorption: "MP吸収",
-  healBlock: "回復封じ",
-  reviveBlock: "蘇生封じ",
-  zombifyBlock: "執念封じ",
-  murakumo: "息被ダメージ上昇",
-  manaReduction: "呪文ダメージ50%減少", // 浸食 闇討ち 宵 深淵の儀式
-  powerWeaken: "攻撃ダメージ50%減少", // 浸食 邪悪な灯火
-
-  autoRevive: "自動復活",
-  sacredBarrier: "状態異常無効",
-  confusionBarrier: "混乱無効",
-  mindBarrier: "行動停止無効",
-
-  spellEvasion: "呪文無効",
-  slashEvasion: "斬撃無効",
-  martialEvasion: "体技無効",
-  breathEvasion: "息無効",
-  ritualEvasion: "儀式無効",
-  danceEvasion: "踊り無効",
-  spellReflection: "呪文反射",
-  slashReflection: "斬撃反射",
-  martialReflection: "体技反射",
-  breathReflection: "息反射",
-  ritualReflection: "儀式反射",
-  danceReflection: "踊り反射",
-
-  continuousHealing: "HP継続回復",
-  continuousMPHealing: "MP継続回復",
-};
-
-function getBuffName(appliedEffect) {
-  // 何段階上げる/下げると表記される群
-  const stackableBuffNameList = {
-    baiki: "攻撃力",
-    defUp: "防御力",
-    spdUp: "素早さ",
-    intUp: "賢さ",
-    spellBarrier: "呪文防御",
-    slashBarrier: "斬撃防御",
-    martialBarrier: "体技防御",
-    breathBarrier: "息防御",
-    fireResistance: "メラ耐性",
-    iceResistance: "ヒャド耐性",
-    thunderResistance: "ギラ耐性",
-    windResistance: "バギ耐性",
-    ioResistance: "イオ耐性",
-    lightResistance: "デイン耐性",
-    darkResistance: "ドルマ耐性",
-    zakiResistance: "ザキ耐性",
-    kiganLevel: "鬼眼レベル",
-    maso: "マソ深度",
-  };
-
-  const specialBuffHandlers = {
-    protection: (buffData) => `ダメージ${buffData.strength * 100}%軽減`,
-    countDown: (buffData) => `カウント${buffData.count}`,
-    crimsonMist: (buffData) => `被ダメージ${buffData.strength * 100}%上昇`, // 波濤 深淵の儀式
-  };
-
-  let stackableBuffsToApply = [];
-  let stackableBuffsStrength = 1;
-  let stackabledeBuffsToApply = [];
-  let stackabledeBuffsStrength = 1;
-  let stackableProbabilityExists = false;
-  let abnormalityBuffsToApply = [];
-  let abnormalityProbabilityExists = false;
-
-  let descriptionText = "";
-
-  for (const buffName in appliedEffect) {
-    const buffData = appliedEffect[buffName];
-
-    if (stackableBuffNameList[buffName]) {
-      // バフかどうかの判定フラグ
-      const isBuff = buffData.strength > 0 || buffName === "maso";
-
-      // 1. 対象となる配列の決定と追加
-      const targetArray = isBuff ? stackableBuffsToApply : stackabledeBuffsToApply;
-      targetArray.push(stackableBuffNameList[buffName]);
-
-      // 2. 基準強度の算出
-      const multiplier = isBuff ? 1 : -1;
-      const baseStrength = buffData.strength * multiplier || 1;
-
-      // 3. ランダム強度を含めた最終強度の算出
-      let finalStrength;
-      if (Array.isArray(buffData.randomStrengths) && buffData.randomStrengths.length > 0) {
-        const values = buffData.randomStrengths.map((item) => item.value);
-        // バフなら最大値、デバフなら最小値の反転（=最大減少値）を取得
-        const limitVal = isBuff ? Math.max(...values) : Math.min(...values) * -1;
-        finalStrength = `${baseStrength}〜${limitVal}`;
-      } else {
-        finalStrength = baseStrength;
-      }
-
-      // 4. 該当する変数へ強度を代入
-      if (isBuff) {
-        stackableBuffsStrength = finalStrength;
-      } else {
-        stackabledeBuffsStrength = finalStrength;
-      }
-
-      // 5. "確率で"表示フラグの更新
-      if (buffData.probability || (buffName === "maso" && !buffData.strength)) {
-        stackableProbabilityExists = true;
-      }
-    } else {
-      let text;
-      if (specialBuffHandlers[buffName]) {
-        text = specialBuffHandlers[buffName](buffData);
-      } else if (abnormalityBuffNameList[buffName]) {
-        text = abnormalityBuffNameList[buffName];
-      }
-      if (text) {
-        // 毒を猛毒に変更
-        if (buffName === "poisoned" && !buffData.isLight) {
-          text = "猛毒";
-        }
-        if (["poisoned", "healBlock", "reviveBlock", "countDown"].includes(buffName) && buffData.unDispellableByRadiantWave) {
-          text = `解除不可の${text}`;
-        }
-        abnormalityBuffsToApply.push(`${text}`);
-        // "確率で"表示をするか
-        if (buffData.probability) {
-          abnormalityProbabilityExists = true;
-        }
-      }
-    }
-  }
-
-  let shouldFixLastWord = false;
-  let isStackableBuffExisting = false;
-  if (stackableBuffsToApply.length > 0) {
-    shouldFixLastWord = true;
-    isStackableBuffExisting = true;
-    let text = `${stackableBuffsToApply.join("・")}を${stackableBuffsStrength}段階上げ　`;
-    text = stackableProbabilityExists ? `確率で${text}` : text;
-    // マソのみ重複がないのでここで完全に置換
-    if (stackableBuffsToApply[0] === "マソ深度" && appliedEffect.maso?.strength) {
-      isStackableBuffExisting = false;
-      text = `マソ深度${appliedEffect.maso.strength}にす　`;
-    }
-    descriptionText += `${text}`;
-  }
-  if (stackabledeBuffsToApply.length > 0) {
-    shouldFixLastWord = true;
-    isStackableBuffExisting = true;
-    let text = `${stackabledeBuffsToApply.join("・")}を${stackabledeBuffsStrength}段階下げ　`;
-    text = stackableProbabilityExists && stackableBuffsToApply.length <= 0 ? `確率で${text}` : text;
-    descriptionText += `${text}`;
-  }
-  if (abnormalityBuffsToApply.length > 0) {
-    shouldFixLastWord = false; // 置換不要
-    let text = `${abnormalityBuffsToApply.join("・")}状態にする　`;
-    text = abnormalityProbabilityExists && !(stackableProbabilityExists && (stackableBuffsToApply.length > 0 || stackabledeBuffsToApply.length > 0)) ? `確率で${text}` : text;
-    descriptionText += `${text}`;
-  }
-  // 必要ならば最後の文字を置換
-  if (shouldFixLastWord) {
-    descriptionText = descriptionText.slice(0, -1) + "る　";
-  }
-
-  return [descriptionText, isStackableBuffExisting];
-}
-
-function isNoDamageWaveSkill(skillInfo) {
-  return skillInfo.scalingStat === "none" && skillInfo.waveEffect;
-}
-
-function getAvailableSkillsForOthers() {
-  // MP0ではないがランダム付与の対象としない特殊skill additionalVersionも注意
-  const unavailableSkillsForOthers = [
-    "神楽の術下位",
-    "ツイスター下位",
-    "キングストーム下位",
-    "ネクロゴンドの衝撃下位",
-    "火竜変化呪文先制",
-    "教祖のはどう",
-    "光速イオナスペル",
-    "究極の構え",
-    "究極の絶技",
-    "真・天雷の舞い",
-    "真・轟雷滅殺剣",
-    "魂喰らい",
-  ];
-  // MP0でも付与して良いもの
-  const availableMP0skills = [
-    "ひかりのたま",
-    "苦悶の魔弾",
-    "メラゾブレス",
-    "暴れまわる",
-    "うちくだく",
-    "鬼眼砲",
-    "正体をあらわす",
-    "紅蓮剣",
-    "呪いの爆炎",
-    "虚脱のいかずち",
-    "葬送の吐息",
-    "夢幻のさばき",
-  ];
-
-  const availableSkills = skill.filter((skill) => !unavailableSkillsForOthers.includes(skill.name) && (skill.MPcost !== 0 || availableMP0skills.includes(skill.name)));
-  return availableSkills;
-}
-
-document.getElementById("spdSetting").addEventListener("change", function (event) {
-  waitMultiplier = Number(event.target.value);
-});
-
-function applyShihai(skillTarget, originalTarget = null) {
-  // 次ターン最初のattackAbility時点まで所持していれば みがわり・行動停止を実行 石化 死亡 亡者化で解除 現状重ねがけによる毎ターン強制みがわりが可能
-  applyBuff(skillTarget, { boogieCurse: { dispellableByRadiantWave: true, duration: 2, durationPolicy: "roundLimited", iconSrc: "willSubstitute" } });
-  // 支配を既に予約している場合は重複付与しない
-  if (skillTarget.abilities.attackAbilities.nextTurnAbilities.some((ability) => ability.name === "しはいのさくせんみがわり実行")) return;
-  // ひれつを既に予約している場合は削除
-  skillTarget.abilities.attackAbilities.nextTurnAbilities = skillTarget.abilities.attackAbilities.nextTurnAbilities.filter((ability) => ability.name !== "ひれつなさくせんみがわり実行");
-
-  displayMessage(`${skillTarget.name}は`, "次のラウンドで 敵の みがわりになる！");
-  // 次ターン行動停止&みがわり実行を付与
-  skillTarget.abilities.attackAbilities.nextTurnAbilities.push({
-    name: "しはいのさくせんみがわり実行",
-    disableMessage: true,
-    unavailableIf: (skillUser) => !skillUser.buffs.boogieCurse,
-    act: async function (skillUser) {
-      delete skillUser.buffs.boogieCurse;
-      const aliveEnemies = skillUser.enemies.filter((monster) => !monster.flags.isDead);
-      // 状態異常でない場合のみみがわり実行
-      if (!hasAbnormality(skillUser) && aliveEnemies.length > 0) {
-        const randomTarget = aliveEnemies[Math.floor(Math.random() * aliveEnemies.length)];
-        displayMessage(`${skillUser.name}は`, "敵の みがわりに なった！");
-        await sleep(200);
-        applySubstitute(skillUser, randomTarget, false, false, true); // isBoogie(光の波動解除フラグ)をtrueで送る
-      } else {
-        displayMiss(skillUser);
-      }
-      // みがわり実行の成否やみがわり先被りによる失敗にかかわらず行動停止を付与 hasAbnormalityに引っかからないようにみがわり判定後に付与
-      applyBuff(skillUser, { boogieCurseSubstituting: { dispellableByRadiantWave: true, duration: 1, durationPolicy: "roundLimited" } });
-    },
-  });
-  // 死亡時転移を付与
-  if (!skillTarget.abilities.additionalDeathAbilities.some((ability) => ability.name === "しはいのさくせん転移")) {
-    skillTarget.abilities.additionalDeathAbilities.push({
-      name: "しはいのさくせん転移",
-      message: function (skillUser) {
-        displayMessage(`${skillUser.name} がチカラつき`, "しはいのさくせん の効果が発動！");
-      },
-      unavailableIf: (skillUser) => !skillUser.flags.buffKeysOnDeath.includes("boogieCurseSubstituting"), // みがわり実行ターン attackによるバフ付与後、死亡時にまだ保持していた場合のみ転移
-      act: async function (skillUser) {
-        const aliveAllies = skillUser.allies.filter((monster) => !monster.flags.isDead && !monster.flags.isZombie && monster.monsterId !== skillUser.monsterId);
-        if (aliveAllies.length > 0) {
-          const randomTarget = aliveAllies[Math.floor(Math.random() * aliveAllies.length)];
-          await sleep(130);
-          applyShihai(randomTarget, skillUser);
-        }
-      },
-    });
-  }
-  // 転移元が存在する場合、転移元から削除
-  if (originalTarget) {
-    originalTarget.abilities.attackAbilities.nextTurnAbilities = originalTarget.abilities.attackAbilities.nextTurnAbilities.filter((ability) => ability.name !== "しはいのさくせんみがわり実行");
-    originalTarget.abilities.additionalDeathAbilities = originalTarget.abilities.additionalDeathAbilities.filter((ability) => ability.name !== "しはいのさくせん転移");
-  }
-}
-
-function isRubisTarget(monster) {
-  const raceName = monster.race[0];
-  if (monster.name === "名もなき闇の王") {
-    return "hazama";
-  } else if (raceName === "超魔王" || raceName === "超伝説") {
-    return false;
-  } else {
-    return raceName;
-  }
-}
-
-function countRubisTarget(party) {
-  let raceSet = new Set();
-  for (const teamMonster of party) {
-    // 存在確認
-    if (Object.keys(teamMonster).length !== 0) {
-      const race = isRubisTarget(teamMonster);
-      if (race) {
-        raceSet.add(race);
-      }
-    }
-  }
-  return raceSet.size;
-}
-
-// global: gameRuleを使用
-const gameRuleData = [
-  {
-    name: "毎ターン特技シャッフル",
-    executeAfterAbilities: true, // supportやattackによる変身後に実行
-    act: function () {
-      for (const party of parties) {
-        for (const monster of party) {
-          const availableSkills = getAvailableSkillsForOthers();
-          const selectedSkills = new Set(); // 重複を許さない集合
-          // 4つ選ばれるまで繰り返す
-          while (selectedSkills.size < 4) {
-            const randomIndex = Math.floor(Math.random() * availableSkills.length);
-            selectedSkills.add(availableSkills[randomIndex].name);
-          }
-          monster.skill = Array.from(selectedSkills);
-        }
-      }
-    },
-  },
-  {
-    name: "つねに反射封じの霧",
-    turn: 1,
-    act: function () {
-      insertAll({ disableReflection: { keepOnDeath: true } });
-    },
-  },
-  {
-    name: "黒い霧(マホトーン)",
-    turn: 1,
-    act: function () {
-      insertAll({ spellSeal: { keepOnDeath: true, unDispellableByRadiantWave: true } });
-    },
-  },
-  {
-    name: "白い霧(体技封じ)",
-    turn: 1,
-    act: function () {
-      insertAll({ martialSeal: { keepOnDeath: true, unDispellableByRadiantWave: true } });
-    },
-  },
-  {
-    name: "赤い霧(斬撃封じ)",
-    turn: 1,
-    act: function () {
-      insertAll({ slashSeal: { keepOnDeath: true, unDispellableByRadiantWave: true } });
-    },
-  },
-  {
-    name: "息封じの霧",
-    turn: 1,
-    act: function () {
-      insertAll({ breathSeal: { keepOnDeath: true, unDispellableByRadiantWave: true } });
-    },
-  },
-  {
-    name: "踊り封じの霧",
-    turn: 1,
-    act: function () {
-      insertAll({ danceSeal: { keepOnDeath: true, unDispellableByRadiantWave: true } });
-    },
-  },
-  {
-    name: "つねにとくぎ30%無効",
-    turn: 1,
-    act: function () {
-      insertAll({ skillEvasion: { keepOnDeath: true, strength: 0.3 } });
-    },
-  },
-  {
-    name: "いきなりマ素深度1",
-    turn: 1,
-    act: function () {
-      insertAll({ maso: { keepOnDeath: true, strength: 1 } });
-    },
-  },
-  {
-    name: "いきなりちからため",
-    turn: 1,
-    act: function () {
-      insertAll({ powerCharge: { strength: 2, duration: 2, durationPolicy: "actionBased" } });
-    },
-  },
-  {
-    name: "いきなり魔力覚醒",
-    turn: 1,
-    act: function () {
-      insertAll({ manaBoost: { strength: 2, duration: 2, durationPolicy: "actionBased" } });
-    },
-  },
-  {
-    name: "いきなり息をすいこむ",
-    turn: 1,
-    act: function () {
-      insertAll({ breathCharge: { strength: 2, duration: 2, durationPolicy: "actionBased" } });
-    },
-  },
-  {
-    name: "いきなり全属性シールド800",
-    turn: 1,
-    act: function () {
-      insertAll({ elementalShield: { targetElement: "all", remain: 800, unDispellable: true, iconSrc: "elementalShieldAll" } });
-    },
-  },
-  {
-    name: "いきなり1ターン無属性無効",
-    turn: 1,
-    act: function () {
-      insertAll({ nonElementalResistance: { unDispellable: true, duration: 1, durationPolicy: "roundLimited" } });
-    },
-  },
-  {
-    name: "いきなり3ターン無属性50%軽減",
-    turn: 1,
-    act: function () {
-      insertAll({ nonElementalReduction: { unDispellable: true, strength: 0.5, duration: 3, durationPolicy: "roundLimited" } });
-    },
-  },
-  {
-    name: "いきなり1ターンさくせん行動",
-    turn: 1,
-    act: function () {
-      insertAll({ aiPursuitCommand: { unDispellable: true, durationPolicy: "roundLimited", duration: 1 } });
-    },
-  },
-  {
-    name: "いきなり1ターン一族のうらみ(バグ可能性あり)",
-    turn: 1,
-    act: function () {
-      insertAll({ zombification: { keepOnDeath: true, durationPolicy: "roundLimited", duration: 1, iconSrc: "deathAbility" } });
-    },
-  },
-];
-
-function generateGameRuleCheckboxes() {
-  const gameRuleContentsDiv = document.getElementById("gameRuleContents");
-
-  gameRuleData.forEach((rule, index) => {
-    // checkboxの生成
-    const checkbox = document.createElement("input");
-    checkbox.type = "checkbox";
-    checkbox.id = `gameRule_${index}`;
-    checkbox.value = rule.name; // checkboxのvalueをルール名にする
-
-    checkbox.addEventListener("change", (event) => {
-      if (event.target.checked) {
-        // チェックされた場合、gameRule配列に追加
-        gameRule.push(rule.name);
-      } else {
-        // チェックが外された場合、gameRule配列から削除
-        gameRule = gameRule.filter((name) => name !== rule.name);
-      }
-    });
-
-    // labelの生成
-    const label = document.createElement("label");
-    label.htmlFor = `gameRule_${index}`;
-    label.textContent = rule.name;
-
-    // divに追加
-    gameRuleContentsDiv.appendChild(checkbox);
-    gameRuleContentsDiv.appendChild(label);
-    gameRuleContentsDiv.appendChild(document.createElement("br")); // 改行
-  });
-}
+// ゲームルールのチェックボックスを生成
 document.addEventListener("DOMContentLoaded", generateGameRuleCheckboxes);
-
-// 詳細をクリック時、popupを表示
-document.getElementById("monsterDescriptionButton").addEventListener("click", function () {
-  const div = document.getElementById("monsterDescriptionContents");
-  div.innerHTML = "";
-  const monsterName = selectingParty[currentTab].name;
-  if (monsterName === "新生イブール") {
-    div.innerHTML = `新生転生イブール (by あかね)
-
-■特技
-
-<img src=${getSkillTypeIcons(findSkillByName("光速イオナスペル"))}>光速イオナスペル【反射無視】
-ランダムに5回 イオ系の呪文攻撃
-命中時 確率で混乱状態にする
-※賢100(90)~賢600(200) 混乱確率35%
-
-<img src=${getSkillTypeIcons(findSkillByName("教祖のはどう"))}>教祖のはどう【みがわり無視】
-敵全体の 状態変化解除（上位効果）・被ダメージ上限値解除
-※アイコンのない被ダメージ上限値は解除不可
-
-■特性
-
-・神官のころも
-・ダークハート
-・悪夢の再生
-
-・素早さ+50
-
-・悪魔衆の誘い
-悪魔系5体以上で、体技使用時にイブールの誘い
-※先制・アンカー体技は対象外
-
-・いきなり悪魔系にマインドバリア`;
-  } else if (monsterName === "強新生アウルート") {
-    div.innerHTML = `強新生アウルート (by げこ)
-
-■特技
-
-<img src=${getSkillTypeIcons(findSkillByName("マヒャドストーム"))}>マヒャドストーム
-
-<img src=${getSkillTypeIcons(findSkillByName("あんこくのはばたき"))}>あんこくのはばたき【反射無視】
-
-<img src=${getSkillTypeIcons(findSkillByName("醜悪な暴風"))}>醜悪な暴風【反射無視】
-
-■特性
-
-・AI2回行動
-
-・邪眼の守護
-バトルの最初に発動し 3ターンの間行動停止系の効果を防ぎ 呪文をはね返す
-
-・ビーストウィズダム
-つねに賢さが2段階上昇状態 偶数Rの最初に発動し 味方全体の呪文防御を1段階上げる
-
-・ときどき混乱の使い手
-・防御・すばやさ+50
-
-■耐性変更 ※強新生のみ適用
-バギ半減→無効
-混乱半減→無効`;
-  } else if (monsterName === "新生転生マジェス・ドレアム") {
-    div.innerHTML = `新生転生マジェス・ドレアム (by げこ)
-
-■《《追加あり》》覚えるとくぎ　
-<img src=${getSkillTypeIcons(findSkillByName("究極の構え"))}>究極の構え【消費ＭＰ：７０】
-【先制】【戦闘中１回】
-自分の能力が上がり　次のラウンドの行動まで自分を無属性・体技・踊りを無効にする状態し　被ダメージ上限値250状態になる。次のラウンド開始時　攻撃・呪文・息ダメージを1.5倍にする　※このとくぎは使用後に「究極の絶技」に変化
-
-［細かい話］
-・能力上昇
-攻撃力1.2倍
-防御力1.2倍
-素早さ1.5倍
-賢さ1.5倍
-※系統バフなので通常バフと重複する(乗算)、2〜5ターン、上位はどうで剥がせる
-・無属性・踊り・体技無効状態と被ダメージ上限値250状態は上位はどうで剥がせない、このモンスターが倒れると消える
-・倒されても次ラウンド開始時に生存していればダメージ上昇状態となる。
-
-<img src=${getSkillTypeIcons(findSkillByName("究極の絶技"))}>究極の絶技【消費ＭＰ：７０】
-【みかわし不可】【反射不可】
-ランダムに７回　攻撃力依存でデイン系の斬撃攻撃　命中時　敵の状態変化を封じる
-
-※会心あり
-※AI使用不可
-※特技プラス不可
-※等倍1.05×7→全破壊します
-
-《NEW！》<img src=${getSkillTypeIcons(findSkillByName("真・天雷の舞い"))}>真・天雷の舞い【消費ＭＰ：５５】
-【みかわし不可】【マヌーサ無効】
-ランダムで５回　ギラ系の踊り攻撃　命中時　回復封じ　確率で行動停止
-※マインド38%
-※ダメージ計算と量は失望の光舞　∴+3等倍210×5
-
-■《《変更あり》》特性　
-・悪夢の追撃
-・マジェス・ブレイク
-・魔神のチカラ
-・真・悪夢の化身
-・《NEW！》魂の解放
-・素早さ＋５０
-
-悪夢の追撃　
-１ラウンドで２〜３回行動し　２〜３回目の行動時には通常攻撃を行う　通常攻撃が封じ系の状態の敵に効果大　
-※2.0倍
-
-《《変更あり》》真・悪夢の化身　
-常に行動停止状態になるのを防ぎ　「不屈の闘志」状態　２ラウンド目開始時　１ターンの間　状態異常無効状態にし　「魔神の構え」が発動する
-
-《NEW！》魂の解放
-攻撃特技使用時　「悪夢の構え」を行う　戦闘中１回　ラウンド開始時　HPが４分の１以下で　弱体以外の状態異常を解除し　「魂喰らい」を行う
-※封印とゴールドアストロンは解除しないが、封印時でも魂喰らいが発動する
-
-《NEW！》<img src=${getSkillTypeIcons(findSkillByName("魂喰らい"))}>魂喰らい【消費ＭＰ：１２０】
-【みがわり無視】【反射無視】【軽減無視】
-ランダムに４回　呪文計算で無属性の儀式攻撃 　確率で即死させる　命中時　くじけぬ心を解除し　蘇生封じ状態にする　ダメージの５０%の　自分のＨＰを回復する　超伝説系の敵に　威力２倍
-※特技プラス不可
-※ザキ等倍100%
-※賢さの差によるダメージ増あり
-※賢さ100(180)〜500(400)
-
-■リーダー特性
-全系統　全属性斬撃ダメージ40％アップ
-
-■系統
-・悪魔系
-新生転生前の「マジェス・ドレアム」(ランクＳＳ)とは系統が異なります。
-
-［既存のとくぎの上方修正］
-・特技「轟雷滅殺剣」を【マヌーサ無効】【軽減無視】に変更
-※新生転生前「マジェス・ドレアム」(ランクＳＳ)にも適用`;
-  } else if (monsterName === "殺りくの神ダークドレアム") {
-    div.innerHTML = `殺りくの神ダークドレアム
-
-■特性
-
-・AI3回行動
-
-・魔神のチカラ
-秘めたる+MP回復
-
-・無常の衣
-
-・殺りくの化身
-自分の攻撃時 相手の防御力を半分にして計算する つねにマインドバリア・自然治癒
-
-・悪夢の覚醒
-未覚醒の状態で自分が累計ダメージ3000以上与えると行動後に覚醒する
-覚醒時 3000を超えて与えたダメージぶんの全属性シールドを得る
-
-・無に帰すチカラ
-斬撃 呪文 息攻撃を受けるたび そのラウンドの間 受けた種別に対する無効状態になる
-
-
-■特性 (覚醒)
-
-・斬撃ブレイク
-
-・強者の猶予
-覚醒した次のラウンドの最後に 敵全体の状態変化を解除して 元の姿に戻る
-その際 全属性シールドが壊れていなければ 敵全体の魔王・超魔王を耐性を無視して即死させる
-
-・孤高の覇者
-みがわりの対象にならない アストロン・ゴールドアストロン状態にならない
-
-
-■耐性
-
-メラ  ：無効
-ヒャド：半減
-ギラ  ：無効
-バギ  ：半減
-イオ  ：普通
-デイン：無効
-ドルマ：無効
-毒    ：普通
-眠り  ：無効
-混乱  ：無効
-マヒ  ：無効
-ザキ  ：無効
-マヌーサ：無効
-マホトーン：普通
-息封じ：普通`;
-  } else {
-    return;
-  }
-  // 説明文が存在する場合に表示処理
-  document.body.classList.add("noScroll");
-  document.getElementById("monsterDescriptionOverlay").style.visibility = "visible";
-  document.getElementById("monsterDescriptionPopupWindow").style.opacity = "1";
-});
-
-// まわりクリックで閉じる
-document.getElementById("monsterDescriptionOverlay").addEventListener("click", function () {
-  document.body.classList.remove("noScroll");
-  document.getElementById("monsterDescriptionOverlay").style.visibility = "hidden";
-  document.getElementById("monsterDescriptionPopupWindow").style.opacity = "0";
-});
-
-// gameRule設定 popupを表示
-document.getElementById("decideGameRuleButton").addEventListener("click", function () {
-  document.body.classList.add("noScroll");
-  document.getElementById("gameRuleOverlay").style.visibility = "visible";
-  document.getElementById("gameRulePopupWindow").style.opacity = "1";
-});
-
-// gameRuleを閉じる 例外的にoverlayクリックではない
-document.getElementById("gameRuleBg_gray").addEventListener("click", function () {
-  document.body.classList.remove("noScroll");
-  document.getElementById("gameRuleOverlay").style.visibility = "hidden";
-  document.getElementById("gameRulePopupWindow").style.opacity = "0";
-});
-
-// gameRuleを閉じるbtn
-document.getElementById("closeGameRuleButton").addEventListener("click", function () {
-  document.body.classList.remove("noScroll");
-  document.getElementById("gameRuleOverlay").style.visibility = "hidden";
-  document.getElementById("gameRulePopupWindow").style.opacity = "0";
-});
-
-// ドレアム変身解除判定
-async function releaseDreamTransformation() {
-  for (const monster of turnOrder) {
-    // ターン超過時も解除処理
-    if (monster.name !== "殺りくの神ダークドレアム" || monster.flags.isDead || !monster.flags.hasTransformed || monster.flags.releaseDreamTransformationTurn > fieldState.turnNum) {
-      continue;
-    }
-    // 各種初期化
-    displayMessage(`${monster.name}は`, `もとの姿に戻った！`);
-    col(`${monster.name}はもとの姿に戻った！`);
-    delete monster.flags.hasTransformed;
-    monster.iconSrc = `images/icons/${monster.id}.jpeg`;
-    updateBattleIcons(monster);
-    monster.flags.damageDealt = 0;
-    monster.skill[0] = "滅びの妙技";
-    delete monster.buffs.slashBreak;
-    delete monster.buffs.demonKingBarrier;
-    delete monster.buffs.nonElementalResistance;
-    delete monster.buffs.substituteSeal;
-    delete monster.buffs.stoneBarrier;
-    if (monster.buffs.protection && monster.buffs.protection.divineDispellable && monster.buffs.protection.strength === 0.5) {
-      delete monster.buffs.protection;
-    }
-    updateMonsterBuffsDisplay(monster);
-    await sleep(400);
-
-    // いては処理 一度死亡すると姿は戻るがいてはは発動しない
-    const executingSkill = findSkillByName("いてつくはどう");
-    displaySkillExecutionMessage(monster, executingSkill);
-    await executeSkill(monster, executingSkill, null, true, true); // 状態異常check無視 封じcheck無視
-
-    // 全属性シールド残留時の即死処理 (死亡で解除されるため生存時限定)
-    if (monster.buffs.elementalShield && monster.buffs.elementalShield.targetElement === "all") {
-      delete monster.buffs.elementalShield;
-      await sleep(300);
-      for (const zakiTarget of monster.enemies) {
-        if (zakiTarget.name !== "殺りくの神ダークドレアム" && !zakiTarget.flags.isDead && !zakiTarget.flags.isZombie && (zakiTarget.race.includes("超魔王") || zakiTarget.subRace.includes("魔王"))) {
-          handleDeath(zakiTarget, false, true, null, true); // isCountDownをtrue
-          displayMessage(`${zakiTarget.name}の`, "いきのねをとめた!!");
-          await checkRecentlyKilledFlagForPoison(zakiTarget);
-        }
-      }
-      updateMonsterBuffsDisplay(monster);
-    }
-    await sleep(300);
-  }
-}
