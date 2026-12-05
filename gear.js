@@ -597,126 +597,141 @@ const gear = [
 ];
 
 const gearAbilities = {
-  waveNail: {
-    initialAbilities: async function (skillUser) {
-      skillUser.skill[3] = "プチ神のはどう";
+  waveNail: [
+    {
+      name: "プチ神のはどう",
+      timing: "initial",
+      act: async function (skillUser) {
+        skillUser.skill[3] = "プチ神のはどう";
+      },
     },
-  },
-  rotoSword: {
-    initialAbilities: async function (skillUser) {
-      if (!skillUser.abilities.reviveAct) {
-        applyBuff(skillUser, { autoRevive: { keepOnDeath: true, unDispellable: true, strength: 0.05, act: "ロトの加護", iconSrc: "autoRevivedivineDispellable" } });
-        skillUser.abilities.reviveAct = async function (monster, buffName) {
-          if (buffName === "ロトの加護") {
+  ],
+  rotoSword: [
+    {
+      name: "ロトの加護付与",
+      timing: "initial",
+      grantAbility: {
+        targetScope: "self",
+        deduplicateBy: "timing",
+        buff: { autoRevive: { keepOnDeath: true, unDispellable: true, strength: 0.05, act: "ロトの加護", iconSrc: "autoRevivedivineDispellable" } },
+        ability: {
+          name: "ロトの加護",
+          timing: "revive",
+          triggerName: "ロトの加護",
+          act: async function (monster) {
             applyBuff(monster, { baiki: { strength: 1 }, defUp: { strength: 1 }, spdUp: { strength: 1 }, intUp: { strength: 1 } });
-          }
-        };
-      }
-    },
-  },
-  clownHat: {
-    initialAbilities: async function (skillUser) {
-      // 装備で上書き
-      skillUser.abilities.counterAbilities = [
-        {
-          name: "帽子反撃",
-          message: function (skillUser) {
-            displayMessage("そうびの特性が 発動！");
-          },
-          act: async function (skillUser, counterTarget) {
-            await executeWave(skillUser);
-            await executeWave(counterTarget);
           },
         },
-      ];
+      },
     },
-  },
-  ioCounter: {
-    initialAbilities: async function (skillUser) {
-      // 装備で上書き
-      skillUser.abilities.counterAbilities = [
-        {
-          name: "グレイトアックス反撃",
-          message: function (skillUser) {
-            displayMessage(`${skillUser.name}の 反撃！`);
-          },
-          act: async function (skillUser, counterTarget) {
-            await executeSkill(skillUser, findSkillByName("グレイトアックス反撃"), counterTarget, true, false); // 状態異常check無視 封じcheck有効
-          },
-        },
-      ];
+  ],
+  clownHat: [
+    {
+      name: "帽子反撃",
+      timing: "counter",
+      message: function () {
+        displayMessage("そうびの特性が 発動！");
+      },
+      act: async function (skillUser, counterTarget) {
+        await executeWave(skillUser);
+        await executeWave(counterTarget);
+      },
     },
-  },
-  pharaohBracelet: {
-    initialAbilities: async function (skillUser) {
-      if (skillUser.race.includes("ゾンビ")) {
-        skillUser.buffs.pharaohPower = { keepOnDeath: true }; //直接挿入
+  ],
+  ioCounter: [
+    {
+      name: "グレイトアックス反撃",
+      timing: "counter",
+      message: function (skillUser) {
+        displayMessage(`${skillUser.name}の 反撃！`);
+      },
+      act: async function (skillUser, counterTarget) {
+        await executeSkill(skillUser, findSkillByName("グレイトアックス反撃"), counterTarget, true, false); // 状態異常check無視 封じcheck有効
+      },
+    },
+  ],
+  pharaohBracelet: [
+    {
+      name: "ファラオの腕輪",
+      timing: "initial",
+      unavailableIf: (skillUser) => !skillUser.race.includes("ゾンビ"),
+      act: async function (skillUser) {
+        skillUser.buffs.pharaohPower = { keepOnDeath: true }; // 直接挿入
         skillUser.attribute.additionalEvenTurnBuffs = {
           ...skillUser.attribute.additionalEvenTurnBuffs,
           baiki: { strength: 1 },
           spdUp: { strength: 1 },
           intUp: { strength: 1 },
         };
-      }
+      },
     },
-  },
-  pharaohBelt: {
-    initialAbilities: async function (skillUser) {
-      skillUser.buffs.pharaohPower = { keepOnDeath: true }; //直接挿入
-      skillUser.attribute.additionalEvenTurnBuffs = {
-        ...skillUser.attribute.additionalEvenTurnBuffs,
-        baiki: { strength: 1 },
-        spdUp: { strength: 1 },
-        intUp: { strength: 1 },
-      };
+  ],
+  pharaohBelt: [
+    {
+      name: "ファラオのベルト",
+      timing: "initial",
+      act: async function (skillUser) {
+        skillUser.buffs.pharaohPower = { keepOnDeath: true }; // 直接挿入
+        skillUser.attribute.additionalEvenTurnBuffs = {
+          ...skillUser.attribute.additionalEvenTurnBuffs,
+          baiki: { strength: 1 },
+          spdUp: { strength: 1 },
+          intUp: { strength: 1 },
+        };
+      },
     },
-  },
-  familyNailRadiantWave: {
-    // 直接挿入で良いのか 存在しない場合生成
-    initialAbilities: async function (skillUser) {
-      if (!skillUser.abilities.supportAbilities.evenTurnAbilities) {
-        skillUser.abilities.supportAbilities.evenTurnAbilities = [];
-      }
-      skillUser.abilities.supportAbilities.evenTurnAbilities.push({
-        name: "光の洗礼",
-        message: function (skillUser) {
-          displayMessage("そうびの特性により", "光の洗礼 が発動！");
-        },
-        act: async function (skillUser) {
-          await executeRadiantWave(skillUser, false, true); // マソも解除
-        },
-      });
+  ],
+  familyNailRadiantWave: [
+    {
+      name: "光の洗礼",
+      timing: "support",
+      turnType: "even",
+      message: function () {
+        displayMessage("そうびの特性により", "光の洗礼 が発動！");
+      },
+      act: async function (skillUser) {
+        await executeRadiantWave(skillUser, false, true); // マソも解除
+      },
     },
-  },
-  silverFeather: {
-    initialAbilities: async function (skillUser) {
-      if (!skillUser.abilities.supportAbilities[3]) {
-        skillUser.abilities.supportAbilities[3] = [];
-      }
-      skillUser.abilities.supportAbilities[3].push({
-        name: "シルバーフェザー",
-        message: function (skillUser) {
-          displayMessage("そうびの特性が発動！");
-        },
-        act: async function (skillUser) {
-          applyHeal(skillUser, 60, true);
-        },
-      });
+  ],
+  silverFeather: [
+    {
+      name: "シルバーフェザー",
+      timing: "support",
+      turns: [3],
+      message: function () {
+        displayMessage("そうびの特性が発動！");
+      },
+      act: async function (skillUser) {
+        applyHeal(skillUser, 60, true);
+      },
     },
-  },
-  sandals: {
-    initialAbilities: async function (skillUser) {
-      skillUser.attribute.additionalPermanentBuffs.dodgeBuff = { strength: 1, probability: 0.05, noMissDisplay: true };
+  ],
+  sandals: [
+    {
+      name: "りせいのサンダル",
+      timing: "initial",
+      act: async function (skillUser) {
+        skillUser.attribute.additionalPermanentBuffs.dodgeBuff = { strength: 1, probability: 0.05, noMissDisplay: true };
+      },
     },
-  },
-  clubOrb: {
-    initialAbilities: async function (skillUser) {
-      skillUser.attribute.additionalPermanentBuffs.martialBarrier = { strength: 1, probability: 0.25, noMissDisplay: true };
+  ],
+  clubOrb: [
+    {
+      name: "クラブオーブ",
+      timing: "initial",
+      act: async function (skillUser) {
+        skillUser.attribute.additionalPermanentBuffs.martialBarrier = { strength: 1, probability: 0.25, noMissDisplay: true };
+      },
     },
-  },
-  heartOrb: {
-    initialAbilities: async function (skillUser) {
-      skillUser.attribute.additionalPermanentBuffs.autoRevive = { keepOnDeath: true, strength: 0.5, probability: 0.1, noMissDisplay: true };
+  ],
+  heartOrb: [
+    {
+      name: "ハートのオーブ",
+      timing: "initial",
+      act: async function (skillUser) {
+        skillUser.attribute.additionalPermanentBuffs.autoRevive = { keepOnDeath: true, strength: 0.5, probability: 0.1, noMissDisplay: true };
+      },
     },
-  },
+  ],
 };

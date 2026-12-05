@@ -145,7 +145,7 @@
  * @property {BaseBuffEffect} [reviveBlockBarrier]
  * @property {BaseBuffEffect} [criticalGuard]
  * @property {BaseBuffEffect} [alwaysCrit]
- * @property {BaseBuffEffect} [counterAttack]
+ * @property {BaseBuffEffect & { counterId?: string }} [counterAttack]
  * @property {BaseBuffEffect & { strength?: number, dispellableByAbnormality?: boolean, skipReflectionEffect?: boolean, isKanta?: boolean, name?: string }} [slashReflection]
  * @property {BaseBuffEffect & { strength?: number, dispellableByAbnormality?: boolean, skipReflectionEffect?: boolean, isKanta?: boolean }} [spellReflection]
  * @property {BaseBuffEffect & { strength?: number, dispellableByAbnormality?: boolean, skipReflectionEffect?: boolean }} [breathReflection]
@@ -274,7 +274,7 @@
  * @property {boolean} [isOneTimeUse] - 戦闘中1回のみ使用可能
  * @property {boolean} [isHealSkill] - 回復スキルフラグ
  * @property {boolean} [isAscensionSkill] - 昇天スキルフラグ
- * @property {boolean} [skipDeathCheck] - 死亡状態でも常に実行（skipThisTurn(リザオ蘇生時等)でも発動）
+ * @property {boolean} [skipDeathCheck] - 死亡状態でも常に実行（skipThisTurn(リザオ蘇生時等)でも発動） ダメージありは戦闘終了直後でも実行
  * @property {boolean} [isCounterSkill] - カウンタースキルフラグ（skipThisTurn(リザオ蘇生時等)でも発動するが、死亡状態（flag.isDead）では実行しない）
  * @property {boolean} [skipSkillSealCheck] - 体技封じ・息封じ等の封じ無視（教団の光 勇者の家庭教師）
  * @property {string} [followingSkill] - 後続スキル名
@@ -1148,6 +1148,7 @@ const skill = [
     MPcost: 108,
     ignoreProtection: true,
     ignoreGuard: true,
+    critRate: 0,
   },
   {
     name: "しのルーレット",
@@ -1162,25 +1163,10 @@ const skill = [
     ignoreSubstitute: true,
     ignoreReflection: true,
     ignoreTypeEvasion: true,
-    act: function (skillUser, skillTarget) {
+    act: function (skillUser) {
       applyBuff(skillUser, { deathRoulette: { unDispellable: true, durationPolicy: "roundLimited", duration: 2 } });
-      skillUser.abilities.attackAbilities.nextTurnAbilities.push({
-        name: "しのルーレット",
-        message: function (skillUser) {
-          displayMessage("しのルーレットの 効果が発動！");
-        },
-        unavailableIf: (skillUser) => skillUser.buffs.martialSeal || !skillUser.buffs.deathRoulette,
-        act: async function (skillUser) {
-          const aliveEnemies = skillUser.enemies.filter((monster) => !monster.flags.isDead);
-          if (aliveEnemies.length > 0) {
-            const zakiTarget = aliveEnemies[Math.floor(Math.random() * aliveEnemies.length)];
-            if (!zakiTarget.flags.isZombie) {
-              handleDeath(zakiTarget, false, true, null, true); // isCountDownをtrue
-              displayMessage(`${zakiTarget.name}の`, "いきのねをとめた!!");
-              await checkRecentlyKilledFlagForPoison(zakiTarget);
-            }
-          }
-        },
+      grantAbility(skillUser, grantedAbilities.deathRouletteTrigger, {
+        overrides: { turns: [fieldState.turnNum + 1] },
       });
     },
   },
@@ -1230,6 +1216,7 @@ const skill = [
     hitCount: 5,
     MPcost: 70,
     ignoreReflection: true,
+    critRate: 0,
   },
   {
     name: "ホーリー",
@@ -1609,20 +1596,9 @@ const skill = [
     order: "preemptive",
     preemptiveGroup: 5,
     MPcost: 22,
-    appliedEffect: { counterAttack: { keepOnDeath: true, divineDispellable: true } },
+    appliedEffect: { counterAttack: { keepOnDeath: true, divineDispellable: true, counterId: "meiouCounter" } },
     act: function (skillUser, skillTarget) {
-      skillUser.abilities.additionalCounterAbilities = [
-        {
-          name: "冥王の構え反撃状態",
-          message: function (skillUser) {
-            displayMessage(`${skillUser.name}の 反撃！`);
-          },
-          unavailableIf: (skillUser) => !skillUser.buffs.counterAttack,
-          act: async function (skillUser, counterTarget) {
-            await executeSkill(skillUser, findSkillByName("冥王の構え反撃"), counterTarget);
-          },
-        },
-      ];
+      grantSkillCounterAbility(skillUser, grantedAbilities.meiouCounter);
     },
   },
   {
@@ -2194,11 +2170,9 @@ const skill = [
       danceEvasion: { unDispellable: true, duration: 1 },
       damageLimit: { unDispellable: true, strength: 250, duration: 1 },
     },
-    act: function (skillUser, skillTarget) {
-      skillUser.abilities.supportAbilities.nextTurnAbilities.push({
-        act: function (skillUser) {
-          applyBuff(skillUser, { powerCharge: { strength: 1.5 }, manaBoost: { strength: 1.5 }, breathCharge: { strength: 1.5 } });
-        },
+    act: function (skillUser) {
+      grantAbility(skillUser, grantedAbilities.kyukyokuDamageBoost, {
+        overrides: { turns: [fieldState.turnNum + 1] },
       });
     },
     transformTo: "究極の絶技",
@@ -2500,20 +2474,9 @@ const skill = [
     order: "preemptive",
     preemptiveGroup: 5,
     MPcost: 59,
-    appliedEffect: { protection: { divineDispellable: true, strength: 0.5, duration: 3 }, counterAttack: { divineDispellable: true } },
+    appliedEffect: { protection: { divineDispellable: true, strength: 0.5, duration: 3 }, counterAttack: { divineDispellable: true, counterId: "revengeArtsCounter" } },
     act: function (skillUser, skillTarget) {
-      skillUser.abilities.additionalCounterAbilities = [
-        {
-          name: "リベンジアーツ反撃状態",
-          message: function (skillUser) {
-            displayMessage(`${skillUser.name}の 反撃！`);
-          },
-          unavailableIf: (skillUser) => !skillUser.buffs.counterAttack,
-          act: async function (skillUser, counterTarget) {
-            await executeSkill(skillUser, findSkillByName("リベンジアーツ反撃"), counterTarget);
-          },
-        },
-      ];
+      grantSkillCounterAbility(skillUser, grantedAbilities.revengeArtsCounter);
     },
   },
   {
@@ -2778,6 +2741,7 @@ const skill = [
     targetTeam: "enemy",
     MPcost: 55,
     ignoreProtection: true,
+    critRate: 0,
   },
   {
     name: "爆炎の流星",
@@ -2916,22 +2880,11 @@ const skill = [
     isOneTimeUse: true,
     appliedEffect: {
       isUnbreakable: { keepOnDeath: true, left: 1, name: "不屈の闘志" },
-      counterAttack: { divineDispellable: true }, //死亡時解除
+      counterAttack: { divineDispellable: true, counterId: "mutojinCounter" },
       aiExtraAttacks: { keepOnDeath: true, strength: 1 },
     },
     act: function (skillUser, skillTarget) {
-      skillUser.abilities.additionalCounterAbilities = [
-        {
-          name: "無刀陣反撃状態",
-          message: function (skillUser) {
-            displayMessage(`${skillUser.name}の 反撃！`);
-          },
-          unavailableIf: (skillUser) => !skillUser.buffs.counterAttack,
-          act: async function (skillUser, counterTarget) {
-            await executeSkill(skillUser, findSkillByName("アバンストラッシュ反撃"), counterTarget);
-          },
-        },
-      ];
+      grantSkillCounterAbility(skillUser, grantedAbilities.mutojinCounter);
     },
   },
   {
@@ -3412,23 +3365,9 @@ const skill = [
     preemptiveGroup: 5,
     isOneTimeUse: true,
     MPcost: 82,
-    appliedEffect: { damageLimit: { unDispellable: true, strength: 75, duration: 1 }, counterAttack: { keepOnDeath: true, unDispellable: true } },
+    appliedEffect: { damageLimit: { unDispellable: true, strength: 75, duration: 1 }, counterAttack: { keepOnDeath: true, unDispellable: true, counterId: "gokutenchiCounter" } },
     act: function (skillUser, skillTarget) {
-      skillUser.abilities.additionalCounterAbilities = [
-        {
-          name: "極・天地魔闘の構え反撃状態",
-          message: function (skillUser) {
-            displayMessage(`${skillUser.name}は`, `真・カラミティエンドを はなった！`);
-          },
-          unavailableIf: (skillUser) => !skillUser.buffs.counterAttack || skillUser.buffs.slashSeal || skillUser.buffs.spellSeal,
-          act: async function (skillUser, counterTarget) {
-            delete skillUser.buffs.counterAttack;
-            await executeSkill(skillUser, findSkillByName("真・カラミティエンド"), counterTarget);
-            await sleep(200);
-            await executeSkill(skillUser, findSkillByName("真・カイザーフェニックス反撃用みがわり無視"), counterTarget);
-          },
-        },
-      ];
+      grantSkillCounterAbility(skillUser, grantedAbilities.gokutenchiCounter);
     },
   },
   {
@@ -4084,7 +4023,7 @@ const skill = [
     MPcost: 0,
     reviveParams: {
       hpRate: 1,
-      appliedBuff: { continuousMPHealing: { removeAtTurnStart: true, duration: 3 } },
+      appliedBuff: { continuousMPHealing: { durationPolicy: "roundLimited", duration: 3 } },
     },
   },
   {
@@ -4608,11 +4547,9 @@ const skill = [
       slashReflection: { strength: 2, duration: 4, unDispellable: true, durationPolicy: "roundLimited" },
       spellReflection: { strength: 2, duration: 4, unDispellable: true, durationPolicy: "roundLimited" }, // 呪文予測、封印で解除不可
     },
-    act: function (skillUser, skillTarget) {
-      skillUser.abilities.supportAbilities.nextTurnAbilities.push({
-        act: function (skillUser) {
-          applyBuff(skillUser, { preemptiveAction: {} });
-        },
+    act: function (skillUser) {
+      grantAbility(skillUser, grantedAbilities.kanzenKakuseiPreemptive, {
+        overrides: { turns: [fieldState.turnNum + 1] },
       });
     },
     description1: "【戦闘中1回】【先制】4ターンの間",
@@ -4730,6 +4667,7 @@ const skill = [
     targetTeam: "enemy",
     hitCount: 6,
     MPcost: 85,
+    critRate: 0,
     appliedEffect: { confused: { probability: 0.55 }, countDown: { count: 2, probability: 0.48 } },
   },
   {
@@ -4761,6 +4699,7 @@ const skill = [
     targetTeam: "enemy",
     hitCount: 5,
     MPcost: 80,
+    critRate: 0,
   },
   {
     name: "絶対零度",
@@ -4854,13 +4793,9 @@ const skill = [
     preemptiveGroup: 5,
     isOneTimeUse: true,
     appliedEffect: { stoned: { duration: 1 } },
-    act: function (skillUser, skillTarget) {
-      skillUser.abilities.attackAbilities.nextTurnAbilities.push({
-        act: async function (skillUser) {
-          displayMessage(`${skillUser.name}は 全身から`, `いてつくはどうを はなった！`);
-          await sleep(100);
-          await executeSkill(skillUser, findSkillByName("いてつくはどう"), null, true, true); // 状態異常check無視 封じcheck無視
-        },
+    act: function (skillUser) {
+      grantAbility(skillUser, grantedAbilities.astronZeroWave, {
+        overrides: { turns: [fieldState.turnNum + 1] },
       });
     },
   },
@@ -5144,14 +5079,12 @@ const skill = [
     order: "preemptive",
     preemptiveGroup: 1,
     isOneTimeUse: true,
-    act: function (skillUser, skillTarget) {
+    act: function (skillUser) {
       if (hasEnoughMonstersOfType(skillUser.allies, "悪魔", 5)) {
         for (const monster of skillUser.allies) {
           if (monster.race.includes("悪魔")) {
-            monster.abilities.supportAbilities.nextTurnAbilities.push({
-              act: function (skillUser) {
-                applyBuff(skillUser, { powerCharge: { strength: 3 }, manaBoost: { strength: 3 }, anchorAction: {} });
-              },
+            grantAbility(monster, grantedAbilities.jadoKakuseiBuff, {
+              overrides: { turns: [fieldState.turnNum + 1] },
             });
           }
         }
@@ -5559,6 +5492,7 @@ const skill = [
     targetTeam: "enemy",
     hitCount: 5,
     MPcost: 65,
+    critRate: 0,
     appliedEffect: { spellBarrier: { strength: -1, probability: 0.22 } },
   },
   {
@@ -5860,6 +5794,7 @@ const skill = [
     targetTeam: "enemy",
     hitCount: 5,
     MPcost: 72,
+    critRate: 0,
     appliedEffect: { asleep: { probability: 0.53 } },
   },
   {
@@ -6306,29 +6241,13 @@ const skill = [
       // 次ターン最初のattackAbility時点まで所持していれば みがわり・行動停止を実行 石化 死亡 亡者化で解除 現状重ねがけによる毎ターン強制みがわりが可能
       applyBuff(skillTarget, { boogieCurse: { dispellableByRadiantWave: true, duration: 2, durationPolicy: "roundLimited", iconSrc: "willSubstitute" } });
       await sleep(130);
-      // ひれつ・支配を既に予約している場合は重複付与しない
-      if (skillTarget.abilities.attackAbilities.nextTurnAbilities.some((ability) => ability.name === "ひれつなさくせんみがわり実行" || ability.name === "しはいのさくせんみがわり実行")) return;
-      displayMessage(`${skillTarget.name}は`, "次のラウンドで 敵の みがわりになる！");
-      skillTarget.abilities.attackAbilities.nextTurnAbilities.push({
-        name: "ひれつなさくせんみがわり実行",
-        disableMessage: true,
-        unavailableIf: (skillUser) => !skillUser.buffs.boogieCurse,
-        act: async function (skillUser) {
-          delete skillUser.buffs.boogieCurse;
-          const aliveEnemies = skillUser.enemies.filter((monster) => !monster.flags.isDead);
-          // 状態異常でない場合のみみがわり実行
-          if (!hasAbnormality(skillUser) && aliveEnemies.length > 0) {
-            const randomTarget = aliveEnemies[Math.floor(Math.random() * aliveEnemies.length)];
-            displayMessage(`${skillUser.name}は`, "敵の みがわりに なった！");
-            await sleep(200);
-            applySubstitute(skillUser, randomTarget, false, false, true); // isBoogie(光の波動解除フラグ)をtrueで送る
-          } else {
-            displayMiss(skillUser);
-          }
-          // みがわり実行の成否やみがわり先被りによる失敗にかかわらず行動停止を付与 hasAbnormalityに引っかからないようにみがわり判定後に付与
-          applyBuff(skillUser, { boogieCurseSubstituting: { dispellableByRadiantWave: true, duration: 1, durationPolicy: "roundLimited" } });
-        },
+      if (hasDuplicateAbility(skillTarget, grantedAbilities.shihaiSubstitute)) return;
+      const granted = grantAbility(skillTarget, grantedAbilities.hiretsuSubstitute, {
+        overrides: { turns: [fieldState.turnNum + 1] },
       });
+      if (granted) {
+        displayMessage(`${skillTarget.name}は`, "次のラウンドで 敵の みがわりになる！");
+      }
     },
   },
   {
@@ -6959,11 +6878,9 @@ const skill = [
     requireTargetRace: true,
     MPcost: 32,
     appliedEffect: { autoRevive: { keepOnDeath: true, divineDispellable: true, strength: 1 }, willSubstitute: { keepOnDeath: true, duration: 2, durationPolicy: "roundLimited" } },
-    act: async function (skillUser, skillTarget) {
-      skillTarget.abilities.supportAbilities.nextTurnAbilities.push({
-        act: async function (skillUser) {
-          await executeSkill(skillUser, findSkillByName("特性発動用におうだち"), null, false, true); // 状態異常check有効? 封じcheck無視
-        },
+    act: function (skillUser, skillTarget) {
+      grantAbility(skillTarget, grantedAbilities.defenseOrderSubstitute, {
+        overrides: { turns: [fieldState.turnNum + 1] },
       });
     },
   },
@@ -6981,6 +6898,7 @@ const skill = [
     targetTeam: "enemy",
     MPcost: 150,
     order: "anchor",
+    critRate: 0,
     damageMultiplier: function (skillUser, skillTarget, isReflection) {
       if (hasEnoughMonstersOfType(skillUser.allies, "物質", 5)) {
         return 1.5; //todo: 反射時に1.5にならない
@@ -7243,6 +7161,7 @@ const skill = [
     targetTeam: "enemy",
     MPcost: 114,
     ignoreReflection: true,
+    critRate: 0,
     damageMultiplier: function (skillUser, skillTarget, isReflection) {
       if (!skillUser.buffs.dodgeBuff || skillUser.buffs.dodgeBuff.strength !== 1) {
         return 3;
@@ -7340,19 +7259,9 @@ const skill = [
     MPcost: 18,
     isOneTimeUse: true,
     appliedEffect: { traumaTrap: { keepOnDeath: true, duration: 1, durationPolicy: "roundLimited", iconSrc: "deathAbility" } },
-    act: async function (skillUser, skillTarget) {
+    act: async function (skillUser) {
       displayMessage(`${skillUser.name}は`, "みがまえた！");
-      skillUser.abilities.additionalDeathAbilities.push({
-        name: "トラウマトラップ爆発",
-        message: function (skillUser) {
-          displayMessage(`${skillUser.name} がチカラつき`, "トラウマトラップ の効果が発動！");
-        },
-        unavailableIf: (skillUser) => !skillUser.buffs.traumaTrap,
-        isOneTimeUse: true,
-        act: async function (skillUser) {
-          await executeSkill(skillUser, findSkillByName("トラウマトラップ爆発"), null, true, true); // 一応状態異常・封じ両方無視
-        },
-      });
+      grantAbility(skillUser, grantedAbilities.traumaTrapExplosion);
     },
   },
   {
@@ -7601,6 +7510,7 @@ const skill = [
     hitCount: 3,
     maxHitCount: 4,
     MPcost: 38,
+    critRate: 0,
     appliedEffect: { spellBarrier: { strength: -1 }, baiki: { strength: -1, probability: 0.45 }, intUp: { strength: -1, probability: 0.45 } }, // 確率は適当
   },
   {
@@ -7618,6 +7528,7 @@ const skill = [
     hitCount: 3,
     maxHitCount: 4,
     MPcost: 38,
+    critRate: 0,
     appliedEffect: { spellBarrier: { strength: -1 }, baiki: { strength: -1, probability: 0.45 }, intUp: { strength: -1, probability: 0.45 } }, // 確率は適当
   },
   {
@@ -8180,6 +8091,7 @@ const skill = [
     MPcost: 53,
     order: "preemptive",
     preemptiveGroup: 8,
+    critRate: 0,
     appliedEffect: { manaReduction: { strength: 0.5, duration: 2 } },
     afterEffects: {
       self: { dodgeBuff: { strength: 0.5 } },
@@ -8225,6 +8137,7 @@ const skill = [
     targetTeam: "enemy",
     hitCount: 5,
     MPcost: 65,
+    critRate: 0,
     appliedEffect: { spellBarrier: { strength: -1, probability: 0.25 } },
   },
   {
@@ -8870,6 +8783,7 @@ const skill = [
     targetTeam: "enemy",
     hitCount: 5,
     MPcost: 75,
+    critRate: 0,
     appliedEffect: { fear: { probability: 0.36 } },
   },
   {
@@ -10536,6 +10450,7 @@ const skill = [
     MPcost: 58,
     order: "preemptive",
     preemptiveGroup: 8,
+    critRate: 0,
     appliedEffect: { manaReduction: { strength: 0.5, duration: 2 } },
   },
   {
@@ -10552,6 +10467,7 @@ const skill = [
     targetType: "all",
     targetTeam: "enemy",
     MPcost: 101,
+    critRate: 0,
   },
   {
     name: "混沌の爆炎",
@@ -10628,6 +10544,7 @@ const skill = [
     targetTeam: "enemy",
     hitCount: 5,
     MPcost: 78,
+    critRate: 0,
     appliedEffect: { spellBarrier: { strength: -1 } },
   },
   {

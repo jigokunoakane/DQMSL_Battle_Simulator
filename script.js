@@ -65,8 +65,6 @@ const ELEMENTS = [
   { id: "dark", name: "ドルマ" },
 ];
 
-const DEATH_DAMAGE_SKILLS = ["起爆装置", "トラウマトラップ爆発"];
-
 const ABNORMALITY_MESSAGES = {
   stoned: "鉄のようになり みがまえている！",
   paralyzed: "からだがしびれて動けない！",
@@ -2046,7 +2044,7 @@ document.getElementById("commandAIBtn").addEventListener("click", function () {
   // index最大4まで連続処理
   while (tempSelectingMonsterIndex < parties[currentTeamIndex].length) {
     const skillUser = parties[currentTeamIndex][tempSelectingMonsterIndex];
-    if (!isDead(skillUser) && !skillUser.flags.isZombie && !hasAbnormality(skillUser)) {
+    if (isActionable(skillUser)) {
       // コマンド可能な場合、AI指定して、現在選択中のindexを更新
       skillUser.commandInput = "normalAICommand";
       currentMonsterIndex = tempSelectingMonsterIndex;
@@ -2139,11 +2137,7 @@ document.getElementById("commandBackBtn").addEventListener("click", function () 
   // 現在選択中のモンスターより前に行動可能なモンスターがいるか確認
   let previousActionableMonsterIndex = currentMonsterIndex - 1;
   while (previousActionableMonsterIndex >= 0) {
-    if (
-      !isDead(parties[currentTeamIndex][previousActionableMonsterIndex]) &&
-      !parties[currentTeamIndex][previousActionableMonsterIndex].flags.isZombie &&
-      !hasAbnormality(parties[currentTeamIndex][previousActionableMonsterIndex])
-    ) {
+    if (isActionable(parties[currentTeamIndex][previousActionableMonsterIndex])) {
       // 行動可能なモンスターが見つかった場合、そのモンスターを選択
       currentMonsterIndex = previousActionableMonsterIndex;
       adjustMonsterIconStickOut();
@@ -2218,10 +2212,7 @@ document.getElementById("askFinishCommandBtnNo").addEventListener("click", funct
 
   // 最後尾の行動可能なモンスターのインデックスを取得
   currentMonsterIndex = parties[currentTeamIndex].length - 1;
-  while (
-    currentMonsterIndex >= 0 &&
-    (isDead(parties[currentTeamIndex][currentMonsterIndex]) || parties[currentTeamIndex][currentMonsterIndex].flags.isZombie || hasAbnormality(parties[currentTeamIndex][currentMonsterIndex]))
-  ) {
+  while (currentMonsterIndex >= 0 && !isActionable(parties[currentTeamIndex][currentMonsterIndex])) {
     currentMonsterIndex--;
   }
 
@@ -2570,6 +2561,343 @@ function hasAbnormalityOfAINormalAttack(monster) {
 }
 
 // ==========================================
+// MARK: 特性管理・実行
+// ==========================================
+
+const ABILITY_TIMING_CONFIG = {
+  initial: {
+    allowWhenDead: true,
+    skipMessage: true,
+    preSleep: 0,
+    postMessageSleep: 0,
+    postActSleep: 0,
+    endSleep: 0,
+  },
+  initialAttack: {
+    allowWhenDead: true,
+    preSleep: 300,
+    postMessageSleep: 300,
+    postActSleep: 0,
+    endSleep: 0,
+  },
+  turnStart: {
+    preSleep: 300,
+    postMessageSleep: 300,
+    postActSleep: 0,
+    endSleep: 150,
+  },
+  support: {
+    checkTurnFilter: true,
+    preSleep: 300,
+    postMessageSleep: 300,
+    postActSleep: 0,
+    endSleep: 150,
+  },
+  attack: {
+    checkTurnFilter: true,
+    skipWhenStoned: true,
+    preSleep: 300,
+    postMessageSleep: 300,
+    postActSleep: 0,
+    endSleep: 150,
+  },
+  afterAction: {
+    allowWhenZombie: true,
+    preSleep: 300,
+    postMessageSleep: 300,
+    postActSleep: 200,
+    endSleep: 0,
+  },
+  afterActionHeal: {
+    allowWhenZombie: true,
+    skipMessage: true,
+    preSleep: 200,
+    postMessageSleep: 0,
+    postActSleep: 200,
+    endSleep: 0,
+  },
+  counter: {
+    initialSleep: 300,
+    preSleep: 300,
+    postMessageSleep: 300,
+    postActSleep: 200,
+    endSleep: 0,
+    maxExecutions: 1,
+  },
+  death: {
+    allowWhenDead: true,
+    allowWhenZombie: true,
+    preSleep: 500,
+    postMessageSleep: 300,
+    postActSleep: 200,
+    endSleep: 150,
+  },
+  following: {
+    allowWhenZombie: true,
+    skipMessage: true,
+    preSleep: 0,
+    postMessageSleep: 0,
+    postActSleep: 0,
+    endSleep: 0,
+  },
+  revive: {
+    allowWhenDead: true,
+    skipMessage: true,
+    preSleep: 0,
+    postMessageSleep: 0,
+    postActSleep: 0,
+    endSleep: 0,
+  },
+  zombify: {
+    allowWhenZombie: true,
+    skipMessage: true,
+    preSleep: 0,
+    postMessageSleep: 0,
+    postActSleep: 0,
+    endSleep: 0,
+  },
+  tagTransformation: {
+    allowWhenDead: true,
+    skipMessage: true,
+    preSleep: 0,
+    postMessageSleep: 0,
+    postActSleep: 0,
+    endSleep: 0,
+  },
+  reviveNextTurn: {
+    allowWhenDead: true,
+    skipMessage: true,
+    preSleep: 0,
+    postMessageSleep: 0,
+    postActSleep: 0,
+    endSleep: 0,
+  },
+};
+
+function matchesAbilityTurnCondition(ability, turnNum) {
+  if (ability.turns && !ability.turns.includes(turnNum)) return false;
+  if (ability.turnType === "even" && turnNum % 2 !== 0) return false;
+  if (ability.turnType === "odd" && turnNum % 2 === 0) return false;
+  if (ability.fromTurn && turnNum < ability.fromTurn) return false;
+  return true;
+}
+
+function resolveGrantTargets(caster, targetScope) {
+  switch (targetScope) {
+    case "self":
+      return [caster];
+    case "allies":
+      return caster.allies;
+    case "enemies":
+      return caster.enemies;
+    case "all":
+      return [...caster.allies, ...caster.enemies];
+    default:
+      return [];
+  }
+}
+
+/**
+ * 同一特性が既に付与されているか判定する
+ * @param {Object} target - 対象モンスター
+ * @param {Object} abilityDef - 特性定義オブジェクトの参照
+ * @param {"source"|"timing"|"none"} [deduplicateBy="source"] - 重複判定モード
+ * @returns {boolean}
+ */
+function hasDuplicateAbility(target, abilityDef, deduplicateBy = "source") {
+  if (!Array.isArray(target?.abilities) || deduplicateBy === "none") return false;
+
+  if (deduplicateBy === "timing") {
+    // 例: 復讐の闘志(revive)を持つjahaには悪夢の再生(revive)を付与しない
+    return target.abilities.some((ab) => ab.timing === abilityDef.timing);
+  }
+
+  // デフォルト ("source"): 同じ定義オブジェクト参照を持つ場合は重複とみなす
+  return target.abilities.some((ab) => ab.sourceAbility === abilityDef);
+}
+
+/**
+ * モンスターに特性を付与する統一関数
+ * @param {Object} target - 付与対象のモンスター
+ * @param {Object} abilityDef - 特性定義オブジェクト（monsterAbilities / gearAbilities / grantedAbilities の要素）
+ * @param {Object} [options={}]
+ * @param {"source"|"timing"|"none"} [options.deduplicateBy="source"] - 重複判定モード
+ * @param {Object} [options.overrides] - 動的に上書きするプロパティ（例: { turns: [nextTurn] }）
+ * @returns {boolean} 付与できた場合は true、重複などで見送られた場合は false
+ */
+function grantAbility(target, abilityDef, options = {}) {
+  if (!target || !abilityDef) return false;
+  if (!Array.isArray(target.abilities)) {
+    target.abilities = [];
+  }
+
+  // 出自（sourceType）を記録、デフォルトはgranted
+  const { deduplicateBy = "source", overrides = {}, sourceType = "granted" } = options;
+
+  if (hasDuplicateAbility(target, abilityDef, deduplicateBy)) {
+    return false;
+  }
+
+  target.abilities.push({
+    ...abilityDef,
+    ...overrides,
+    sourceType: overrides.sourceType ?? abilityDef.sourceType ?? sourceType,
+    sourceAbility: abilityDef,
+  });
+
+  return true;
+}
+
+/**
+ * 特定の定義参照を持つ特性をモンスターから削除する（転移元や上書き時の解除用）
+ * @param {Object} target
+ * @param {Object} abilityDef
+ */
+function removeAbility(target, abilityDef) {
+  if (!Array.isArray(target?.abilities) || !abilityDef) return;
+  target.abilities = target.abilities.filter((ab) => ab.sourceAbility !== abilityDef);
+}
+
+async function executeGrantAbility(caster, ability, shouldShowMessage = true) {
+  const grantConfig = ability.grantAbility;
+  const targets = resolveGrantTargets(caster, grantConfig.targetScope);
+
+  for (const target of targets) {
+    if (grantConfig.excludeSelf && target.monsterId === caster.monsterId) {
+      continue;
+    }
+
+    const isMatch = !grantConfig.targetCondition || grantConfig.targetCondition(target, caster);
+    if (!isMatch) {
+      if (shouldShowMessage) displayMiss(target);
+      continue;
+    }
+
+    // 重複チェック・付与を一括実行
+    const granted = grantAbility(target, grantConfig.ability, {
+      deduplicateBy: grantConfig.deduplicateBy ?? "source",
+    });
+
+    if (!granted) {
+      if (shouldShowMessage) displayMiss(target);
+      continue;
+    }
+    // applyBuffへskipMessageを渡す
+    if (grantConfig.buff) {
+      applyBuff(target, structuredClone(grantConfig.buff), caster, false, !shouldShowMessage);
+    }
+  }
+}
+
+async function runAbility(monster, timing, context = {}) {
+  const config = ABILITY_TIMING_CONFIG[timing];
+  if (!config || !monster?.abilities?.length) return 0;
+
+  if (!config.allowWhenDead && monster.flags.isDead) return 0;
+  if (!config.allowWhenZombie && monster.flags.isZombie) return 0;
+  if (config.skipWhenStoned && monster.buffs.stoned) return 0;
+
+  if (config.initialSleep) {
+    await sleep(config.initialSleep);
+  }
+
+  const unavailableArgs = context.unavailableArgs ?? context.args ?? [];
+  const actArgs = context.actArgs ?? context.args ?? [];
+
+  const isReviving = timing === "death" && Boolean((monster.buffs.autoRevive && !monster.buffs.reviveBlock) || monster.buffs.tagTransformation);
+
+  const abilitySourceOrder = {
+    gear: 0, // 装備により付与された特性
+    innate: 1, // 最初から自分固有で所持していた特性
+    granted: 2, // 追加で付与された特性（grantAbility / shihai / 変身時など）
+    skill: 3, // 特技による付与（反撃構えなど）
+  };
+  // 別配列を作成してからループし、ループ中のpushによるインデックスずれを防止
+  // 1. priority降順（デフォルト0で高いものが先）
+  // 2. priorityが同じ場合はsourceType順（gear -> innate -> granted）装備→はんげきのゆきだま→天風のたづなという優先順を反映
+  const targetAbilities = monster.abilities
+    .filter((ab) => ab.timing === timing)
+    .sort((a, b) => {
+      const priorityDiff = (b.priority ?? 0) - (a.priority ?? 0);
+      if (priorityDiff !== 0) return priorityDiff;
+
+      const orderA = abilitySourceOrder[a.sourceType] ?? abilitySourceOrder.granted;
+      const orderB = abilitySourceOrder[b.sourceType] ?? abilitySourceOrder.granted;
+      return orderA - orderB;
+    });
+  let executedCount = 0;
+
+  for (const ability of targetAbilities) {
+    if (config.checkTurnFilter && !matchesAbilityTurnCondition(ability, fieldState.turnNum)) {
+      continue;
+    }
+    if (context.triggerName !== undefined && ability.triggerName !== context.triggerName) {
+      continue;
+    }
+    if (ability.hasExecuted) {
+      continue;
+    }
+    if (timing === "death") {
+      if ((isReviving && !ability.executeOnRevive) || (monster.flags.skipDeathAbility && !ability.ignoreSkipDeathAbilityFlag)) {
+        continue;
+      }
+    }
+    if (ability.unavailableIf && ability.unavailableIf(monster, ...unavailableArgs)) {
+      continue;
+    }
+
+    if (config.preSleep) {
+      await sleep(config.preSleep);
+    }
+
+    const shouldShowMessage = !config.skipMessage && !ability.disableMessage;
+    if (shouldShowMessage) {
+      if (typeof ability.message === "function") {
+        ability.message(monster);
+        if (config.postMessageSleep) await sleep(config.postMessageSleep);
+      } else if (ability.name) {
+        displayMessage(`${monster.name}の特性 ${ability.name}が発動！`);
+        if (config.postMessageSleep) await sleep(config.postMessageSleep);
+      }
+    }
+
+    if (ability.grantAbility) {
+      await executeGrantAbility(monster, ability, shouldShowMessage);
+    }
+    if (ability.act) {
+      await ability.act(monster, ...actArgs);
+    }
+
+    if (ability.isOneTimeUse) {
+      ability.hasExecuted = true; // シャローコピーしており汚染されない
+    }
+    if (ability.removeAfterExecute) {
+      monster.abilities = monster.abilities.filter((ab) => ab !== ability);
+    }
+
+    executedCount++;
+    if (config.postActSleep) {
+      await sleep(config.postActSleep);
+    }
+
+    if (config.maxExecutions && executedCount >= config.maxExecutions) {
+      break;
+    }
+  }
+
+  if (config.endSleep) {
+    await sleep(config.endSleep);
+  }
+
+  return executedCount;
+}
+
+function grantSkillCounterAbility(target, abilityDef) {
+  // 削除処理（filter）は行わず、特技由来（skill）としてそのまま付与（重複時は grantAbility 側で自動スキップ）
+  grantAbility(target, abilityDef, { sourceType: "skill" });
+}
+
+// ==========================================
 // MARK: バトルシステム
 // ==========================================
 
@@ -2655,27 +2983,19 @@ async function prepareBattle() {
       monster.commandTargetInput = null;
       monster.currentAiType = monster.defaultAiType || "ガンガンいこうぜ";
       monster.buffs = {};
-      monster.flags = { unavailableSkills: [], executedAbilities: [], thisTurn: {} };
+      monster.flags = { unavailableSkills: [], thisTurn: {} };
       monster.attribute.additionalPermanentBuffs = {};
       monster.attribute.additionalEvenTurnBuffs = {};
-      // monsterAbilitiesの内容をmonsterDataにコピー
-      monster.abilities = getMonsterAbilities(monster.id);
-      // supportAbilitiesまたはattackAbilitiesオブジェクトを生成、additionalPermanentとnextTurn配列を初期生成(push時に毎回additionalの存在確認不要にする)
-      monster.abilities.supportAbilities = monster.abilities.supportAbilities || {};
-      monster.abilities.supportAbilities.additionalPermanentAbilities = [];
-      monster.abilities.supportAbilities.nextTurnAbilities = [];
-      monster.abilities.attackAbilities = monster.abilities.attackAbilities || {};
-      monster.abilities.attackAbilities.additionalPermanentAbilities = [];
-      monster.abilities.attackAbilities.nextTurnAbilities = [];
-      // 死亡時abilityを生成
-      monster.abilities.deathAbilities = monster.abilities.deathAbilities || [];
-      monster.abilities.additionalDeathAbilities = [];
-      // 行動後abilityを生成
-      monster.abilities.afterActionAbilities = monster.abilities.afterActionAbilities || [];
-      monster.abilities.additionalAfterActionAbilities = [];
-      // 反撃abilityを生成
-      monster.abilities.counterAbilities = monster.abilities.counterAbilities || [];
-      monster.abilities.additionalCounterAbilities = [];
+      // monsterAbilitiesとgearAbilitiesを初期化
+      monster.abilities = [];
+      if (monster.gear && gearAbilities[monster.gear.id]) {
+        for (const gearAb of gearAbilities[monster.gear.id]) {
+          grantAbility(monster, gearAb, { sourceType: "gear" });
+        }
+      }
+      for (const ab of monsterAbilities[monster.id] || []) {
+        grantAbility(monster, ab, { sourceType: "innate" });
+      }
     }
   }
 
@@ -2761,11 +3081,6 @@ async function startTurn() {
       if (monster.flags.hasSubstitute && !monster.flags.hasSubstitute.cover) {
         delete monster.flags.hasSubstitute;
       }
-      // ターン開始時時点のnextTurnAbilitiesを移管して初期化 これ以降にattackAbilities等の影響でnextTurnAbilitiesに追加されたものは次ターン実行
-      monster.abilities.supportAbilities.nextTurnAbilitiesToExecute = [...monster.abilities.supportAbilities.nextTurnAbilities];
-      monster.abilities.attackAbilities.nextTurnAbilitiesToExecute = [...monster.abilities.attackAbilities.nextTurnAbilities];
-      monster.abilities.supportAbilities.nextTurnAbilities = [];
-      monster.abilities.attackAbilities.nextTurnAbilities = [];
       // みがわり削除後の更新はcleanupMonsterBuffs内で
     }
   }
@@ -2798,44 +3113,14 @@ async function startTurn() {
         // バフを適用 (間隔なし、skipMessageとskipSleep: trueを渡すことで付与時messageと付与間隔を削除)
         await applyBuffsAsync(monster, initialBuffs, true, true);
 
-        // 戦闘開始時装備特性
-        if (monster.gear && gearAbilities[monster.gear.id]) {
-          await gearAbilities[monster.gear.id].initialAbilities(monster);
-        }
-        // 戦闘開始時発動特性
-        const allInitialAbilities = [...(monster.abilities?.initialAbilities || [])];
-        for (const ability of allInitialAbilities) {
-          // 発動不可能条件に当てはまった場合次のabilityへ
-          if (ability.unavailableIf && ability.unavailableIf(monster)) {
-            continue;
-          }
-          await ability.act(monster);
-        }
+        await runAbility(monster, "initial");
         updateMonsterBuffsDisplay(monster);
       }
     }
     await sleep(600);
     for (const party of parties) {
       for (const monster of party) {
-        // 戦闘開始時発動特性 天使のしるしなど敵に付与するもの
-        const allInitialAttackAbilities = [...(monster.abilities?.initialAttackAbilities || [])];
-        for (const ability of allInitialAttackAbilities) {
-          // 発動不可能条件に当てはまった場合次のabilityへ
-          if (ability.unavailableIf && ability.unavailableIf(monster)) {
-            continue;
-          }
-          await sleep(300);
-          if (!ability.disableMessage) {
-            if (ability.hasOwnProperty("message")) {
-              ability.message(monster);
-              await sleep(300);
-            } else if (ability.hasOwnProperty("name")) {
-              displayMessage(`${monster.name}の特性 ${ability.name}が発動！`);
-              await sleep(300);
-            }
-          }
-          await ability.act(monster);
-        }
+        await runAbility(monster, "initialAttack");
       }
     }
     await sleep(600);
@@ -2859,10 +3144,14 @@ async function startTurn() {
           }
           await reviveMonster(monster, 1, true, skipSleep, skipSleep);
           if (!skipSleep) {
-            if (monster.abilities.reviveNextTurnAct) {
-              await monster.abilities.reviveNextTurnAct(monster, monster.flags.reviveNextTurn);
-            } else {
-              applyDamage(monster, monster.defaultStatus.MP, -1, true); // actある場合はact内で、それ以外はここでMP全回復
+            // オルゴは"reviveNextTurn"内のactでMP回復を実行（変身後のバフ付与と発動順を調整するため）
+            const executedCount = await runAbility(monster, "reviveNextTurn", {
+              triggerName: monster.flags.reviveNextTurn,
+              args: [monster.flags.reviveNextTurn],
+            });
+            // それ以外はここでMP回復を実行
+            if (executedCount === 0) {
+              applyDamage(monster, monster.defaultStatus.MP, -1, true);
             }
           }
           delete monster.flags.reviveNextTurn;
@@ -2969,63 +3258,6 @@ async function startTurn() {
     await applyBuffsAsync(monster, allBuffs);
   };
 
-  // 1モンスターのabilityを連続的に実行する関数
-  async function executeAbility(monster, isSupportOrAttack) {
-    // 他attackAbilitiesで死亡して復活した場合もreturnせず実行
-    if (monster.flags.isDead || monster.flags.isZombie || !monster.abilities || !monster.abilities[isSupportOrAttack]) {
-      return;
-    }
-
-    const currentAbilities = monster.abilities?.[isSupportOrAttack];
-    const allAbilities = [];
-
-    // 各ability配列が存在し、かつ空でない場合のみ追加
-    if (currentAbilities?.[turnNum]?.length) {
-      allAbilities.push(...currentAbilities[turnNum]);
-    }
-    if (currentAbilities?.additionalPermanentAbilities?.length) {
-      allAbilities.push(...currentAbilities.additionalPermanentAbilities);
-    }
-    if (currentAbilities?.permanentAbilities?.length) {
-      allAbilities.push(...currentAbilities.permanentAbilities);
-    }
-    if (currentAbilities?.[turnNum % 2 === 0 ? "evenTurnAbilities" : "oddTurnAbilities"]?.length) {
-      allAbilities.push(...currentAbilities[turnNum % 2 === 0 ? "evenTurnAbilities" : "oddTurnAbilities"]);
-    }
-    if (turnNum >= 2 && currentAbilities?.abilitiesFromTurn2?.length) {
-      allAbilities.push(...currentAbilities.abilitiesFromTurn2);
-    }
-    if (turnNum >= 4 && currentAbilities?.abilitiesFromTurn4?.length) {
-      allAbilities.push(...currentAbilities.abilitiesFromTurn4);
-    }
-    if (currentAbilities?.nextTurnAbilitiesToExecute?.length) {
-      allAbilities.push(...currentAbilities.nextTurnAbilitiesToExecute);
-    }
-
-    for (const ability of allAbilities) {
-      // 発動不可能条件に当てはまった場合次のabilityへ
-      if (monster.flags.executedAbilities.includes(ability.name) || (ability.unavailableIf && ability.unavailableIf(monster))) {
-        continue;
-      }
-      await sleep(300);
-      if (!ability.disableMessage) {
-        if (ability.hasOwnProperty("message")) {
-          ability.message(monster);
-          await sleep(300);
-        } else if (ability.hasOwnProperty("name")) {
-          displayMessage(`${monster.name}の特性 ${ability.name}が発動！`);
-          await sleep(300);
-        }
-      }
-      await ability.act(monster);
-      // 実行後の記録
-      if (ability.isOneTimeUse) {
-        monster.flags.executedAbilities.push(ability.name);
-      }
-    }
-    await sleep(150);
-  }
-
   // カウントダウン処理
   async function executeCountDown(monster) {
     if (monster.buffs.countDown && !monster.flags.isDead && !monster.flags.isZombie) {
@@ -3049,46 +3281,19 @@ async function startTurn() {
       await sleep(150);
     }
   }
-  async function executeTurnStartABilities(monster) {
-    if (monster.flags.isDead || monster.flags.isZombie || !monster.abilities || !monster.abilities.turnStartAbilities) {
-      return;
-    }
-    for (const ability of monster.abilities.turnStartAbilities) {
-      // 発動不可能条件に当てはまった場合次のabilityへ
-      if (monster.flags.executedAbilities.includes(ability.name) || (ability.unavailableIf && ability.unavailableIf(monster))) {
-        continue;
-      }
-      await sleep(300);
-      if (!ability.disableMessage) {
-        if (ability.hasOwnProperty("message")) {
-          ability.message(monster);
-          await sleep(300);
-        } else if (ability.hasOwnProperty("name")) {
-          displayMessage(`${monster.name}の特性 ${ability.name}が発動！`);
-          await sleep(300);
-        }
-      }
-      await ability.act(monster);
-      // 実行後の記録
-      if (ability.isOneTimeUse) {
-        monster.flags.executedAbilities.push(ability.name);
-      }
-    }
-    await sleep(150);
-  }
 
   await sleep(700);
   // 開始時abilityがあれば実行 (バーン変身)
   for (const party of parties) {
     for (const monster of party) {
-      await executeTurnStartABilities(monster);
+      await runAbility(monster, "turnStart");
     }
   }
   // partiesに順番にバフ適用・supportAbilities発動
   for (const party of parties) {
     for (const monster of party) {
       await applyBuffsForMonster(monster);
-      await executeAbility(monster, "supportAbilities");
+      await runAbility(monster, "support");
       await executeCountDown(monster);
       await executeContinuousHealing(monster);
       // 毎カウントダウン後に戦闘終了確認
@@ -3143,9 +3348,7 @@ async function startTurn() {
   }
   const abilityOrder = decideAbilityOrder();
   for (const monster of abilityOrder) {
-    if (!monster.buffs.stoned) {
-      await executeAbility(monster, "attackAbilities");
-    }
+    await runAbility(monster, "attack");
   }
 
   // ability後に発動するgameRule処理 特技シャッフルなど
@@ -3162,11 +3365,10 @@ async function startTurn() {
     }
   }
 
-  // supportとattack実行後にnextTurnAbilitiesToExecuteをすべて削除
+  // supportとattack実行後に期限切れのabilityを削除
   for (const party of parties) {
     for (const monster of party) {
-      delete monster.abilities.supportAbilities.nextTurnAbilitiesToExecute;
-      delete monster.abilities.attackAbilities.nextTurnAbilitiesToExecute;
+      monster.abilities = monster.abilities.filter((ab) => !(ab.removeAfterExecute && ab.turns && Math.max(...ab.turns) <= fieldState.turnNum));
       // ターン開始・コマンド開始時点に使用可能だったskillを使用可能skillリストに記録 (シャッフル実行後)
       // 変身したターンにAIで超伝説変身後特技は使用しない 絶望の天舞は変身時ではなくsupport内での変更に
       monster.availableSkillsOnAIthisTurn = [...monster.skill];
@@ -3601,13 +3803,8 @@ async function postActionProcess(skillUser, executingSkill = null, executedSkill
       skillsToExecute.push({ skillInfo: followingSkillData, firstMessage: "装備品の効果により", lastMessage: `${executingSkill.name}を もう一度はなった！` });
     }
     // 条件付き追加特技: 状態異常でも発動(可能性あり)・体技封じ有効  双璧の幻獣・改 悪魔衆の踊り 体技攻撃でなめまわし 教団の光 HP半分ではやての息吹 うさぎドロップキック
-    const targetAbility = skillUser.abilities.followingAbilities;
     // 各種availableIf内でexecutingSkill.typeがnotskill以外の場合のみ発動するよう指定、通常攻撃で追加特技が発動しないようにしている
-    if (targetAbility && targetAbility.availableIf(skillUser, executingSkill)) {
-      // executingSkillを渡してskillNameを返り値でもらう
-      const skillName = targetAbility.getFollowingSkillName(executingSkill);
-      skillsToExecute.push({ skillInfo: findSkillByName(skillName), firstMessage: `${skillUser.name}の特性により`, lastMessage: `${skillName} が発動！` });
-    }
+    await runAbility(skillUser, "following", { args: [executingSkill, skillsToExecute] });
     // 直接指定する追加特技: 同上 王のつるぎ
     if (
       skillUser.buffs.pharaohPower &&
@@ -3638,37 +3835,8 @@ async function postActionProcess(skillUser, executingSkill = null, executedSkill
   }
 
   // 7-5. 行動後発動特性の処理 // executingSkillがnullの場合に要注意
-  async function executeAfterActionAbilities(monster) {
-    const abilitiesToExecute = [];
-    // 各ability配列の中身を展開して追加
-    abilitiesToExecute.push(...(monster.abilities.afterActionAbilities ?? []));
-    abilitiesToExecute.push(...(monster.abilities.additionalAfterActionAbilities ?? []));
-    for (const ability of abilitiesToExecute) {
-      // oneTimeUseで実行済 または発動不可能条件に当てはまった場合次のabilityへ
-      if (monster.flags.executedAbilities.includes(ability.name) || (ability.unavailableIf && ability.unavailableIf(monster, executingSkill, executedSkills))) {
-        continue;
-      }
-      await sleep(300);
-      if (!ability.disableMessage) {
-        if (ability.hasOwnProperty("message")) {
-          ability.message(monster);
-          await sleep(300);
-        } else if (ability.hasOwnProperty("name")) {
-          displayMessage(`${monster.name}の特性 ${ability.name}が発動！`);
-          await sleep(300);
-        }
-      }
-      // 実行済skillを渡して実行 最初の要素が選択したskill
-      await ability.act(monster, executingSkill, executedSkills);
-      // 実行後の記録
-      if (ability.isOneTimeUse) {
-        monster.flags.executedAbilities.push(ability.name);
-      }
-      await sleep(200);
-    }
-  }
   if (skillUser.commandInput !== "skipThisTurn") {
-    await executeAfterActionAbilities(skillUser);
+    await runAbility(skillUser, "afterAction", { args: [executingSkill, executedSkills] });
   }
 
   // 7-6. 属性断罪の刻印処理
@@ -3683,32 +3851,17 @@ async function postActionProcess(skillUser, executingSkill = null, executedSkill
   if (isBattleOver()) return; // 処理全体の実行前に戦闘終了check 毒や継続を実行せず即時return
 
   // 7-7. 自動HPMP回復
-  async function executeAfterActionHealAbilities(monster) {
-    const abilitiesToExecute = [];
-    // 各ability配列の中身を展開して追加
-    abilitiesToExecute.push(...(monster.abilities.afterActionHealAbilities ?? []));
-    abilitiesToExecute.push(...(monster.abilities.additionalAfterActionHealAbilities ?? []));
-    for (const ability of abilitiesToExecute) {
-      // 発動不可能条件に当てはまった場合次のabilityへ
-      if (ability.unavailableIf && ability.unavailableIf(monster)) {
-        continue;
-      }
-      await sleep(200);
-      await ability.act(monster);
-      await sleep(200);
-    }
-    if (monster.buffs.continuousMPHealing) {
+  if (skillUser.commandInput !== "skipThisTurn") {
+    await runAbility(skillUser, "afterActionHeal");
+    if (skillUser.buffs.continuousMPHealing) {
       await sleep(300);
       let healAmount = 50;
-      if (monster.buffs.continuousMPHealing.strength) {
-        healAmount = monster.buffs.continuousMPHealing.strength * monster.defaultStatus.MP;
+      if (skillUser.buffs.continuousMPHealing.strength) {
+        healAmount = skillUser.buffs.continuousMPHealing.strength * skillUser.defaultStatus.MP;
       }
-      applyHeal(monster, healAmount, true);
+      applyHeal(skillUser, healAmount, true);
       await sleep(200);
     }
-  }
-  if (skillUser.commandInput !== "skipThisTurn") {
-    await executeAfterActionHealAbilities(skillUser);
   }
 
   // 7-8. 特殊追加skillの実行 (ナドラガ竜の心臓による同じ特技追撃)
@@ -3796,47 +3949,12 @@ async function postActionProcess(skillUser, executingSkill = null, executedSkill
     return dotDamageValue;
   }
 
-  // 7-14. 被ダメージ時発動skill処理 反撃はリザオ等で蘇生しても発動するし、反射や死亡時で死んでも他に飛んでいくので制限はなし 敵限定で左から順に発動
+  // 7-14. 被ダメージ時発動skill処理 装備 特性 特技の順で一つだけ実行 反撃はリザオ等で蘇生しても発動するし、反射や死亡時で死んでも他に飛んでいくので制限はなし 敵限定で左から順に発動
   for (const monster of skillUser.enemies) {
     if (!isBattleOver() && damagedMonsters[monster.monsterId]) {
-      await executeCounterAbilities(monster, damagedMonsters[monster.monsterId]);
-    }
-  }
-  // 優先度: 装備 特性 特技の順で一つだけ実行 counter本体: 特性を初期値として装備存在時は関数内で上書き additional: 特技を一時的に格納
-  async function executeCounterAbilities(monster, receivedSkill) {
-    // 反撃者が死亡時はまたは亡者は反撃しない リザオなどで蘇生してたら反撃  被反撃者の生死は考慮しない(リザオ等で蘇生しても発動,反射や死亡時で死んでも他に飛んでいくので制限なし)
-    if (monster.flags.isDead || monster.flags.isZombie) {
-      return;
-    }
-    await sleep(300);
-    const abilitiesToExecute = [];
-    // 各ability配列の中身を展開して追加 もともとのcounterAbilitiesが優先されるように順番にpush
-    // 現状additionalCounterAbilities付与特技は、additionalを上書きしている 本来はpushして複数のabilityを保持するべき(天風のたずななどが残らず上書きされてしまう)
-    abilitiesToExecute.push(...(monster.abilities.counterAbilities ?? []));
-    abilitiesToExecute.push(...(monster.abilities.additionalCounterAbilities ?? []));
-    for (const ability of abilitiesToExecute) {
-      // oneTimeUseで実行済 または発動不可能条件に当てはまった場合次のabilityへ
-      if (monster.flags.executedAbilities.includes(ability.name) || (ability.unavailableIf && ability.unavailableIf(monster, receivedSkill))) {
-        continue;
-      }
-      await sleep(300);
-      if (!ability.disableMessage) {
-        if (ability.hasOwnProperty("message")) {
-          ability.message(monster);
-          await sleep(300);
-        } else if (ability.hasOwnProperty("name")) {
-          displayMessage(`${monster.name}の特性 ${ability.name}が発動！`);
-          await sleep(300);
-        }
-      }
-      // 実行済skillを渡して実行 最初の要素が選択したskill  反撃先としてskillUserを渡す
-      await ability.act(monster, skillUser, receivedSkill);
-      // 実行後の記録
-      if (ability.isOneTimeUse) {
-        monster.flags.executedAbilities.push(ability.name);
-      }
-      await sleep(200); // 多め
-      return; // 1つだけ実行
+      await runAbility(monster, "counter", {
+        args: [skillUser, damagedMonsters[monster.monsterId]],
+      });
     }
   }
 }
@@ -4001,9 +4119,9 @@ function canActByTurnState(skillUser, skill) {
   return skillUser.commandInput !== "skipThisTurn" || skill.skipDeathCheck || (skill.isCounterSkill && !skillUser.flags.isDead);
 }
 
-// 戦闘終了や敵全滅によりスキル処理を中断すべきか判定する
+// 戦闘終了や敵全滅によりスキル処理を中断すべきか判定する 死亡時に発動するダメージありskillは、戦闘終了時でも実行
 function shouldAbortSkillExecution(skillUser, skill) {
-  return isAllEnemyDead(skillUser) || (isBattleOver() && !DEATH_DAMAGE_SKILLS.includes(skill.name));
+  return isAllEnemyDead(skillUser) || (isBattleOver() && !(skill.skipDeathCheck === true && skill.scalingStat !== "none"));
 }
 
 // ヒットシーケンスを処理する関数
@@ -4714,30 +4832,9 @@ function calculateDamage(
       baseDamage += executingSkill.skillPlusFlat;
     }
     randomMultiplier = Math.floor(Math.random() * 11) * 0.01 + 0.95;
-    // int依存で呪文会心がないもの
-    const noSpellSurgeList = [
-      "カオスストーム",
-      "クラックストーム",
-      "滅びの呪文",
-      "サイコストーム",
-      "メラゾストーム",
-      "メラゾスペル",
-      "メテオ",
-      "マヒャドストーム",
-      "メドローア",
-      "リーサルウェポン",
-      "破壊の魔砲",
-      "魔弾の流星",
-      "催眠の邪弾",
-      "奇襲の邪弾",
-      "闇討ちの魔弾",
-      "海冥の浸食",
-      "アルマゲスト",
-      "報復の大嵐",
-      "クラウンスパーク",
-      "グレイシャルサマー",
-    ];
-    if (executingSkill.type === "spell" && !noSpellSurgeList.includes(executingSkill.name) && !isSimulatedCalculation) {
+
+    // 呪文暴走処理 未実装だと滅びの呪文, メドローア, 海冥の浸食が対象外
+    if (executingSkill.type === "spell" && executingSkill.critRate !== 0 && !isSimulatedCalculation) {
       isCriticalHit = Math.random() < 0.009;
       if (isCriticalHit) {
         // 暴走成功時
@@ -5966,7 +6063,7 @@ async function processDeathAction(skillUser, excludedTargets) {
     }
 
     // 死亡時発動能力の実行
-    await executeDeathAbilities(monster);
+    await runAbility(monster, "death");
     // 処理後に、死亡時発動を実行しないマーカーを削除
     delete monster.flags.skipDeathAbility;
 
@@ -5976,58 +6073,6 @@ async function processDeathAction(skillUser, excludedTargets) {
     }
   }
   isProcessingDeathAction = false;
-}
-
-// 死亡時発動能力を実行する関数
-async function executeDeathAbilities(monster) {
-  const abilitiesToExecute = [];
-  // 復活とタグ変化が予定されているか判定
-  let isReviving = (monster.buffs.autoRevive && !monster.buffs.reviveBlock) || monster.buffs.tagTransformation;
-  // 各ability配列の中身を展開して追加
-  abilitiesToExecute.push(...(monster.abilities.deathAbilities ?? []));
-  abilitiesToExecute.push(...(monster.abilities.additionalDeathAbilities ?? []));
-  // finalAbilityを持つものを分離
-  const finalAbilities = abilitiesToExecute.filter((ability) => ability.finalAbility);
-  const normalAbilities = abilitiesToExecute.filter((ability) => !ability.finalAbility);
-
-  // ability実行部分の関数
-  const executeAbility = async (ability) => {
-    // 実行済 または 蘇生かつ常に実行ではない能力 または使用不可能条件に引っかかった場合はcontinue
-    if (
-      monster.flags.executedAbilities.includes(ability.name) ||
-      (isReviving && !ability.executeOnRevive) ||
-      (monster.flags.skipDeathAbility && !ability.ignoreSkipDeathAbilityFlag) ||
-      (ability.unavailableIf && ability.unavailableIf(monster))
-    ) {
-      return;
-    }
-    await sleep(500);
-    if (!ability.disableMessage) {
-      if (ability.hasOwnProperty("message")) {
-        ability.message(monster);
-        await sleep(300);
-      } else if (ability.hasOwnProperty("name")) {
-        displayMessage(`${monster.name}の特性 ${ability.name}が発動！`);
-        await sleep(300);
-      }
-    }
-    await ability.act(monster);
-    // 実行後の記録
-    if (ability.isOneTimeUse) {
-      monster.flags.executedAbilities.push(ability.name);
-    }
-    await sleep(200);
-  };
-
-  // 通常のabilityを実行
-  for (const ability of normalAbilities) {
-    await executeAbility(ability);
-  }
-  // finalAbilityを持つabilityを実行
-  for (const ability of finalAbilities) {
-    await executeAbility(ability);
-  }
-  await sleep(150);
 }
 
 // モンスターを蘇生させる関数
@@ -6046,7 +6091,10 @@ async function reviveMonster(monster, HPratio = 1, ignoreReviveBlock = false, sk
     delete monster.flags.isDead;
     console.log(`なんと${monster.name}が変身した！`);
     if (monster.buffs.tagTransformation.act) {
-      await monster.abilities.tagTransformationAct(monster, monster.buffs.tagTransformation.act);
+      await runAbility(monster, "tagTransformation", {
+        triggerName: monster.buffs.tagTransformation.act,
+        args: [monster.buffs.tagTransformation.act],
+      });
     }
     delete monster.buffs.tagTransformation;
   } else {
@@ -6067,11 +6115,14 @@ async function reviveMonster(monster, HPratio = 1, ignoreReviveBlock = false, sk
     if (monster.buffs.autoRevive) {
       monster.currentStatus.HP = Math.ceil(monster.defaultStatus.HP * monster.buffs.autoRevive.strength);
       // abilities.reviveActにmonsterとact: 名前を渡して、abilities内の名前と一致した場合にのみ実行
-      if (monster.buffs.autoRevive.act && monster.abilities.reviveAct) {
-        // act実行でautoReviveを再付与してから削除してしまわないよう、nameを保存、バフ削除してからactで再付与
+      if (monster.buffs.autoRevive.act) {
+        // nameを保存
         const oldReviveBuffName = monster.buffs.autoRevive.act;
         delete monster.buffs.autoRevive;
-        await monster.abilities.reviveAct(monster, oldReviveBuffName);
+        await runAbility(monster, "revive", {
+          triggerName: oldReviveBuffName,
+          args: [oldReviveBuffName],
+        });
       } else {
         delete monster.buffs.autoRevive;
       }
@@ -6135,8 +6186,11 @@ async function zombifyMonster(monster) {
   delete monster.flags.isDead;
   delete monster.flags.willZombify;
   monster.flags.isZombie = true;
-  if (monster.flags.zombifyActName && monster.abilities.zombifyAct) {
-    await monster.abilities.zombifyAct(monster, monster.flags.zombifyActName);
+  if (monster.flags.zombifyActName) {
+    await runAbility(monster, "zombify", {
+      triggerName: monster.flags.zombifyActName,
+      args: [monster.flags.zombifyActName],
+    });
   }
   updateBattleIcons(monster);
   await updateMonsterBuffsDisplay(monster);
@@ -7914,10 +7968,8 @@ async function transformTyoma(monster) {
   // 各種buff
   if (monster.name === "憎悪のエルギオス") {
     applyBuff(monster, { dodgeBuff: { strength: 1, keepOnDeath: true } });
-    monster.abilities.attackAbilities.nextTurnAbilities.push({
-      act: async function (skillUser) {
-        await executeSkill(skillUser, findSkillByName("堕天使の理"), null, true, true); // 状態異常check無視 封じcheck無視
-      },
+    grantAbility(monster, grantedAbilities.erugiFallenAngelLogic, {
+      overrides: { turns: [fieldState.turnNum + 1] },
     });
   } else if (monster.name === "死を統べる者ネルゲル") {
     applyBuff(monster, { internalDefUp: { keepOnDeath: true, strength: 0.5 } });
@@ -8049,57 +8101,27 @@ async function releaseDreamTransformation() {
 }
 
 function applyShihai(skillTarget, originalTarget = null) {
-  // 次ターン最初のattackAbility時点まで所持していれば みがわり・行動停止を実行 石化 死亡 亡者化で解除 現状重ねがけによる毎ターン強制みがわりが可能
+  const nextTurn = fieldState.turnNum + 1;
   applyBuff(skillTarget, { boogieCurse: { dispellableByRadiantWave: true, duration: 2, durationPolicy: "roundLimited", iconSrc: "willSubstitute" } });
-  // 支配を既に予約している場合は重複付与しない
-  if (skillTarget.abilities.attackAbilities.nextTurnAbilities.some((ability) => ability.name === "しはいのさくせんみがわり実行")) return;
+
+  // 既に同じ参照のしはいのさくせん予約が付与されていれば重複付与しない
+  const granted = grantAbility(skillTarget, grantedAbilities.shihaiSubstitute, {
+    overrides: { turns: [nextTurn] },
+  });
+  if (!granted) return;
+
   // ひれつを既に予約している場合は削除
-  skillTarget.abilities.attackAbilities.nextTurnAbilities = skillTarget.abilities.attackAbilities.nextTurnAbilities.filter((ability) => ability.name !== "ひれつなさくせんみがわり実行");
+  removeAbility(skillTarget, grantedAbilities.hiretsuSubstitute);
 
   displayMessage(`${skillTarget.name}は`, "次のラウンドで 敵の みがわりになる！");
-  // 次ターン行動停止&みがわり実行を付与
-  skillTarget.abilities.attackAbilities.nextTurnAbilities.push({
-    name: "しはいのさくせんみがわり実行",
-    disableMessage: true,
-    unavailableIf: (skillUser) => !skillUser.buffs.boogieCurse,
-    act: async function (skillUser) {
-      delete skillUser.buffs.boogieCurse;
-      const aliveEnemies = skillUser.enemies.filter((monster) => !monster.flags.isDead);
-      // 状態異常でない場合のみみがわり実行
-      if (!hasAbnormality(skillUser) && aliveEnemies.length > 0) {
-        const randomTarget = aliveEnemies[Math.floor(Math.random() * aliveEnemies.length)];
-        displayMessage(`${skillUser.name}は`, "敵の みがわりに なった！");
-        await sleep(200);
-        applySubstitute(skillUser, randomTarget, false, false, true); // isBoogie(光の波動解除フラグ)をtrueで送る
-      } else {
-        displayMiss(skillUser);
-      }
-      // みがわり実行の成否やみがわり先被りによる失敗にかかわらず行動停止を付与 hasAbnormalityに引っかからないようにみがわり判定後に付与
-      applyBuff(skillUser, { boogieCurseSubstituting: { dispellableByRadiantWave: true, duration: 1, durationPolicy: "roundLimited" } });
-    },
-  });
-  // 死亡時転移を付与
-  if (!skillTarget.abilities.additionalDeathAbilities.some((ability) => ability.name === "しはいのさくせん転移")) {
-    skillTarget.abilities.additionalDeathAbilities.push({
-      name: "しはいのさくせん転移",
-      message: function (skillUser) {
-        displayMessage(`${skillUser.name} がチカラつき`, "しはいのさくせん の効果が発動！");
-      },
-      unavailableIf: (skillUser) => !skillUser.flags.buffKeysOnDeath.includes("boogieCurseSubstituting"), // みがわり実行ターン attackによるバフ付与後、死亡時にまだ保持していた場合のみ転移
-      act: async function (skillUser) {
-        const aliveAllies = skillUser.allies.filter((monster) => !monster.flags.isDead && !monster.flags.isZombie && monster.monsterId !== skillUser.monsterId);
-        if (aliveAllies.length > 0) {
-          const randomTarget = aliveAllies[Math.floor(Math.random() * aliveAllies.length)];
-          await sleep(130);
-          applyShihai(randomTarget, skillUser);
-        }
-      },
-    });
-  }
-  // 転移元が存在する場合、転移元から削除
+
+  // 死亡時転移を付与（既に転移特性を持っている場合は grantAbility が重複付与を自動防止）
+  grantAbility(skillTarget, grantedAbilities.shihaiTransfer);
+
+  // 転移元から削除
   if (originalTarget) {
-    originalTarget.abilities.attackAbilities.nextTurnAbilities = originalTarget.abilities.attackAbilities.nextTurnAbilities.filter((ability) => ability.name !== "しはいのさくせんみがわり実行");
-    originalTarget.abilities.additionalDeathAbilities = originalTarget.abilities.additionalDeathAbilities.filter((ability) => ability.name !== "しはいのさくせん転移");
+    removeAbility(originalTarget, grantedAbilities.shihaiSubstitute);
+    removeAbility(originalTarget, grantedAbilities.shihaiTransfer);
   }
 }
 
