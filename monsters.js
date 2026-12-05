@@ -1999,7 +1999,7 @@ const monsters = [
     weight: 25,
     status: { HP: 740, MP: 375, atk: 397, def: 380, spd: 480, int: 498 },
     initialSkill: ["マガデイン", "メラゾロス", "イオナルーン", "キャンセルステップ"],
-    anotherSkills: ["けがれた狂風", "マインドブレス"],
+    anotherSkills: ["けがれた狂風", "マインドブレス", "結晶の魔弾"],
     defaultGear: "windCane",
     attribute: {
       initialBuffs: {

@@ -8585,6 +8585,28 @@ const skill = [
     appliedEffect: { maso: { maxDepth: 3 } },
   },
   {
+    name: "結晶の魔弾",
+    type: "spell",
+    scalingStat: "int",
+    minInt: 200,
+    minIntDamage: 86,
+    maxInt: 1000,
+    maxIntDamage: 106,
+    skillPlus: 1.15,
+    element: "none",
+    targetType: "random",
+    targetTeam: "enemy",
+    hitCount: 3,
+    MPcost: 59,
+    appliedEffect: { maso: { maxDepth: 3 } },
+    masoMultiplier: {
+      1: 3,
+      2: 3.1, // 以下推測
+      3: 3.2,
+      4: 3.3,
+    },
+  },
+  {
     name: "プチマダンテ・凶",
     type: "spell",
     scalingStat: "MP",
