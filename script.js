@@ -1269,11 +1269,21 @@ function calcAndAdjustDisplayStatus() {
 
   // 素早さ予測値の更新
   const firstMonster = selectingParty.find((obj) => Object.keys(obj).length !== 0);
-
-  // リーダー倍率 + 装備倍率を取得
-  const spdMultiplier = getLeaderSkillMultiplier(monster, firstMonster, "spd", selectingParty) + getGearMultiplierBonus(monster, "spd");
-  const predictedSpeed = Math.ceil(monster.displayStatus.spd * spdMultiplier);
+  const predictedSpeed = calculateFinalStat(monster, firstMonster, "spd", selectingParty);
   document.getElementById("predictedSpeed").textContent = predictedSpeed;
+}
+
+// リーダー特性・装備倍率・固定値加算・HP/MP共通ボーナスを反映した最終ステータスを算出する
+function calculateFinalStat(monster, leaderMonster, statKey, party) {
+  let multiplier = getLeaderSkillMultiplier(monster, leaderMonster, statKey, party);
+  multiplier += getGearMultiplierBonus(monster, statKey);
+
+  if (statKey === "HP" || statKey === "MP") {
+    multiplier += 0.04;
+  }
+
+  const flatIncrement = getGearFlatIncrement(monster, statKey);
+  return Math.ceil(monster.displayStatus[statKey] * multiplier) + flatIncrement;
 }
 
 function displayGearIncrement() {
@@ -2507,10 +2517,8 @@ function getMonsterAiCommand(skillUser) {
 
 // AI追撃targetを返す
 function decideNormalAttackTarget(skillUser) {
-  const enemyParty = skillUser.enemies;
-
   // 生きている敵のみに絞り込む
-  const aliveEnemies = enemyParty.filter((monster) => !monster.flags.isDead);
+  const aliveEnemies = skillUser.aliveEnemies;
 
   // #1: 状態異常・反射のどちらも持っていない敵を探す
   let candidates = aliveEnemies.filter((monster) => !hasAbnormalityOfAINormalAttack(monster) && !(monster.buffs.slashReflection && monster.buffs.slashReflection.isKanta));
@@ -2960,21 +2968,10 @@ async function prepareBattle() {
       monster.skill = [...monster.defaultSkill];
       monster.availableSkillsOnAIthisTurn = [...monster.skill];
 
-      // ステータス処理
+      // ステータス初期化
       monster.defaultStatus = {};
       for (const key in monster.displayStatus) {
-        // 1. リーダースキル倍率
-        let multiplier = getLeaderSkillMultiplier(monster, firstMonster, key, party);
-        // 2. 装備倍率
-        multiplier += getGearMultiplierBonus(monster, key);
-        // 3. HP/MP共通ボーナス (+4%)
-        if (key === "HP" || key === "MP") {
-          multiplier += 0.04;
-        }
-        // 4. 固定値加算
-        const flatIncrement = getGearFlatIncrement(monster, key);
-        // 最終ステータス計算（切り上げ）
-        monster.defaultStatus[key] = Math.ceil(monster.displayStatus[key] * multiplier) + flatIncrement;
+        monster.defaultStatus[key] = calculateFinalStat(monster, firstMonster, key, party);
       }
       monster.currentStatus = { ...monster.defaultStatus };
 
@@ -4245,14 +4242,20 @@ function determineRandomTarget(target, skillUser, executingSkill, excludedTarget
   if (currentHit === 0) {
     return determineSingleTarget(target, skillUser, executingSkill, excludedTargets);
   }
-  const aliveMonsters = (executingSkill.targetTeam === "ally" ? skillUser.allies : skillUser.enemies).filter((monster) => !monster.flags.isDead);
+  const aliveMonsters = executingSkill.targetTeam === "ally" ? skillUser.aliveAllies : skillUser.aliveEnemies;
   return pickRandomValidTarget(aliveMonsters, excludedTargets);
+}
+
+// みがわり処理
+function getSubstituteTarget(target) {
+  if (!target?.flags?.hasSubstitute) return target;
+  return parties.flat().find((m) => m.monsterId === target.flags.hasSubstitute.targetMonsterId) ?? target;
 }
 
 function resolveSubstituteTarget(target, executingSkill) {
   const isAllySupport = executingSkill.scalingStat === "none" && executingSkill.targetTeam === "ally";
-  if (target.flags.hasSubstitute && !executingSkill.ignoreSubstitute && !isAllySupport) {
-    return parties.flat().find((monster) => monster.monsterId === target.flags.hasSubstitute.targetMonsterId);
+  if (!executingSkill.ignoreSubstitute && !isAllySupport) {
+    return getSubstituteTarget(target);
   }
   return target;
 }
@@ -5001,15 +5004,7 @@ function calculateDamage(
   }
 
   // ダメージ軽減
-  if (skillTarget.buffs.protection) {
-    const strength = skillTarget.buffs.protection.strength;
-    // 不滅のたましい・業炎の加護は強制的に0とする
-    if (strength >= 1) {
-      damage = 0;
-    } else if (!executingSkill.ignoreProtection) {
-      damage *= 1 - strength;
-    }
-  }
+  damage = applyProtectionReduction(damage, skillTarget, executingSkill.ignoreProtection);
   // クリミス
   if (skillTarget.buffs.crimsonMist) {
     damage *= 1 + skillTarget.buffs.crimsonMist.strength;
@@ -5667,6 +5662,14 @@ function applyMetalReduction(damage, skillTarget, skillUser = null, applyMetalKi
   return calculatedDamage;
 }
 
+// ダメージ軽減
+function applyProtectionReduction(damage, skillTarget, ignoreProtection = false) {
+  if (!skillTarget.buffs.protection) return damage;
+  const strength = skillTarget.buffs.protection.strength;
+  if (strength >= 1) return 0; // 不滅のたましい・業炎の加護は軽減無視特技も0ダメージにする
+  return ignoreProtection ? damage : damage * (1 - strength);
+}
+
 // 障壁によるダメージ軽減処理
 async function applyElementalShield(skillTarget, executingSkill, damage, isReflection) {
   const shield = skillTarget.buffs.elementalShield;
@@ -6305,6 +6308,26 @@ async function executeRadiantWave(monster, skipMissDisplay = false, removeMaso =
   await updateMonsterBuffsDisplay(monster);
 }
 
+// unDispellableByRadiantWave指定以外を削除
+async function removeSpecificDebuffs(monster, deleteKeys) {
+  const newBuffs = {};
+  let debuffRemoved = false;
+  for (const key in monster.buffs) {
+    const value = monster.buffs[key];
+    if (!value.unDispellableByRadiantWave && deleteKeys.includes(key)) {
+      debuffRemoved = true;
+    } else {
+      newBuffs[key] = value;
+    }
+  }
+  monster.buffs = newBuffs;
+  if (!debuffRemoved) {
+    displayMiss(monster);
+  } else {
+    await updateMonsterBuffsDisplay(monster);
+  }
+}
+
 // みがわり系の処理
 function applySubstitute(skillUser, skillTarget, isAll = false, isCover = false, isBoogie = false) {
   // 自分がみがわりや仁王・覆う中は発動しない isAllの場合for文内の途中でisSubstitutingが付与されるので、あらかじめここで弾く
@@ -6381,8 +6404,8 @@ function deleteSubstitute(target) {
   }
   if (target.flags.hasSubstitute) {
     // targetがみがわられ中の場合 みがわり中の相手のみがわり先一覧からtargetを削除 もし空になったら完全削除 その後targetのみがわられ中を削除
-    const substitutingMonster = allMonsters.find((monster) => monster.monsterId === target.flags.hasSubstitute.targetMonsterId);
-    if (substitutingMonster) {
+    const substitutingMonster = getSubstituteTarget(target);
+    if (substitutingMonster && substitutingMonster !== target) {
       // その要素のflags.isSubstituting.targetMonsterIdの配列内から、target.monsterIdと等しい文字列を削除する。
       substitutingMonster.flags.isSubstituting.targetMonsterId = substitutingMonster.flags.isSubstituting.targetMonsterId.filter((id) => id !== target.monsterId);
       // 空になったら削除・みがわり表示更新
@@ -8017,10 +8040,7 @@ async function transformTyoma(monster) {
     displayMessage("無属性とくぎを防ぐ状態が", "解除された！");
     for (const party of parties) {
       for (const tempTarget of party) {
-        let skillTarget = tempTarget;
-        if (skillTarget.flags.hasSubstitute) {
-          skillTarget = parties.flat().find((monster) => monster.monsterId === skillTarget.flags.hasSubstitute.targetMonsterId);
-        }
+        const skillTarget = getSubstituteTarget(tempTarget);
         if (skillTarget.buffs.nonElementalResistance && skillTarget.name !== "新たなる神ラプソーン") {
           delete skillTarget.buffs.nonElementalResistance;
           await updateMonsterBuffsDisplay(skillTarget);
@@ -8100,27 +8120,27 @@ async function releaseDreamTransformation() {
   }
 }
 
-function applyShihai(skillTarget, originalTarget = null) {
+// ひれつ・しはい付与 次ターン最初にみがわり・行動停止を実行 石化 死亡 亡者化で解除 現状重ねがけによる毎ターン強制みがわりが可能
+function applyBoogieStrategy(skillTarget, { withTransfer = false, originalTarget = null } = {}) {
   const nextTurn = fieldState.turnNum + 1;
-  applyBuff(skillTarget, { boogieCurse: { dispellableByRadiantWave: true, duration: 2, durationPolicy: "roundLimited", iconSrc: "willSubstitute" } });
+  applyBuff(skillTarget, {
+    boogieCurse: { dispellableByRadiantWave: true, duration: 2, durationPolicy: "roundLimited", iconSrc: "willSubstitute" },
+  });
 
-  // 既に同じ参照のしはいのさくせん予約が付与されていれば重複付与しない
-  const granted = grantAbility(skillTarget, grantedAbilities.shihaiSubstitute, {
+  const subGranted = grantAbility(skillTarget, grantedAbilities.boogieSubstitute, {
     overrides: { turns: [nextTurn] },
   });
-  if (!granted) return;
+  // しはい（転移）付与
+  const transferGranted = withTransfer ? grantAbility(skillTarget, grantedAbilities.shihaiTransfer) : false;
 
-  // ひれつを既に予約している場合は削除
-  removeAbility(skillTarget, grantedAbilities.hiretsuSubstitute);
-
-  displayMessage(`${skillTarget.name}は`, "次のラウンドで 敵の みがわりになる！");
-
-  // 死亡時転移を付与（既に転移特性を持っている場合は grantAbility が重複付与を自動防止）
-  grantAbility(skillTarget, grantedAbilities.shihaiTransfer);
+  // 新規に予約された、またはひれつ状態にしはい（転移）が上乗せされた場合にメッセージ表示
+  if (subGranted || transferGranted) {
+    displayMessage(`${skillTarget.name}は`, "次のラウンドで 敵の みがわりになる！");
+  }
 
   // 転移元から削除
   if (originalTarget) {
-    removeAbility(originalTarget, grantedAbilities.shihaiSubstitute);
+    removeAbility(originalTarget, grantedAbilities.boogieSubstitute);
     removeAbility(originalTarget, grantedAbilities.shihaiTransfer);
   }
 }

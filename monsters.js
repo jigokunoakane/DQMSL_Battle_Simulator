@@ -4029,11 +4029,7 @@ const monsterAbilities = {
       },
       act: async function (skillUser) {
         for (const monster of skillUser.allies) {
-          if (monster.race.includes("悪魔")) {
-            applyBuff(monster, { tabooSeal: { keepOnDeath: true, strength: -0.5 }, internalSpdUp: { keepOnDeath: true, strength: 0.5 } });
-          } else {
-            displayMiss(monster);
-          }
+          applyBuff(monster, { tabooSeal: { targetRace: "悪魔", keepOnDeath: true, strength: -0.5 }, internalSpdUp: { targetRace: "悪魔", keepOnDeath: true, strength: 0.5 } });
         }
       },
     },
@@ -4044,11 +4040,7 @@ const monsterAbilities = {
       unavailableIf: (skillUser, executingSkill) => !executingSkill || executingSkill.type !== "martial",
       act: async function (skillUser) {
         for (const monster of skillUser.allies) {
-          if (monster.race.includes("悪魔")) {
-            applyBuff(monster, { autoRevive: { keepOnDeath: true, strength: 0.5 } });
-          } else {
-            displayMiss(monster);
-          }
+          applyBuff(monster, { autoRevive: { targetRace: "悪魔", keepOnDeath: true, strength: 0.5 } });
         }
       },
     },
@@ -4101,11 +4093,7 @@ const monsterAbilities = {
       turns: [1],
       act: async function (skillUser) {
         for (const monster of skillUser.allies) {
-          if (monster.race.includes("悪魔")) {
-            applyBuff(monster, { slashBarrier: { strength: 1 }, paralyzeBarrier: { duration: 3 } });
-          } else {
-            displayMiss(monster);
-          }
+          applyBuff(monster, { slashBarrier: { targetRace: "悪魔", strength: 1 }, paralyzeBarrier: { targetRace: "悪魔", duration: 3 } });
         }
       },
     },
@@ -4175,9 +4163,7 @@ const monsterAbilities = {
       timing: "initial",
       act: async function (skillUser) {
         for (const monster of skillUser.allies) {
-          if (monster.race.includes("悪魔")) {
-            applyBuff(monster, { mindBarrier: { duration: 3 } });
-          }
+          applyBuff(monster, { mindBarrier: { targetRace: "悪魔", duration: 3 } });
         }
       },
     },
@@ -4216,10 +4202,8 @@ const monsterAbilities = {
       timing: "initial",
       act: async function (skillUser) {
         for (const monster of skillUser.allies) {
-          if (monster.race.includes("魔獣")) {
-            applyBuff(monster, { goragoAtk: { strength: 0.15 } });
-            applyBuff(monster, { goragoSpd: { strength: 0.15 } });
-          }
+          applyBuff(monster, { goragoAtk: { targetRace: "魔獣", strength: 0.15 } });
+          applyBuff(monster, { goragoSpd: { targetRace: "魔獣", strength: 0.15 } });
         }
       },
     },
@@ -4523,23 +4507,7 @@ const monsterAbilities = {
             displayMessage("天風のたづなの 効果が発動！");
           },
           act: async function (skillUser) {
-            const newBuffs = {};
-            let debuffRemoved = false;
-            const deleteKeys = ["slashSeal", "martialSeal", "spellSeal", "breathSeal", "reviveBlock", "healBlock", "fear", "tempted"];
-            for (const key in skillUser.buffs) {
-              const value = skillUser.buffs[key];
-              if (!value.unDispellableByRadiantWave && deleteKeys.includes(key)) {
-                debuffRemoved = true;
-              } else {
-                newBuffs[key] = value;
-              }
-            }
-            skillUser.buffs = newBuffs;
-            if (!debuffRemoved) {
-              displayMiss(skillUser);
-            } else {
-              await updateMonsterBuffsDisplay(skillUser);
-            }
+            await removeSpecificDebuffs(skillUser, ["slashSeal", "martialSeal", "spellSeal", "breathSeal", "reviveBlock", "healBlock", "fear", "tempted"]);
           },
         },
       },
@@ -4668,23 +4636,7 @@ const monsterAbilities = {
           act: async function (skillUser) {
             for (const monster of skillUser.allies) {
               if (monster.race.includes("ゾンビ") && !monster.flags.isDead) {
-                const newBuffs = {};
-                let debuffRemoved = false;
-                const deleteKeys = ["slashSeal", "martialSeal", "spellSeal", "breathSeal", "reviveBlock", "healBlock"];
-                for (const key in monster.buffs) {
-                  const value = monster.buffs[key];
-                  if (!value.unDispellableByRadiantWave && deleteKeys.includes(key)) {
-                    debuffRemoved = true;
-                  } else {
-                    newBuffs[key] = value;
-                  }
-                }
-                monster.buffs = newBuffs;
-                if (!debuffRemoved) {
-                  displayMiss(monster);
-                } else {
-                  await updateMonsterBuffsDisplay(monster);
-                }
+                await removeSpecificDebuffs(monster, ["slashSeal", "martialSeal", "spellSeal", "breathSeal", "reviveBlock", "healBlock"]);
               } else {
                 displayMiss(monster);
               }
@@ -5277,7 +5229,7 @@ const monsterAbilities = {
             delete monster.flags.rapuFlag;
           }
         }
-        const aliveEnemies = skillUser.enemies.filter((member) => !member.flags.isDead);
+        const aliveEnemies = skillUser.aliveEnemies;
         const newTarget = aliveEnemies[Math.floor(Math.random() * aliveEnemies.length)];
         if (newTarget) {
           applyBuff(newTarget, { controlOfRapu: { keepOnDeath: true, durationPolicy: "roundLimited", duration: 1 } });
@@ -5397,11 +5349,7 @@ const monsterAbilities = {
       turns: [1],
       act: async function (skillUser) {
         for (const monster of skillUser.allies) {
-          if (monster.race.includes("悪魔")) {
-            applyBuff(monster, { martialBarrier: { strength: 1 }, slashBarrier: { strength: 1 } });
-          } else {
-            displayMiss(monster);
-          }
+          applyBuff(monster, { martialBarrier: { targetRace: "悪魔", strength: 1 }, slashBarrier: { targetRace: "悪魔", strength: 1 } });
         }
       },
     },
@@ -5413,25 +5361,13 @@ const monsterAbilities = {
       turns: [1],
       act: async function (skillUser) {
         for (const monster of skillUser.allies) {
-          if (monster.race.includes("悪魔")) {
-            applyBuff(monster, { lightResistance: { strength: 1 } });
-          } else {
-            displayMiss(monster);
-          }
+          applyBuff(monster, { lightResistance: { targetRace: "悪魔", strength: 1 } });
         }
         for (const monster of skillUser.allies) {
-          if (monster.race.includes("悪魔")) {
-            applyBuff(monster, { dodgeBuff: { strength: 0.5 } });
-          } else {
-            displayMiss(monster);
-          }
+          applyBuff(monster, { dodgeBuff: { targetRace: "悪魔", strength: 0.5 } });
         }
         for (const monster of skillUser.allies) {
-          if (monster.race.includes("悪魔")) {
-            applyBuff(monster, { intUp: { strength: 1 } });
-          } else {
-            displayMiss(monster);
-          }
+          applyBuff(monster, { intUp: { targetRace: "悪魔", strength: 1 } });
         }
       },
     },
@@ -5441,11 +5377,7 @@ const monsterAbilities = {
       turns: [1],
       act: async function (skillUser) {
         for (const monster of skillUser.allies) {
-          if (monster.race.includes("悪魔")) {
-            applyBuff(monster, { breathBarrier: { strength: 2 } });
-          } else {
-            displayMiss(monster);
-          }
+          applyBuff(monster, { breathBarrier: { targetRace: "悪魔", strength: 2 } });
         }
       },
     },
@@ -5479,10 +5411,7 @@ const monsterAbilities = {
       },
       act: async function (skillUser) {
         for (const tempTarget of skillUser.enemies) {
-          let skillTarget = tempTarget;
-          if (skillTarget.flags.hasSubstitute) {
-            skillTarget = parties.flat().find((monster) => monster.monsterId === skillTarget.flags.hasSubstitute.targetMonsterId);
-          }
+          const skillTarget = getSubstituteTarget(tempTarget);
           applyBuff(skillTarget, { maso: { maxDepth: 3 } });
           await sleep(100);
         }
@@ -5499,10 +5428,7 @@ const monsterAbilities = {
       },
       act: async function (skillUser) {
         for (const tempTarget of skillUser.enemies) {
-          let skillTarget = tempTarget;
-          if (skillTarget.flags.hasSubstitute) {
-            skillTarget = parties.flat().find((monster) => monster.monsterId === skillTarget.flags.hasSubstitute.targetMonsterId);
-          }
+          const skillTarget = getSubstituteTarget(tempTarget);
           applyBuff(skillTarget, { maso: { maxDepth: 3 } });
           await sleep(100);
         }
@@ -6393,16 +6319,16 @@ const grantedAbilities = {
       });
     },
   },
-  // しはいのさくせん：次ターンみがわり実行
-  shihaiSubstitute: {
-    name: "しはいのさくせんみがわり実行",
+  // ひれつ・しはい共通
+  boogieSubstitute: {
+    name: "ひれつ・しはいみがわり実行",
     timing: "attack",
     removeAfterExecute: true,
     disableMessage: true,
     unavailableIf: (skillUser) => !skillUser.buffs.boogieCurse,
     act: async function (skillUser) {
       delete skillUser.buffs.boogieCurse;
-      const aliveEnemies = skillUser.enemies.filter((monster) => !monster.flags.isDead);
+      const aliveEnemies = skillUser.aliveEnemies;
       if (!hasAbnormality(skillUser) && aliveEnemies.length > 0) {
         const randomTarget = aliveEnemies[Math.floor(Math.random() * aliveEnemies.length)];
         displayMessage(`${skillUser.name}は`, "敵の みがわりに なった！");
@@ -6411,6 +6337,7 @@ const grantedAbilities = {
       } else {
         displayMiss(skillUser);
       }
+      // みがわり実行の成否やみがわり先被りによる失敗にかかわらず行動停止を付与 hasAbnormalityに引っかからないようにみがわり判定後に付与
       applyBuff(skillUser, { boogieCurseSubstituting: { dispellableByRadiantWave: true, duration: 1, durationPolicy: "roundLimited" } });
     },
   },
@@ -6427,7 +6354,7 @@ const grantedAbilities = {
       if (aliveAllies.length > 0) {
         const randomTarget = aliveAllies[Math.floor(Math.random() * aliveAllies.length)];
         await sleep(130);
-        applyShihai(randomTarget, skillUser);
+        applyBoogieStrategy(randomTarget, { withTransfer: true, originalTarget: skillUser });
       }
     },
   },
@@ -6497,27 +6424,6 @@ const grantedAbilities = {
           await checkRecentlyKilledFlagForPoison(zakiTarget);
         }
       }
-    },
-  },
-  hiretsuSubstitute: {
-    name: "ひれつなさくせんみがわり実行",
-    timing: "attack",
-    removeAfterExecute: true,
-    disableMessage: true,
-    unavailableIf: (skillUser) => !skillUser.buffs.boogieCurse,
-    act: async function (skillUser) {
-      delete skillUser.buffs.boogieCurse;
-      const aliveEnemies = skillUser.enemies.filter((monster) => !monster.flags.isDead);
-      if (!hasAbnormality(skillUser) && aliveEnemies.length > 0) {
-        const randomTarget = aliveEnemies[Math.floor(Math.random() * aliveEnemies.length)];
-        displayMessage(`${skillUser.name}は`, "敵の みがわりに なった！");
-        await sleep(200);
-        applySubstitute(skillUser, randomTarget, false, false, true);
-      } else {
-        displayMiss(skillUser);
-      }
-      // みがわり実行の成否やみがわり先被りによる失敗にかかわらず行動停止を付与 hasAbnormalityに引っかからないようにみがわり判定後に付与
-      applyBuff(skillUser, { boogieCurseSubstituting: { dispellableByRadiantWave: true, duration: 1, durationPolicy: "roundLimited" } });
     },
   },
   meiouCounter: {

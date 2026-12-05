@@ -6238,16 +6238,8 @@ const skill = [
     preemptiveGroup: 8,
     act: async function (skillUser, skillTarget) {
       applyBuff(skillUser, { aiPursuitCommand: {} });
-      // 次ターン最初のattackAbility時点まで所持していれば みがわり・行動停止を実行 石化 死亡 亡者化で解除 現状重ねがけによる毎ターン強制みがわりが可能
-      applyBuff(skillTarget, { boogieCurse: { dispellableByRadiantWave: true, duration: 2, durationPolicy: "roundLimited", iconSrc: "willSubstitute" } });
       await sleep(130);
-      if (hasDuplicateAbility(skillTarget, grantedAbilities.shihaiSubstitute)) return;
-      const granted = grantAbility(skillTarget, grantedAbilities.hiretsuSubstitute, {
-        overrides: { turns: [fieldState.turnNum + 1] },
-      });
-      if (granted) {
-        displayMessage(`${skillTarget.name}は`, "次のラウンドで 敵の みがわりになる！");
-      }
+      applyBoogieStrategy(skillTarget, { withTransfer: false });
     },
   },
   {
@@ -6266,7 +6258,7 @@ const skill = [
     act: async function (skillUser, skillTarget) {
       applyBuff(skillUser, { aiPursuitCommand: {} });
       await sleep(130);
-      applyShihai(skillTarget);
+      applyBoogieStrategy(skillTarget, { withTransfer: true });
     },
   },
   {
@@ -7291,35 +7283,13 @@ const skill = [
     ignoreReflection: true,
     act: function (skillUser, skillTarget) {
       let damage = getRandomIntInclusive(94, 157);
-      let damageModifier = 1;
-      if (skillTarget.buffs.metal) {
-        damage *= skillTarget.buffs.metal.strength;
-        //メタルキラー処理
-        if (skillUser.buffs.metalKiller && skillTarget.buffs.metal.isMetalKillerTarget) {
-          damage *= skillUser.buffs.metalKiller.strength;
-        }
-      } else if (skillTarget.buffs.goddessLightMetal) {
-        damage *= 0.75;
-      }
-      // ダメージ軽減
-      if (skillTarget.buffs.protection) {
-        const strength = skillTarget.buffs.protection.strength;
-        // 不滅のたましい・業炎の加護は強制的に0とする
-        if (strength >= 1) {
-          damage = 0;
-        } else {
-          damage *= 1 - strength;
-        }
-      }
+      damage = applyMetalReduction(damage, skillTarget, skillUser, true);
+      damage = applyProtectionReduction(damage, skillTarget, false);
       // 一族のつるぎ
-      if (skillUser.buffs.weaponBuff) {
-        damageModifier += skillUser.buffs.weaponBuff.strength;
-      }
-      if (skillTarget.buffs.weaponBuff) {
-        damageModifier += skillTarget.buffs.weaponBuff.strength;
-      }
-      damage *= damageModifier;
-      applyDamage(skillTarget, damage, 1, true, false, false, false, null);
+      let damageModifier = 1;
+      if (skillUser.buffs.weaponBuff) damageModifier += skillUser.buffs.weaponBuff.strength;
+      if (skillTarget.buffs.weaponBuff) damageModifier += skillTarget.buffs.weaponBuff.strength;
+      applyDamage(skillTarget, damage * damageModifier, 1, true, false, false, false, null);
     },
   },
   {
