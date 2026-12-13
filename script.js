@@ -3090,7 +3090,7 @@ async function startTurn() {
   // バフ持続時間のデクリメント（ターン開始時）
   for (const party of parties) {
     for (const monster of party) {
-      await cleanupMonsterBuffs(monster, true);
+      await cleanupMonsterBuffs(monster, "turnStart");
     }
   }
 
@@ -3566,7 +3566,7 @@ async function processMonsterAction(skillUser) {
   // damagedMonstersを用意
   const damagedMonsters = {};
   // 1. バフ持続時間のデクリメント（行動後）
-  await cleanupMonsterBuffs(skillUser, false);
+  await cleanupMonsterBuffs(skillUser, "beforeAction");
 
   removeAllStickOut();
 
@@ -3834,6 +3834,11 @@ async function postActionProcess(skillUser, executingSkill = null, executedSkill
   // 7-5. 行動後発動特性の処理 // executingSkillがnullの場合に要注意
   if (skillUser.commandInput !== "skipThisTurn") {
     await runAbility(skillUser, "afterAction", { args: [executingSkill, executedSkills] });
+  }
+
+  // 行動後解除バフのデクリメント・削除（実行タイミング不明だが、継続MP回復の前であることは確認済み）
+  if (skillUser.commandInput !== "skipThisTurn") {
+    await cleanupMonsterBuffs(skillUser, "afterAction");
   }
 
   // 7-6. 属性断罪の刻印処理
@@ -7760,7 +7765,8 @@ function applyBuff(buffTarget, newBuff, skillUser = null, isReflection = false, 
     delete buffTarget.buffs[buffName].durationTable;
 
     // デクリメントタイプを決定
-    if (buffTarget.buffs[buffName].hasOwnProperty("duration") && buffTarget.buffs[buffName].durationPolicy !== "turnBased" && buffTarget.buffs[buffName].durationPolicy !== "roundLimited") {
+    const validPolicies = ["turnBased", "roundLimited", "afterAction"];
+    if (buffTarget.buffs[buffName].hasOwnProperty("duration") && !validPolicies.includes(buffTarget.buffs[buffName].durationPolicy)) {
       buffTarget.buffs[buffName].durationPolicy = "actionBased";
     }
 
@@ -7796,29 +7802,46 @@ function insertAll(newBuff) {
   }
 }
 
-async function cleanupMonsterBuffs(monster, isTurnStart = false) {
+async function cleanupMonsterBuffs(monster, timing = "beforeAction") {
   // roundLimited: ラウンド開始時削除 ラウンド経過デクリメント e.g. 蘇生封じ、行動早い、石化、天界/大樹、予測系
   // turnBased: 行動前削除 ラウンド経過デクリメント e.g. isStackable、スキルターン系
   // actionBased: 行動前削除 行動前デクリメント e.g. 無属性無効、状態異常、力ため、50%バリア、全属性ブレイク、world体技反射
+  // afterAction: 行動後発動特性の直後に削除 行動後デクリメント e.g. 孤高の獣のちからため
   // ラウンド経過デクリメントは、行動前/後いずれで付与されても同一ターンに切れる
   let isRemoved = false;
   for (const [buffName, buff] of Object.entries(monster.buffs)) {
     // 1. 持続時間のデクリメント
-    // isTurnStartがtrueなら "turnBased" と "roundLimited"、falseなら "actionBased"
-    const shouldDecrease = isTurnStart ? buff.durationPolicy === "turnBased" || buff.durationPolicy === "roundLimited" : buff.durationPolicy === "actionBased";
+    const shouldDecrease =
+      timing === "turnStart"
+        ? buff.durationPolicy === "turnBased" || buff.durationPolicy === "roundLimited"
+        : timing === "beforeAction"
+          ? buff.durationPolicy === "actionBased"
+          : timing === "afterAction"
+            ? buff.durationPolicy === "afterAction"
+            : false;
 
     if (buff.duration !== undefined && shouldDecrease) {
       buff.duration--;
     }
 
     // 2. 期限切れバフの削除判定
-    // isTurnStartがtrueなら "roundLimited"、falseなら "turnBased" と "actionBased"
     const isExpired = typeof buff.duration === "number" && buff.duration <= 0;
-    const matchTiming = isTurnStart ? buff.durationPolicy === "roundLimited" : buff.durationPolicy === "turnBased" || buff.durationPolicy === "actionBased";
+    const matchTiming =
+      timing === "turnStart"
+        ? buff.durationPolicy === "roundLimited"
+        : timing === "beforeAction"
+          ? buff.durationPolicy === "turnBased" || buff.durationPolicy === "actionBased"
+          : timing === "afterAction"
+            ? buff.durationPolicy === "afterAction"
+            : false;
 
     if (isExpired && matchTiming) {
-      const logMessage = isTurnStart ? `${fieldState.turnNum}R開始時:${monster.name}の${buffName}の効果が切れた!` : `${fieldState.turnNum}R:${monster.name}の${buffName}の効果が行動前に切れた!`;
-      console.log(logMessage);
+      const logMessages = {
+        turnStart: `${fieldState.turnNum}R開始時:${monster.name}の${buffName}の効果が切れた!`,
+        beforeAction: `${fieldState.turnNum}R:${monster.name}の${buffName}の効果が行動前に切れた!`,
+        afterAction: `${fieldState.turnNum}R:${monster.name}の${buffName}の効果が行動後に切れた!`,
+      };
+      console.log(logMessages[timing]);
 
       delete monster.buffs[buffName];
       isRemoved = true;

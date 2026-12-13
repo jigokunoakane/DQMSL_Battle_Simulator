@@ -4228,12 +4228,14 @@ const monsterAbilities = {
           act: async function (skillUser) {
             const targetMonsters = skillUser.allies.filter((monster) => monster.name === "ヘルゴラゴ" && !monster.flags.isDead && !monster.flags.isZombie);
             for (const helgorago of targetMonsters) {
-              if (!helgorago.buffs.powerCharge) {
-                applyBuff(helgorago, { powerCharge: { strength: 1.5 } });
-              } else {
-                const newStrength = Math.min(helgorago.buffs.powerCharge.strength + 0.5, 3);
-                applyBuff(helgorago, { powerCharge: { strength: newStrength } });
+              const currentStrength = helgorago.buffs.powerCharge?.strength;
+              let newStrength = 1.5;
+              if (currentStrength === 1.5) {
+                newStrength = 2;
+              } else if (currentStrength >= 2) {
+                newStrength = 3;
               }
+              applyBuff(helgorago, { powerCharge: { strength: newStrength, duration: 1, durationPolicy: "afterAction" } }); // 行動後にデクリメント
             }
           },
         },
