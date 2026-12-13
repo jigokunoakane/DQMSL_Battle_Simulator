@@ -602,6 +602,9 @@ function isSkillUnavailableForAI(skillName) {
     "いやしの雨",
     "きょうふのはもん",
     "超はどうほう",
+    "ブラックジョーク",
+    "ミールストーム",
+    "たいあたり",
     "リザオラル", // isHealSkillを指定しているため、いのちだいじに使用特技に対象に選ばれることを仮防止
   ];
   const availableFollowingSkillsOnAI = ["必殺の双撃", "無双のつるぎ", "いてつくマヒャド"];
@@ -3634,37 +3637,29 @@ async function processMonsterAction(skillUser) {
   }
 
   // 6. スキル実行処理の前に連携状態を確認
+  const cooperation = fieldState.cooperation;
   const currentTeamID = skillUser.teamID;
-  const previousTeamID = fieldState.cooperation.lastTeamID;
-  const previousSkillType = fieldState.cooperation.lastSkillType;
-  const isCooperationValid = fieldState.cooperation.isValid;
-  // 前回の行動と同じチームID・typeかつ、通常攻撃やダメージ無しではないときに連携
-  if (isCooperationValid && currentTeamID === previousTeamID && executingSkill.type === previousSkillType && executingSkill.type !== "notskill" && executingSkill.scalingStat !== "none") {
-    // 100%連携継続
-    fieldState.cooperation.count++;
-    console.log("100%の連携継続が発生");
-    console.log(`${fieldState.cooperation.count}連携!`);
-    showCooperationEffect(currentTeamID, fieldState.cooperation.count);
-  } else if (isCooperationValid && currentTeamID === previousTeamID && executingSkill.type !== "notskill" && executingSkill.scalingStat !== "none" && Math.random() < 0.33) {
-    // 33%の確率で連携継続
-    fieldState.cooperation.count++;
-    console.log("33%の連携継続が発生");
-    console.log(`${fieldState.cooperation.count}連携!`);
-    showCooperationEffect(currentTeamID, fieldState.cooperation.count);
+  // 今回のスキルが連携対象（通常攻撃・ダメージ無し・連携無効以外）か
+  const isCooperableSkill = executingSkill.type !== "notskill" && executingSkill.scalingStat !== "none" && !executingSkill.disableCooperation;
+  // 連携継続の基本条件を満たしているか
+  const canContinue = cooperation.isValid && currentTeamID === cooperation.lastTeamID && isCooperableSkill;
+  const isSameType = executingSkill.type === cooperation.lastSkillType;
+
+  // 同じtypeなら100%、異なるtypeなら33%の確率で連携継続
+  if (canContinue && (isSameType || Math.random() < 0.33)) {
+    cooperation.count++;
+    console.log(isSameType ? "100%の連携継続が発生" : "33%の連携継続が発生");
+    console.log(`${cooperation.count}連携!`);
+    showCooperationEffect(currentTeamID, cooperation.count);
   } else {
-    // 連携リセット
-    fieldState.cooperation.count = 1;
+    cooperation.count = 1;
     console.log("連携reset");
   }
+
   // スキル実行前に連携情報を更新
-  fieldState.cooperation.lastTeamID = currentTeamID;
-  fieldState.cooperation.lastSkillType = executingSkill.type;
-  // ダメージなしやskill以外のときはfalseに設定し、ダメージなし等から連携が継続しないように
-  if (executingSkill.type === "notskill" || executingSkill.scalingStat === "none") {
-    fieldState.cooperation.isValid = false;
-  } else {
-    fieldState.cooperation.isValid = true;
-  }
+  cooperation.lastTeamID = currentTeamID;
+  cooperation.lastSkillType = executingSkill.type;
+  cooperation.isValid = isCooperableSkill;
 
   // 6. スキル実行処理
   console.log(`${skillUser.name}のコマンド行動: ${executingSkill.name}を使用`);
@@ -4760,6 +4755,12 @@ function calculateDamage(
     // マダンテ系 呪文会心なし 乱数なし メタルボディの消費MP増加では増えない 連携倍率乗らない
     const MPbase = MPused === null ? calculateMPcost(skillUser, executingSkill) : MPused;
     baseDamage = Math.floor(executingSkill.MPDamageRatio * MPbase);
+  } else if (executingSkill.scalingStat === "hpRatio") {
+    // 敵の現在HP割合ダメージ（反射時はassignedSkillUserの現在HPを参照）
+    const hpReferenceMonster = isReflection ? assignedSkillUser : skillTarget;
+    const hpRatio = isReflection ? (executingSkill.reflectionHpDamageRatio ?? executingSkill.hpDamageRatio) : executingSkill.hpDamageRatio;
+    baseDamage = hpReferenceMonster.currentStatus.HP * hpRatio;
+    randomMultiplier = Math.floor(Math.random() * 11) * 0.01 + 0.95; // 推定
   } else if (executingSkill.ratio) {
     const status = {
       atk: skillUser.currentStatus.atk,
@@ -5011,7 +5012,7 @@ function calculateDamage(
   // ダメージ軽減
   damage = applyProtectionReduction(damage, skillTarget, executingSkill.ignoreProtection);
   // クリミス
-  if (skillTarget.buffs.crimsonMist) {
+  if (skillTarget.buffs.crimsonMist && !executingSkill.ignoreCrimsonMist) {
     damage *= 1 + skillTarget.buffs.crimsonMist.strength;
   }
   // ポセイドンダメージ軽減
@@ -5443,9 +5444,9 @@ function calculateDamage(
 
   // MP依存ではなくかつ完全固定でもないとき、加減算・そしでんバリア・新たなる神・バーン魔獣化・退廃のかぜを反映
   if (executingSkill.scalingStat !== "MP" && !executingSkill.isFixedDamage) {
-    // 加減算を反映
-    if (executingSkill.name === "混沌のキバ") {
-      damageModifier *= 2;
+    // 混沌のキバ
+    if (executingSkill.damageModifierScale) {
+      damageModifier *= executingSkill.damageModifierScale;
     }
     damage *= damageModifier + 1;
     // そしでん・新たなる神・バーン魔獣化を反映
@@ -8547,6 +8548,8 @@ function createSDmain(skillInfo) {
       skillDescriptionText += "呪文計算で　";
     } else if (skillInfo.MPDamageRatio) {
       skillDescriptionText += "消費量に応じて　";
+    } else if (skillInfo.scalingStat === "hpRatio") {
+      skillDescriptionText += `敵の現在HPの約${Math.round(skillInfo.hpDamageRatio * 100)}%の　`;
     }
 
     const elementName = {

@@ -5,7 +5,7 @@
  * @typedef {Object} BaseBuffEffect
  * @property {number} [probability] - 付与確率 (0〜1)
  * @property {number} [duration] - 持続ターン数
- * @property {"turnBased" | "actionBased" | "roundLimited"} [durationPolicy] - 持続時間の処理方法
+ * @property {"turnBased" | "actionBased" | "roundLimited" | "afterAction"} [durationPolicy] - 持続時間の処理方法
  * @property {boolean} [keepOnDeath] - 死亡時も維持されるか
  * @property {boolean} [unDispellable] - 解除不可
  * @property {boolean} [divineDispellable] - 神のはどう等のみで解除可能
@@ -207,7 +207,7 @@
  * @property {string} name - スキル識別名（必須）
  * @property {string} [displayName] - 表示名（任意。ある場合はこちらが表示される）
  * @property {"spell" | "slash" | "martial" | "breath" | "ritual" | "dance" | "notskill"} type - スキル種別
- * @property {"atk" | "int" | "fix" | "def" | "spd" | "MP" | "none"} scalingStat - ダメージ等の計算方式
+ * @property {"atk" | "int" | "fix" | "def" | "spd" | "MP" | "hpRatio" | "none"} scalingStat - ダメージ等の計算方式
  * @property {"fire" | "ice" | "thunder" | "io" | "wind" | "light" | "dark" | "none" | "notskill"} element - 属性
  * @property {"single" | "random" | "all" | "self" | "field" | "dead"} targetType - 対象範囲
  * @property {"ally" | "enemy"} targetTeam - 対象陣営
@@ -219,7 +219,9 @@
  * @property {number} [maxHitCount] - 連続ヒット回数（最大値）
  * @property {number} [ratio] - 攻撃倍率
  * @property {number} [damage] - 固定ダメージ値
- * @property {number} [MPDamageRatio] - MPダメージ倍率
+ * @property {number} [MPDamageRatio] - 消費MP依存のダメージ倍率
+ * @property {number} [hpDamageRatio] - 敵HP依存のダメージ倍率
+ * @property {number} [reflectionHpDamageRatio] - 反射時の敵HP依存のダメージ倍率
  *
  * --- 発動順・行動順 ---
  * @property {"preemptive" | "anchor"} [order] - 先制/アンカー指定
@@ -239,6 +241,7 @@
  * @property {number} [raceBaneMultiplier] - 系統特効倍率
  * @property {number} [anchorBonus] - アンカー発動時のボーナス倍率
  * @property {number} [substituteMultiplier] - みがわり特効倍率
+ * @property {number} [damageModifierScale] - 加算系補正(damageModifier)にかかる倍率 (混沌のキバ)
  * @property {Object.<string, number>} [abnormalityMultiplier] - 状態異常特効倍率 (例: { fear: 1.5 }) マソと競合
  * @property {{ 1: number, 2: number, 3: number, 4: number }} [masoMultiplier] - マソ深度特効倍率 (1〜4すべて必須)
  * @property {boolean} [hasEnhancedWeakness] - 弱点倍率1.8倍フラグ
@@ -267,6 +270,7 @@
  * @property {boolean} [ignoreBaiki] - バイキルト補正無視
  * @property {boolean} [ignorePowerCharge] - 力ため補正無視
  * @property {boolean} [ignoreManaBoost] - 魔力かくせい補正無視
+ * @property {boolean} [ignoreCrimsonMist] - ダメージ上昇状態無視
  * @property {boolean} [ignoreBarrier] - 斬撃防御等無視
  * @property {boolean} [ignorePetrification] - 石化貫通
  *
@@ -277,6 +281,7 @@
  * @property {boolean} [skipDeathCheck] - 死亡状態でも常に実行（skipThisTurn(リザオ蘇生時等)でも発動） ダメージありは戦闘終了直後でも実行
  * @property {boolean} [isCounterSkill] - カウンタースキルフラグ（skipThisTurn(リザオ蘇生時等)でも発動するが、死亡状態（flag.isDead）では実行しない）
  * @property {boolean} [skipSkillSealCheck] - 体技封じ・息封じ等の封じ無視（教団の光 勇者の家庭教師）
+ * @property {boolean} [disableCooperation] - 連携を発生・継続させない
  * @property {string} [followingSkill] - 後続スキル名
  * @property {string} [additionalVersion] - 追加バージョン名
  * @property {string} [domainElement] - 領界変化
@@ -8283,6 +8288,7 @@ const skill = [
     targetTeam: "enemy",
     hitCount: 6,
     MPcost: 55,
+    damageModifierScale: 2,
   },
   {
     name: "名もなき儀式",
@@ -9562,6 +9568,101 @@ const skill = [
     targetTeam: "enemy",
     MPcost: 100,
     damageByLevel: true,
+  },
+  {
+    name: "ブラックジョーク",
+    MPcost: 85,
+    type: "martial",
+    element: "none",
+    targetTeam: "enemy",
+    targetType: "all",
+    scalingStat: "hpRatio",
+    hpDamageRatio: 0.6,
+    reflectionHpDamageRatio: 0.1, // 反射時は使用者のHPの10% 反射倍率の適用有無不明（現状は適用）
+    ignoreBarrier: true,
+    ignorePowerCharge: true, // そもそも使用前に解除される
+    ignoreCrimsonMist: true,
+    disableCooperation: true,
+    damageModifierScale: 0, // 推定（禁忌の封印も乗らないはずのため）
+    onStart: async function (skillUser) {
+      let removed = false;
+      for (const buffName of ["powerCharge", "manaBoost", "breathCharge"]) {
+        // immuneToTensionClearであっても解除
+        if (skillUser.buffs[buffName]) {
+          delete skillUser.buffs[buffName];
+          removed = true;
+        }
+      }
+      if (removed) {
+        await updateMonsterBuffsDisplay(skillUser);
+      }
+    },
+    description2: "敵全体に　敵の現在HPの約60%の　無属性の体技攻撃",
+    description3: "攻撃前に　自分のため状態は解除される",
+  },
+  {
+    name: "ミールストーム",
+    MPcost: 85,
+    type: "martial",
+    element: "none",
+    targetTeam: "enemy",
+    targetType: "random",
+    hitCount: 4,
+    scalingStat: "hpRatio",
+    hpDamageRatio: 0.6,
+    reflectionHpDamageRatio: 0.1, // 反射時は使用者のHPの10% 反射倍率の適用有無不明（現状は適用）
+    ignoreSubstitute: true, // ブラックジョークとは異なる
+    ignoreBarrier: true,
+    ignorePowerCharge: true, // そもそも使用前に解除される
+    ignoreCrimsonMist: true,
+    disableCooperation: true,
+    damageModifierScale: 0, // 推定（禁忌の封印も乗らないはずのため）
+    onStart: async function (skillUser) {
+      let removed = false;
+      for (const buffName of ["powerCharge", "manaBoost", "breathCharge"]) {
+        // immuneToTensionClearであっても解除
+        if (skillUser.buffs[buffName]) {
+          delete skillUser.buffs[buffName];
+          removed = true;
+        }
+      }
+      if (removed) {
+        await updateMonsterBuffsDisplay(skillUser);
+      }
+    },
+    description2: "ランダムに4回　敵の現在HPの約60%の　無属性の体技攻撃",
+    description3: "攻撃前に　自分のため状態は解除される",
+  },
+  {
+    name: "たいあたり",
+    MPcost: 15,
+    type: "martial",
+    element: "none",
+    targetTeam: "enemy",
+    targetType: "single",
+    scalingStat: "hpRatio",
+    hpDamageRatio: 0.5, // 乱数が大きめ、4-6割くらい
+    ignoreBarrier: true,
+    ignorePowerCharge: true,
+    ignoreCrimsonMist: true,
+    ignoreTypeEvasion: true,
+    ignoreGuard: true,
+    disableCooperation: true,
+    damageModifierScale: 0, // todo: 無属性無効無視、メタル貫通
+    selfDamage: { damage: 500, isRandomDamage: false }, // todo: 最大HP基準で8割、死亡時蘇生不可
+    onStart: async function (skillUser) {
+      let removed = false;
+      for (const buffName of ["powerCharge", "manaBoost", "breathCharge"]) {
+        // immuneToTensionClearであっても解除
+        if (skillUser.buffs[buffName]) {
+          delete skillUser.buffs[buffName];
+          removed = true;
+        }
+      }
+      if (removed) {
+        await updateMonsterBuffsDisplay(skillUser);
+      }
+    },
   },
   {
     name: "冒涜のルンバ",

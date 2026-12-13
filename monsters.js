@@ -252,6 +252,7 @@ const monsters = [
     weight: 28,
     status: { HP: 842, MP: 346, atk: 341, def: 482, spd: 510, int: 550 },
     initialSkill: ["アルマゲスト", "しのルーレット", "タイダルウェイブ", "ほのお"],
+    anotherSkills: ["ミールストーム"],
     defaultGear: "metalNail",
     attribute: {
       initialBuffs: {
