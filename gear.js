@@ -175,6 +175,20 @@ const gear = [
     id: "rotoSword",
     weight: 5,
     status: { HP: 0, MP: 0, atk: 45, def: 0, spd: 20, int: 0 },
+    initialBuffs: {
+      autoRevive: {
+        keepOnDeath: true, // ロトの加護
+        unDispellable: true,
+        strength: 0.05,
+        iconSrc: "autoRevivedivineDispellable",
+        reviveBuffs: {
+          baiki: { strength: 1 },
+          defUp: { strength: 1 },
+          spdUp: { strength: 1 },
+          intUp: { strength: 1 },
+        },
+      },
+    },
   },
   {
     name: "勇者のつるぎ", //+10 会心5はない
@@ -603,25 +617,6 @@ const gearAbilities = {
       timing: "initial",
       act: async function (skillUser) {
         skillUser.skill[3] = "プチ神のはどう";
-      },
-    },
-  ],
-  rotoSword: [
-    {
-      name: "ロトの加護付与",
-      timing: "initial",
-      grantAbility: {
-        targetScope: "self",
-        deduplicateBy: "timing",
-        buff: { autoRevive: { keepOnDeath: true, unDispellable: true, strength: 0.05, act: "ロトの加護", iconSrc: "autoRevivedivineDispellable" } },
-        ability: {
-          name: "ロトの加護",
-          timing: "revive",
-          triggerName: "ロトの加護",
-          act: async function (monster) {
-            applyBuff(monster, { baiki: { strength: 1 }, defUp: { strength: 1 }, spdUp: { strength: 1 }, intUp: { strength: 1 } });
-          },
-        },
       },
     },
   ],

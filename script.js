@@ -2651,14 +2651,6 @@ const ABILITY_TIMING_CONFIG = {
     postActSleep: 0,
     endSleep: 0,
   },
-  revive: {
-    allowWhenDead: true,
-    skipMessage: true,
-    preSleep: 0,
-    postMessageSleep: 0,
-    postActSleep: 0,
-    endSleep: 0,
-  },
   zombify: {
     allowWhenZombie: true,
     skipMessage: true,
@@ -2712,18 +2704,10 @@ function resolveGrantTargets(caster, targetScope) {
  * 同一特性が既に付与されているか判定する
  * @param {Object} target - 対象モンスター
  * @param {Object} abilityDef - 特性定義オブジェクトの参照
- * @param {"source"|"timing"|"none"} [deduplicateBy="source"] - 重複判定モード
  * @returns {boolean}
  */
-function hasDuplicateAbility(target, abilityDef, deduplicateBy = "source") {
-  if (!Array.isArray(target?.abilities) || deduplicateBy === "none") return false;
-
-  if (deduplicateBy === "timing") {
-    // 例: 復讐の闘志(revive)を持つjahaには悪夢の再生(revive)を付与しない
-    return target.abilities.some((ab) => ab.timing === abilityDef.timing);
-  }
-
-  // デフォルト ("source"): 同じ定義オブジェクト参照を持つ場合は重複とみなす
+function hasDuplicateAbility(target, abilityDef) {
+  if (!Array.isArray(target?.abilities)) return false;
   return target.abilities.some((ab) => ab.sourceAbility === abilityDef);
 }
 
@@ -2732,9 +2716,9 @@ function hasDuplicateAbility(target, abilityDef, deduplicateBy = "source") {
  * @param {Object} target - 付与対象のモンスター
  * @param {Object} abilityDef - 特性定義オブジェクト（monsterAbilities / gearAbilities / grantedAbilities の要素）
  * @param {Object} [options={}]
- * @param {"source"|"timing"|"none"} [options.deduplicateBy="source"] - 重複判定モード
  * @param {Object} [options.overrides] - 動的に上書きするプロパティ（例: { turns: [nextTurn] }）
- * @returns {boolean} 付与できた場合は true、重複などで見送られた場合は false
+ * @param {string} [options.sourceType="granted"] - 出自
+ * @returns {boolean} 付与できた場合は true、重複で見送られた場合は false
  */
 function grantAbility(target, abilityDef, options = {}) {
   if (!target || !abilityDef) return false;
@@ -2742,10 +2726,9 @@ function grantAbility(target, abilityDef, options = {}) {
     target.abilities = [];
   }
 
-  // 出自（sourceType）を記録、デフォルトはgranted
-  const { deduplicateBy = "source", overrides = {}, sourceType = "granted" } = options;
+  const { overrides = {}, sourceType = "granted" } = options;
 
-  if (hasDuplicateAbility(target, abilityDef, deduplicateBy)) {
+  if (hasDuplicateAbility(target, abilityDef)) {
     return false;
   }
 
@@ -2785,9 +2768,7 @@ async function executeGrantAbility(caster, ability, shouldShowMessage = true) {
     }
 
     // 重複チェック・付与を一括実行
-    const granted = grantAbility(target, grantConfig.ability, {
-      deduplicateBy: grantConfig.deduplicateBy ?? "source",
-    });
+    const granted = grantAbility(target, grantConfig.ability);
 
     if (!granted) {
       if (shouldShowMessage) displayMiss(target);
@@ -6122,18 +6103,25 @@ async function reviveMonster(monster, HPratio = 1, ignoreReviveBlock = false, sk
 
     // リザオの場合の処理
     if (monster.buffs.autoRevive) {
-      monster.currentStatus.HP = Math.ceil(monster.defaultStatus.HP * monster.buffs.autoRevive.strength);
-      // abilities.reviveActにmonsterとact: 名前を渡して、abilities内の名前と一致した場合にのみ実行
-      if (monster.buffs.autoRevive.act) {
-        // nameを保存
-        const oldReviveBuffName = monster.buffs.autoRevive.act;
-        delete monster.buffs.autoRevive;
-        await runAbility(monster, "revive", {
-          triggerName: oldReviveBuffName,
-          args: [oldReviveBuffName],
-        });
-      } else {
-        delete monster.buffs.autoRevive;
+      const reviveBuff = monster.buffs.autoRevive;
+      monster.currentStatus.HP = Math.ceil(monster.defaultStatus.HP * reviveBuff.strength);
+      delete monster.buffs.autoRevive;
+
+      // 蘇生時フラグの付与（ゴア・しんりゅうおうの破壊衝動など）
+      if (reviveBuff.reviveFlags) {
+        Object.assign(monster.flags, structuredClone(reviveBuff.reviveFlags));
+      }
+
+      // 蘇生時バフの付与
+      if (reviveBuff.reviveBuffs) {
+        applyBuff(monster, structuredClone(reviveBuff.reviveBuffs));
+      }
+
+      // 確率での自動復活バフ再付与（72%ループなど）
+      if (reviveBuff.reapplyProbability && Math.random() < reviveBuff.reapplyProbability) {
+        // BUFF_MASTER由来のgetMessage関数があるとstructuredCloneでエラーになるため除外
+        const { getMessage, ...reapplyData } = reviveBuff;
+        applyBuff(monster, { autoRevive: structuredClone(reapplyData) });
       }
     } else {
       // リザオ以外の通常蘇生の場合の処理

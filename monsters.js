@@ -283,7 +283,12 @@ const monsters = [
         spdUp: { strength: 2 },
         spellReflection: { strength: 1, duration: 4, durationPolicy: "turnBased" }, // 混乱でも保持
         mindBarrier: { duration: 2 },
-        autoRevive: { keepOnDeath: true, divineDispellable: true, strength: 0.5, act: "竜の血に選ばれし者" },
+        autoRevive: {
+          keepOnDeath: true,
+          divineDispellable: true,
+          strength: 0.5,
+          reviveBuffs: { spdUp: { strength: 2 } }, // 竜の血に選ばれし者
+        },
       },
     },
     seed: { atk: 25, def: 0, spd: 95, int: 0 },
@@ -708,9 +713,21 @@ const monsters = [
     defaultGear: "kudaki",
     attribute: {
       initialBuffs: {
-        breathReflection: { strength: 1, duration: 4, durationPolicy: "turnBased" }, //いては解除可能
-        danceReflection: { strength: 1, duration: 3, durationPolicy: "turnBased" }, //いては解除可能
-        autoRevive: { keepOnDeath: true, divineDispellable: true, strength: 1, act: "破壊衝動" },
+        breathReflection: { strength: 1, duration: 4, durationPolicy: "turnBased" }, // いては解除可能
+        danceReflection: { strength: 1, duration: 3, durationPolicy: "turnBased" }, // いては解除可能
+        autoRevive: {
+          keepOnDeath: true,
+          divineDispellable: true,
+          strength: 1,
+          reapplyProbability: 0.72, // 破壊衝動
+          reviveFlags: { revivedByDestructiveImpulse: true },
+          reviveBuffs: {
+            baiki: { strength: 1 },
+            defUp: { strength: 1 },
+            spdUp: { strength: 1 },
+            intUp: { strength: 1 },
+          },
+        },
         fireBreak: { keepOnDeath: true, strength: 2, iconSrc: "fireBreakBoost" },
         mindBarrier: { duration: 3 },
         ritualReflection: { strength: 1.5, duration: 3, unDispellable: true, dispellableByAbnormality: true },
@@ -998,7 +1015,17 @@ const monsters = [
       initialBuffs: {
         iceBreak: { keepOnDeath: true, strength: 1 },
         lightBreak: { keepOnDeath: true, strength: 1 },
-        autoRevive: { keepOnDeath: true, divineDispellable: true, strength: 1, act: "神授のチカラ" },
+        autoRevive: {
+          keepOnDeath: true,
+          divineDispellable: true,
+          strength: 1,
+          reapplyProbability: 0.72, // 神授のチカラ
+          reviveBuffs: {
+            baiki: { strength: 1 },
+            defUp: { strength: 1 },
+            spellBarrier: { strength: 1 },
+          },
+        },
         protection: { strength: 0.34, duration: 3, noCrimsonMist: true },
       },
       1: { lightResistance: { strength: 3, targetType: "ally" } },
@@ -1865,7 +1892,18 @@ const monsters = [
       initialBuffs: {
         protection: { strength: 0.34, duration: 3, noCrimsonMist: true },
         intUp: { strength: 1 },
-        autoRevive: { keepOnDeath: true, divineDispellable: true, strength: 1, act: "復讐の闘志" },
+        autoRevive: {
+          keepOnDeath: true,
+          divineDispellable: true,
+          strength: 1,
+          reapplyProbability: 0.72, // 復讐の闘志
+          reviveBuffs: {
+            baiki: { strength: 1 },
+            defUp: { strength: 1 },
+            spdUp: { strength: 1 },
+            intUp: { strength: 1 },
+          },
+        },
         spellBarrier: { strength: 2 },
       },
       evenTurnBuffs: { defUp: { strength: 1 }, intUp: { strength: 1 } },
@@ -2772,7 +2810,14 @@ const monsters = [
       initialBuffs: {
         lightBreak: { keepOnDeath: true, strength: 2 },
         healEnhancement: { keepOnDeath: true },
-        autoRevive: { keepOnDeath: true, divineDispellable: true, strength: 1, act: "不滅のたましい" },
+        autoRevive: {
+          keepOnDeath: true,
+          divineDispellable: true,
+          strength: 1,
+          reviveBuffs: {
+            protection: { strength: 1, durationPolicy: "roundLimited", duration: 1 }, // 不滅のたましい
+          },
+        },
       },
       evenTurnBuffs: {
         defUp: { strength: 1 },
@@ -3450,16 +3495,6 @@ const monsterAbilities = {
       },
     },
   ],
-  haruto: [
-    {
-      name: "竜の血に選ばれし者",
-      timing: "revive",
-      triggerName: "竜の血に選ばれし者",
-      act: async function (monster) {
-        applyBuff(monster, { spdUp: { strength: 2 } });
-      },
-    },
-  ],
   world: [
     {
       name: "反撃ののろし",
@@ -3905,18 +3940,6 @@ const monsterAbilities = {
         }
       },
     },
-    {
-      name: "破壊衝動",
-      timing: "revive",
-      triggerName: "破壊衝動",
-      act: async function (monster) {
-        monster.flags.revivedByDestructiveImpulse = true;
-        applyBuff(monster, { baiki: { strength: 1 }, defUp: { strength: 1 }, spdUp: { strength: 1 }, intUp: { strength: 1 } });
-        if (Math.random() < 0.72) {
-          applyBuff(monster, { autoRevive: { keepOnDeath: true, divineDispellable: true, strength: 1, act: "破壊衝動" } });
-        }
-      },
-    },
   ],
   orugo: [
     {
@@ -4107,36 +4130,22 @@ const monsterAbilities = {
       },
     },
   ],
-  jaha: [
-    {
-      name: "復讐の闘志",
-      timing: "revive",
-      triggerName: "復讐の闘志",
-      act: async function (monster) {
-        applyBuff(monster, { baiki: { strength: 1 }, defUp: { strength: 1 }, spdUp: { strength: 1 }, intUp: { strength: 1 } });
-        if (Math.random() < 0.72) {
-          applyBuff(monster, { autoRevive: { keepOnDeath: true, divineDispellable: true, strength: 1, act: "復讐の闘志" } });
-        }
-      },
-    },
-  ],
   iburu: [
     {
       name: "悪夢の再生",
       timing: "initial",
-      grantAbility: {
-        targetScope: "allies",
-        targetCondition: (monster) => monster.race.includes("悪魔"),
-        deduplicateBy: "timing", // 復讐の闘志を持つjahaには重複付与しない（バフ・特性両方とも）
-        buff: { autoRevive: { keepOnDeath: true, divineDispellable: true, strength: 0.5, act: "悪夢の再生" } },
-        ability: {
-          name: "悪夢の再生",
-          timing: "revive",
-          triggerName: "悪夢の再生",
-          act: async function (monster) {
-            applyBuff(monster, { iburuSpdUp: { strength: 0.5 } });
-          },
-        },
+      act: async function (skillUser) {
+        for (const monster of skillUser.allies) {
+          applyBuff(monster, {
+            autoRevive: {
+              targetRace: "悪魔",
+              keepOnDeath: true,
+              divineDispellable: true,
+              strength: 0.5,
+              reviveBuffs: { iburuSpdUp: { strength: 0.5 } },
+            },
+          });
+        }
       },
     },
   ],
@@ -4144,19 +4153,18 @@ const monsterAbilities = {
     {
       name: "悪夢の再生",
       timing: "initial",
-      grantAbility: {
-        targetScope: "allies",
-        targetCondition: (monster) => monster.race.includes("悪魔"),
-        deduplicateBy: "timing", // 復讐の闘志を持つjahaには重複付与しない（バフ・特性両方とも）
-        buff: { autoRevive: { keepOnDeath: true, divineDispellable: true, strength: 0.5, act: "悪夢の再生" } },
-        ability: {
-          name: "悪夢の再生",
-          timing: "revive",
-          triggerName: "悪夢の再生",
-          act: async function (monster) {
-            applyBuff(monster, { iburuSpdUp: { strength: 0.5 } });
-          },
-        },
+      act: async function (skillUser) {
+        for (const monster of skillUser.allies) {
+          applyBuff(monster, {
+            autoRevive: {
+              targetRace: "悪魔",
+              keepOnDeath: true,
+              divineDispellable: true,
+              strength: 0.5,
+              reviveBuffs: { iburuSpdUp: { strength: 0.5 } },
+            },
+          });
+        }
       },
     },
     {
@@ -4178,17 +4186,6 @@ const monsterAbilities = {
     },
   ],
   munbaba: [
-    {
-      name: "神授のチカラ",
-      timing: "revive",
-      triggerName: "神授のチカラ",
-      act: async function (monster) {
-        applyBuff(monster, { baiki: { strength: 1 }, defUp: { strength: 1 }, spellBarrier: { strength: 1 } });
-        if (Math.random() < 0.72) {
-          applyBuff(monster, { autoRevive: { keepOnDeath: true, divineDispellable: true, strength: 1, act: "神授のチカラ" } });
-        }
-      },
-    },
     {
       name: "はんげきのゆきだま",
       timing: "counter",
@@ -4561,14 +4558,6 @@ const monsterAbilities = {
             displayMiss(monster);
           }
         }
-      },
-    },
-    {
-      name: "不滅のたましい",
-      timing: "revive",
-      triggerName: "不滅のたましい",
-      act: async function (monster) {
-        applyBuff(monster, { protection: { strength: 1, durationPolicy: "roundLimited", duration: 1 } });
       },
     },
   ],
