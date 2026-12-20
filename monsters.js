@@ -96,6 +96,7 @@
  * @typedef {Object} Monsters
  * @property {string} name - モンスター名
  * @property {string} id - モンスター識別ID
+ * @property {boolean} [isCustom] - 原作にないオリジナルモンスターか否か
  * @property {10 | 9 | 8 | 7 | 6} rank - ランク (SS: 10, S: 9, A: 8, B: 7, C: 6)
  * @property {Race[]} race - 系統
  * @property {SubRace[]} subRace - サブ系統
@@ -609,6 +610,7 @@ const monsters = [
   {
     name: "新生転生マジェス・ドレアム", //4
     id: "newMajesu",
+    isCustom: true,
     rank: 10,
     race: ["悪魔"], // why？
     subRace: ["神獣王", "DQMAS"],
@@ -1960,6 +1962,7 @@ const monsters = [
   {
     name: "新生イブール", //4 S+50
     id: "iburuNew",
+    isCustom: true,
     rank: 10,
     race: ["悪魔"],
     subRace: ["レジェンド"],
@@ -2236,6 +2239,7 @@ const monsters = [
   {
     name: "強新生アウルート", //44 防早50
     id: "aurutoNew",
+    isCustom: true,
     rank: 10,
     race: ["魔獣"],
     subRace: [],
@@ -3373,6 +3377,7 @@ const monsters = [
   {
     name: "やきとり",
     id: "bossmaen",
+    isCustom: true,
     rank: 10,
     race: ["ゾンビ"],
     subRace: [],

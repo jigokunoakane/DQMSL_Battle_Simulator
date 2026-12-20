@@ -410,20 +410,7 @@ function getSkillTypeName(skillType) {
 
 function getAvailableSkillsForOthers() {
   // MP0ではないがランダム付与の対象としない特殊skill additionalVersionも注意
-  const unavailableSkillsForOthers = [
-    "神楽の術下位",
-    "ツイスター下位",
-    "キングストーム下位",
-    "ネクロゴンドの衝撃下位",
-    "火竜変化呪文先制",
-    "教祖のはどう",
-    "光速イオナスペル",
-    "究極の構え",
-    "究極の絶技",
-    "真・天雷の舞い",
-    "真・轟雷滅殺剣",
-    "魂喰らい",
-  ];
+  const unavailableSkillsForOthers = ["神楽の術下位", "ツイスター下位", "キングストーム下位", "ネクロゴンドの衝撃下位", "火竜変化呪文先制"];
   // MP0でも付与して良いもの
   const availableMP0skills = [
     "ひかりのたま",
@@ -440,7 +427,7 @@ function getAvailableSkillsForOthers() {
     "夢幻のさばき",
   ];
 
-  const availableSkills = skill.filter((skill) => !unavailableSkillsForOthers.includes(skill.name) && (skill.MPcost !== 0 || availableMP0skills.includes(skill.name)));
+  const availableSkills = skill.filter((skill) => !skill.isCustom && !unavailableSkillsForOthers.includes(skill.name) && (skill.MPcost !== 0 || availableMP0skills.includes(skill.name)));
   return availableSkills;
 }
 
@@ -1321,8 +1308,7 @@ function disableSeedSelect(boolean) {
 
 document.getElementById("randomParty").addEventListener("click", function () {
   function getRandomUniqueMonsterIds(count) {
-    const excludeNames = new Set(["やきとり", "新生イブール", "強新生アウルート", "新生転生マジェス・ドレアム"]);
-    const candidates = monsters.filter((m) => !excludeNames.has(m.name));
+    const candidates = monsters.filter((m) => !m.isCustom);
 
     // 簡易シャッフルして先頭から count 個取得
     return candidates

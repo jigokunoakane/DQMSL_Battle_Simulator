@@ -225,6 +225,7 @@
  * --- 基本情報 ---
  * @property {string} name - スキル識別名（必須）
  * @property {string} [displayName] - 表示名（任意。ある場合はこちらが表示される）
+ * @property {boolean} [isCustom] - 原作にないオリジナルskillか否か
  * @property {"spell" | "slash" | "martial" | "breath" | "ritual" | "dance" | "notskill"} type - スキル種別
  * @property {"atk" | "int" | "fix" | "def" | "spd" | "MP" | "hpRatio" | "none"} scalingStat - ダメージ等の計算方式
  * @property {"fire" | "ice" | "thunder" | "io" | "wind" | "light" | "dark" | "none" | "notskill"} element - 属性
@@ -2175,6 +2176,7 @@ const skill = [
   },
   {
     name: "究極の構え",
+    isCustom: true,
     type: "martial",
     scalingStat: "none",
     element: "none",
@@ -2206,6 +2208,7 @@ const skill = [
   },
   {
     name: "究極の絶技",
+    isCustom: true,
     type: "slash",
     scalingStat: "atk",
     ratio: 1.05,
@@ -2222,6 +2225,7 @@ const skill = [
   },
   {
     name: "真・天雷の舞い",
+    isCustom: true,
     type: "dance",
     scalingStat: "fix",
     damage: 210,
@@ -2234,6 +2238,7 @@ const skill = [
   },
   {
     name: "魂喰らい",
+    isCustom: true,
     type: "ritual",
     scalingStat: "int",
     minInt: 100,
@@ -2258,6 +2263,7 @@ const skill = [
   },
   {
     name: "真・轟雷滅殺剣",
+    isCustom: true,
     type: "slash",
     scalingStat: "atk",
     ratio: 4.6,
@@ -5014,6 +5020,7 @@ const skill = [
   },
   {
     name: "教祖のはどう",
+    isCustom: true,
     type: "martial",
     scalingStat: "none",
     element: "none",
@@ -5487,6 +5494,7 @@ const skill = [
   },
   {
     name: "光速イオナスペル",
+    isCustom: true,
     type: "spell",
     scalingStat: "int",
     minInt: 100,
