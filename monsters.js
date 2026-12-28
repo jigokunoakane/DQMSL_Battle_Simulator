@@ -3506,7 +3506,7 @@ const monsterAbilities = {
       timing: "initial",
       grantAbility: {
         targetScope: "allies",
-        buff: { deathAbility: { keepOnDeath: true } },
+        buffs: { deathAbility: { keepOnDeath: true } },
         ability: {
           name: "反撃ののろしダメージバフ",
           timing: "death",
@@ -4024,7 +4024,7 @@ const monsterAbilities = {
       grantAbility: {
         targetScope: "allies",
         targetCondition: (monster) => monster.race.includes("悪魔"),
-        buff: { deathAbility: { keepOnDeath: true } },
+        buffs: { deathAbility: { keepOnDeath: true } },
         ability: {
           name: "一族のいかり",
           timing: "death",
@@ -4088,7 +4088,7 @@ const monsterAbilities = {
       grantAbility: {
         targetScope: "allies",
         targetCondition: (monster) => monster.race.includes("悪魔"),
-        buff: { autoRadiantWave: { durationPolicy: "roundLimited", duration: 3 } },
+        buffs: { autoRadiantWave: { durationPolicy: "roundLimited", duration: 3 } },
         ability: {
           name: "偽神の威光実行",
           timing: "support",
@@ -4218,7 +4218,7 @@ const monsterAbilities = {
         targetScope: "allies",
         excludeSelf: true,
         targetCondition: (monster) => monster.race.includes("魔獣"),
-        buff: { deathAbility: { keepOnDeath: true } },
+        buffs: { deathAbility: { keepOnDeath: true } },
         ability: {
           name: "孤高の獣発動",
           timing: "death",
@@ -4271,7 +4271,7 @@ const monsterAbilities = {
       grantAbility: {
         targetScope: "allies",
         targetCondition: (monster) => monster.race.includes("物質"),
-        buff: { deathAbility: { keepOnDeath: true } },
+        buffs: { deathAbility: { keepOnDeath: true } },
         ability: {
           name: "起爆装置爆発",
           timing: "death",
@@ -4656,7 +4656,7 @@ const monsterAbilities = {
       timing: "initialAttack",
       grantAbility: {
         targetScope: "enemies",
-        buff: { deathAbility: { keepOnDeath: true } },
+        buffs: { deathAbility: { keepOnDeath: true } },
         ability: {
           name: "毒素拡散",
           timing: "death",
@@ -5221,16 +5221,10 @@ const monsterAbilities = {
       name: "暗黒神の支配",
       timing: "attack",
       act: async function (skillUser) {
-        for (const party of parties) {
-          for (const monster of party) {
-            delete monster.flags.rapuFlag;
-          }
-        }
         const aliveEnemies = skillUser.aliveEnemies;
         const newTarget = aliveEnemies[Math.floor(Math.random() * aliveEnemies.length)];
         if (newTarget) {
           applyBuff(newTarget, { controlOfRapu: { keepOnDeath: true, durationPolicy: "roundLimited", duration: 1 } });
-          newTarget.flags.rapuFlag = fieldState.turnNum + 1;
         }
       },
     },
@@ -5692,6 +5686,13 @@ const monsterAbilities = {
       turns: [1],
       act: async function (skillUser) {
         applyBuff(skillUser, { spdUp: { strength: 1 } });
+      },
+    },
+    {
+      name: "虹のベール",
+      timing: "support",
+      turns: [1],
+      act: async function (skillUser) {
         for (const monster of skillUser.allies) {
           applyBuff(monster, { confusionBarrier: { duration: 3 } });
           await sleep(150);

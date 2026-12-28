@@ -2721,7 +2721,7 @@ function grantAbility(target, abilityDef, options = {}) {
   target.abilities.push({
     ...abilityDef,
     ...overrides,
-    sourceType: overrides.sourceType ?? abilityDef.sourceType ?? sourceType,
+    sourceType,
     sourceAbility: abilityDef,
   });
 
@@ -2738,7 +2738,7 @@ function removeAbility(target, abilityDef) {
   target.abilities = target.abilities.filter((ab) => ab.sourceAbility !== abilityDef);
 }
 
-async function executeGrantAbility(caster, ability, shouldShowMessage = true) {
+function executeGrantAbility(caster, ability, shouldShowMessage) {
   const grantConfig = ability.grantAbility;
   const targets = resolveGrantTargets(caster, grantConfig.targetScope);
 
@@ -2760,9 +2760,9 @@ async function executeGrantAbility(caster, ability, shouldShowMessage = true) {
       if (shouldShowMessage) displayMiss(target);
       continue;
     }
-    // applyBuffへskipMessageを渡す
-    if (grantConfig.buff) {
-      applyBuff(target, structuredClone(grantConfig.buff), caster, false, !shouldShowMessage);
+    // 特性付与に成功したときだけ付随バフを同時に付ける（アイコン・持続ターン管理用）、applyBuffへskipMessageを渡す
+    if (grantConfig.buffs) {
+      applyBuff(target, structuredClone(grantConfig.buffs), caster, false, !shouldShowMessage);
     }
   }
 }
@@ -2779,8 +2779,7 @@ async function runAbility(monster, timing, context = {}) {
     await sleep(config.initialSleep);
   }
 
-  const unavailableArgs = context.unavailableArgs ?? context.args ?? [];
-  const actArgs = context.actArgs ?? context.args ?? [];
+  const args = context.args ?? [];
 
   const isReviving = timing === "death" && Boolean((monster.buffs.autoRevive && !monster.buffs.reviveBlock) || monster.buffs.tagTransformation);
 
@@ -2820,7 +2819,7 @@ async function runAbility(monster, timing, context = {}) {
         continue;
       }
     }
-    if (ability.unavailableIf && ability.unavailableIf(monster, ...unavailableArgs)) {
+    if (ability.unavailableIf && ability.unavailableIf(monster, ...args)) {
       continue;
     }
 
@@ -2840,10 +2839,10 @@ async function runAbility(monster, timing, context = {}) {
     }
 
     if (ability.grantAbility) {
-      await executeGrantAbility(monster, ability, shouldShowMessage);
+      executeGrantAbility(monster, ability, shouldShowMessage);
     }
     if (ability.act) {
-      await ability.act(monster, ...actArgs);
+      await ability.act(monster, ...args);
     }
 
     if (ability.isOneTimeUse) {
@@ -3114,7 +3113,6 @@ async function startTurn() {
             // オルゴは"reviveNextTurn"内のactでMP回復を実行（変身後のバフ付与と発動順を調整するため）
             const executedCount = await runAbility(monster, "reviveNextTurn", {
               triggerName: monster.flags.reviveNextTurn,
-              args: [monster.flags.reviveNextTurn],
             });
             // それ以外はここでMP回復を実行
             if (executedCount === 0) {
@@ -4028,7 +4026,7 @@ async function executeSkill(
 
     // ヒット処理の実行
     console.log(`${skillUser.name}が${currentSkill.name}を実行`);
-    await processHitSequence(skillUser, currentSkill, assignedTarget, excludedTargets, killedByThisSkill, 0, null, executedSingleSkillTarget, isMonsterAction, damagedMonsters, isAIattack, MPused);
+    await processHitSequence(skillUser, currentSkill, assignedTarget, excludedTargets, killedByThisSkill, executedSingleSkillTarget, isMonsterAction, damagedMonsters, isAIattack, MPused);
 
     // 自傷処理（親スキルを参照） 敵を全滅させた後でも自傷・蘇生は実行される
     if (executingSkill.selfDamage) {
@@ -4095,8 +4093,6 @@ async function processHitSequence(
   assignedTarget,
   excludedTargets,
   killedByThisSkill,
-  currentHit,
-  singleSkillTarget = null,
   executedSingleSkillTarget = null,
   isProcessMonsterAction = false,
   damagedMonsters = null,
@@ -4107,9 +4103,9 @@ async function processHitSequence(
   const maxHitCount = executingSkill.maxHitCount;
   const hitCount = maxHitCount != null && maxHitCount > minHitCount ? Math.floor(Math.random() * (maxHitCount - minHitCount + 1)) + minHitCount : minHitCount;
 
-  let activeSingleTarget = singleSkillTarget;
+  let activeSingleTarget = null;
 
-  for (let hit = currentHit; hit < hitCount; hit++) {
+  for (let hit = 0; hit < hitCount; hit++) {
     // 戦闘終了時のみ即時return skip判定はしない
     if (shouldAbortSkillExecution(skillUser, executingSkill)) {
       return;
@@ -6069,7 +6065,6 @@ async function reviveMonster(monster, HPratio = 1, ignoreReviveBlock = false, sk
     if (monster.buffs.tagTransformation.act) {
       await runAbility(monster, "tagTransformation", {
         triggerName: monster.buffs.tagTransformation.act,
-        args: [monster.buffs.tagTransformation.act],
       });
     }
     delete monster.buffs.tagTransformation;
@@ -6172,7 +6167,6 @@ async function zombifyMonster(monster) {
   if (monster.flags.zombifyActName) {
     await runAbility(monster, "zombify", {
       triggerName: monster.flags.zombifyActName,
-      args: [monster.flags.zombifyActName],
     });
   }
   updateBattleIcons(monster);
@@ -9990,24 +9984,6 @@ async function imageExists(imageUrl) {
     });
   }
   return await imageCache[imageUrl];
-}
-
-// 取得用関数
-async function getImageUrlsThatExist(imageCache) {
-  const existingImageUrls = [];
-  for (const imageUrl in imageCache) {
-    if (imageCache.hasOwnProperty(imageUrl)) {
-      try {
-        const exists = await imageCache[imageUrl]; // Promiseの結果を待つ
-        if (exists) {
-          existingImageUrls.push(imageUrl);
-        }
-      } catch (error) {
-        console.error(`Error checking image URL ${imageUrl}:`, error);
-      }
-    }
-  }
-  return existingImageUrls;
 }
 
 // 先に読み込み
