@@ -190,6 +190,7 @@
  * @property {BaseBuffEffect} [controlOfRapu]
  * @property {BaseBuffEffect} [deathAbility]
  * @property {BaseBuffEffect} [demonKingBarrier]
+ * @property {BaseBuffEffect} [autoRadiantWave]
  * @property {BaseBuffEffect} [sosidenBarrier]
  * @property {BaseBuffEffect} [sinriReduction]
  * @property {BaseBuffEffect} [garumaBarrier]

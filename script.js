@@ -2671,19 +2671,45 @@ function matchesAbilityTurnCondition(ability, turnNum) {
   return true;
 }
 
-function resolveGrantTargets(caster, targetScope) {
+function resolveGrantTargets(caster, grantConfig, args = []) {
+  const targetScope = typeof grantConfig === "string" ? grantConfig : grantConfig?.targetScope;
+  const excludeSelf = typeof grantConfig === "object" && Boolean(grantConfig?.excludeSelf);
+  const rawRandomCount = typeof grantConfig === "object" ? grantConfig?.randomCount : undefined;
+
+  let targets = [];
   switch (targetScope) {
     case "self":
-      return [caster];
+      targets = [caster];
+      break;
     case "allies":
-      return caster.allies;
+      targets = [...caster.allies];
+      break;
     case "enemies":
-      return caster.enemies;
+      targets = [...caster.enemies];
+      break;
     case "all":
-      return [...caster.allies, ...caster.enemies];
+      targets = [...caster.allies, ...caster.enemies];
+      break;
+    case "counterTarget":
+      targets = args[0] ? [args[0]] : [];
+      break;
+    case "randomAlly":
+    case "randomEnemy": {
+      const source = targetScope === "randomAlly" ? caster.allies : caster.enemies;
+      const candidates = source.filter((m) => !m.flags?.isDead && !m.flags?.isZombie && (!excludeSelf || m.monsterId !== caster.monsterId));
+      if (candidates.length === 0) return [];
+      const resolvedCount = typeof rawRandomCount === "function" ? rawRandomCount(caster, ...args) : (rawRandomCount ?? 1);
+      const count = Math.max(0, resolvedCount);
+      return Array.from({ length: count }, () => candidates[Math.floor(Math.random() * candidates.length)]);
+    }
     default:
       return [];
   }
+
+  if (excludeSelf) {
+    targets = targets.filter((m) => m.monsterId !== caster.monsterId);
+  }
+  return targets;
 }
 
 /**
@@ -2740,20 +2766,15 @@ function removeAbility(target, abilityDef) {
 
 function executeGrantAbility(caster, ability, shouldShowMessage) {
   const grantConfig = ability.grantAbility;
-  const targets = resolveGrantTargets(caster, grantConfig.targetScope);
+  const targets = resolveGrantTargets(caster, grantConfig);
 
   for (const target of targets) {
-    if (grantConfig.excludeSelf && target.monsterId === caster.monsterId) {
-      continue;
-    }
-
     const isMatch = !grantConfig.targetCondition || grantConfig.targetCondition(target, caster);
     if (!isMatch) {
       if (shouldShowMessage) displayMiss(target);
       continue;
     }
 
-    // 重複チェック・付与を一括実行
     const granted = grantAbility(target, grantConfig.ability);
 
     if (!granted) {
@@ -2763,6 +2784,40 @@ function executeGrantAbility(caster, ability, shouldShowMessage) {
     // 特性付与に成功したときだけ付随バフを同時に付ける（アイコン・持続ターン管理用）、applyBuffへskipMessageを渡す
     if (grantConfig.buffs) {
       applyBuff(target, structuredClone(grantConfig.buffs), caster, false, !shouldShowMessage);
+    }
+  }
+}
+
+async function executeGrantBuff(caster, ability, skipMessage, args = []) {
+  const grantConfig = ability.grantBuff;
+  const targets = resolveGrantTargets(caster, grantConfig, args);
+
+  for (const rawTarget of targets) {
+    const target = grantConfig.resolveSubstitute ? getSubstituteTarget(rawTarget) : rawTarget;
+    if (!target || target.flags?.isDead) {
+      continue;
+    }
+
+    const isMatch = !grantConfig.targetCondition || grantConfig.targetCondition(target, caster, ...args);
+    if (!isMatch) {
+      continue;
+    }
+
+    const rawBuffs = typeof grantConfig.buffs === "function" ? grantConfig.buffs(target, caster, ...args) : grantConfig.buffs;
+    if (!rawBuffs) {
+      continue;
+    }
+
+    for (const [buffKey, buffData] of Object.entries(rawBuffs)) {
+      const isZombieBuffable = Boolean(buffData?.zombieBuffable ?? BUFF_MASTER[buffKey]?.zombieBuffable);
+      if (target.flags?.isZombie && !isZombieBuffable) {
+        continue;
+      }
+
+      applyBuff(target, { [buffKey]: structuredClone(buffData) }, caster, false, skipMessage);
+      if (!skipMessage) {
+        await sleep(150);
+      }
     }
   }
 }
@@ -2843,6 +2898,9 @@ async function runAbility(monster, timing, context = {}) {
     }
     if (ability.act) {
       await ability.act(monster, ...args);
+    }
+    if (ability.grantBuff) {
+      await executeGrantBuff(monster, ability, Boolean(config.skipMessage), args);
     }
 
     if (ability.isOneTimeUse) {

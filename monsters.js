@@ -3406,17 +3406,87 @@ const monsters = [
   },
 ];
 
+/**
+ * 特性の発動タイミング
+ * @typedef {(
+ *   "initial" |
+ *   "initialAttack" |
+ *   "turnStart" |
+ *   "support" |
+ *   "attack" |
+ *   "afterAction" |
+ *   "afterActionHeal" |
+ *   "following" |
+ *   "counter" |
+ *   "death" |
+ *   "tagTransformation" |
+ *   "zombify" |
+ *   "reviveNextTurn"
+ * )} AbilityTiming
+ */
+
+/**
+ * 特性によるバフ・特性付与の対象範囲
+ * @typedef {"self" | "allies" | "enemies" | "all" | "randomAlly" | "randomEnemy" | "counterTarget"} AbilityTargetScope
+ */
+
+/**
+ * 特性によるバフ付与設定
+ * @typedef {Object} AbilityGrantBuff
+ * @property {AbilityTargetScope} targetScope - 付与対象の範囲
+ * @property {(target: any, caster?: any) => boolean} [targetCondition] - 対象の絞り込み条件
+ * @property {number | ((caster: any) => number)} [randomCount] - ランダム付与時の対象数
+ * @property {boolean} [resolveSubstitute] - みがわり先へ対象を移すか
+ * @property {AppliedEffect | ((caster?: any) => AppliedEffect)} buffs - 付与するバフ・デバフ（またはそれを返す関数）
+ */
+
+/**
+ * 特性による別特性の付与設定
+ * @typedef {Object} AbilityGrantAbility
+ * @property {AbilityTargetScope} targetScope - 付与対象の範囲
+ * @property {(target: any, caster?: any) => boolean} [targetCondition] - 対象の絞り込み条件
+ * @property {boolean} [excludeSelf] - 自身を対象から除外するか
+ * @property {AppliedEffect} [buffs] - 特性と同時に付与するアイコン・持続ターン管理用バフ（例: deathAbility など）
+ * @property {Ability} ability - 付与する特性オブジェクト
+ */
+
+/**
+ * モンスター特性・装備特性・付与特性の定義
+ * @typedef {Object} Ability
+ *
+ * --- 基本情報・発動条件 ---
+ * @property {string} name - 特性名（識別名）
+ * @property {AbilityTiming} timing - 発動タイミング
+ * @property {string} [triggerName] - タッグ変身・執念・次ターン蘇生などのトリガー識別名
+ * @property {number[]} [turns] - 発動するターン番号のリスト (例: [1, 2])
+ * @property {"even" | "odd"} [turnType] - 偶数・奇数ターン限定指定
+ * @property {number} [fromTurn] - このターン以降に発動
+ * @property {number} [priority] - 同一タイミング内での実行優先度
+ *
+ * --- フラグ・制御 ---
+ * @property {boolean} [isOneTimeUse] - 戦闘中1回のみ発動するか
+ * @property {boolean} [removeAfterExecute] - 実行後にこの特性を削除するか（主に grantedAbilities 用）
+ * @property {boolean} [disableMessage] - 発動メッセージを非表示にするか
+ * @property {boolean} [ignoreSkipDeathAbilityFlag] - 死亡時特性スキップフラグを無視するか
+ *
+ * --- 判定・実行処理 ---
+ * @property {(skillUser: any) => void} [message] - 発動時のカスタムメッセージ出力処理
+ * @property {(skillUser: any, arg2?: any, arg3?: any) => boolean} [unavailableIf] - 発動不可条件 (arg2: executingSkill / counterTarget, arg3: receivedSkill)
+ * @property {AbilityGrantBuff} [grantBuff] - バフ・デバフ付与設定
+ * @property {AbilityGrantAbility} [grantAbility] - 味方・敵への特性付与設定
+ * @property {(skillUser: any, arg2?: any, arg3?: any) => Promise<void> | void} [act] - カスタム実行処理 (arg2: executingSkill / counterTarget, arg3: skillsToExecute / receivedSkill)
+ */
+
+/** @type {Object.<string, Ability[]>} */
 const monsterAbilities = {
   masudora: [
     {
       name: "全能の加護",
       timing: "initial",
-      act: async function (skillUser) {
-        for (const monster of skillUser.allies) {
-          if (monster.race.includes("ドラゴン")) {
-            applyBuff(monster, { allElementalBoost: { strength: 0.2, duration: 4 } });
-          }
-        }
+      grantBuff: {
+        targetScope: "allies",
+        targetCondition: (target) => target.race.includes("ドラゴン"),
+        buffs: { allElementalBoost: { strength: 0.2, duration: 4 } },
       },
     },
     {
@@ -3446,28 +3516,24 @@ const monsterAbilities = {
       name: "一族の息吹",
       timing: "support",
       turns: [1],
-      act: async function (skillUser) {
-        for (const monster of skillUser.allies) {
-          if (monster.race.includes("ドラゴン")) {
-            applyBuff(monster, { allElementalBreak: { strength: 1, duration: 4, divineDispellable: true } });
-            await sleep(150);
-          }
-        }
+      grantBuff: {
+        targetScope: "allies",
+        targetCondition: (target) => target.race.includes("ドラゴン"),
+        buffs: { allElementalBreak: { strength: 1, duration: 4, divineDispellable: true } },
       },
     },
     {
       name: "天の竜気発動",
       timing: "attack",
-      disableMessage: true,
       isOneTimeUse: true,
+      message: function () {
+        displayMessage("天の竜気の", "効果が発動！");
+      },
       unavailableIf: (skillUser) => !skillUser.buffs.dragonPreemptiveAction || skillUser.buffs.dragonPreemptiveAction.strength < 3,
-      act: async function (skillUser) {
-        const aliveDragons = skillUser.aliveAllies.filter((member) => member.race.includes("ドラゴン"));
-        for (const member of aliveDragons) {
-          displayMessage("天の竜気の", "効果が発動！");
-          applyBuff(member, { preemptiveAction: {} });
-          await sleep(150);
-        }
+      grantBuff: {
+        targetScope: "allies",
+        targetCondition: (target) => target.race.includes("ドラゴン"),
+        buffs: { preemptiveAction: {} },
       },
     },
   ],
@@ -3482,8 +3548,9 @@ const monsterAbilities = {
           name: "祭の名残付与",
           timing: "afterAction",
           disableMessage: true,
-          act: async function (skillUser) {
-            applyBuff(skillUser, { sinriReduction: { duration: 1, durationPolicy: "roundLimited", unDispellable: true } });
+          grantBuff: {
+            targetScope: "self",
+            buffs: { sinriReduction: { duration: 1, durationPolicy: "roundLimited", unDispellable: true } },
           },
         },
       },
@@ -3493,10 +3560,9 @@ const monsterAbilities = {
       timing: "attack",
       turns: [1],
       unavailableIf: (skillUser) => !hasEnoughMonstersOfType(skillUser.allies, "ドラゴン", 5),
-      act: async function (skillUser) {
-        for (const monster of skillUser.enemies) {
-          applyBuff(monster, { reviveBlock: { name: "竜衆の鎮魂", duration: 1 } });
-        }
+      grantBuff: {
+        targetScope: "enemies",
+        buffs: { reviveBlock: { name: "竜衆の鎮魂", duration: 1 } },
       },
     },
   ],
@@ -3513,13 +3579,9 @@ const monsterAbilities = {
           message: function (skillUser) {
             displayMessage(`${skillUser.name} がチカラつき`, "反撃ののろし の効果が発動！");
           },
-          act: async function (skillUser) {
-            for (const monster of skillUser.allies) {
-              if (!monster.flags.isDead) {
-                applyBuff(monster, { worldBuff: { keepOnDeath: true, strength: 0.05, zombieBuffable: true } });
-                await sleep(100);
-              }
-            }
+          grantBuff: {
+            targetScope: "allies",
+            buffs: { worldBuff: { keepOnDeath: true, strength: 0.05, zombieBuffable: true } },
           },
         },
       },
@@ -3531,10 +3593,9 @@ const monsterAbilities = {
       message: function (skillUser) {
         displayMessage(`${skillUser.name}が チカラつき`, "反撃ののろしがあがった！");
       },
-      act: async function (skillUser) {
-        for (const monster of skillUser.allies) {
-          applyBuff(monster, { continuousHealing: { strength: 275 } });
-        }
+      grantBuff: {
+        targetScope: "allies",
+        buffs: { continuousHealing: { strength: 275 } },
       },
     },
   ],
@@ -3574,9 +3635,15 @@ const monsterAbilities = {
         applyHeal(monster, monster.defaultStatus.MP, true);
         await sleep(250);
         delete monster.buffs.lightSuperBreak;
-        applyBuff(monster, { lightUltraBreak: { keepOnDeath: true } });
-        applyBuff(monster, { baiki: { strength: 1 }, defUp: { strength: 1 }, spdUp: { strength: 1 }, intUp: { strength: 1 } });
-        applyBuff(monster, {
+      },
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          lightUltraBreak: { keepOnDeath: true },
+          baiki: { strength: 1 },
+          defUp: { strength: 1 },
+          spdUp: { strength: 1 },
+          intUp: { strength: 1 },
           martialReflection: {
             strength: 1.5,
             duration: 2,
@@ -3586,9 +3653,9 @@ const monsterAbilities = {
             dispellableByAbnormality: true,
             dispellableBySpecificAbnormality: true,
           },
-        });
-        applyBuff(monster, { sosidenBarrier: { duration: 2, durationPolicy: "roundLimited", divineDispellable: true } });
-        applyBuff(monster, { demonKingBarrier: { duration: 2, durationPolicy: "roundLimited", divineDispellable: true, iconSrc: "none" } });
+          sosidenBarrier: { duration: 2, durationPolicy: "roundLimited", divineDispellable: true },
+          demonKingBarrier: { duration: 2, durationPolicy: "roundLimited", divineDispellable: true, iconSrc: "none" },
+        },
       },
     },
   ],
@@ -3604,9 +3671,17 @@ const monsterAbilities = {
         await sleep(250);
         delete monster.buffs.fireBreak;
         delete monster.buffs.thunderSuperBreak;
-        applyBuff(monster, { thunderUltraBreak: { keepOnDeath: true } });
-        applyBuff(monster, { protection: { divineDispellable: true, strength: 0.7, duration: 3, iconSrc: "protectiondivineDispellablestr0.7" } });
-        applyBuff(monster, { baiki: { strength: 1 }, defUp: { strength: 1 }, spdUp: { strength: 1 }, intUp: { strength: 1 } });
+      },
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          thunderUltraBreak: { keepOnDeath: true },
+          protection: { divineDispellable: true, strength: 0.7, duration: 3, iconSrc: "protectiondivineDispellablestr0.7" },
+          baiki: { strength: 1 },
+          defUp: { strength: 1 },
+          spdUp: { strength: 1 },
+          intUp: { strength: 1 },
+        },
       },
     },
   ],
@@ -3623,10 +3698,18 @@ const monsterAbilities = {
         applyHeal(monster, monster.defaultStatus.MP, true);
         await sleep(250);
         delete monster.buffs.iceSuperBreak;
-        applyBuff(monster, { iceUltraBreak: { keepOnDeath: true } });
-        applyBuff(monster, { protection: { divineDispellable: true, strength: 0.5, duration: 3 } });
-        applyBuff(monster, { dodgeBuff: { strength: 0.7, duration: 3 } });
-        applyBuff(monster, { baiki: { strength: 1 }, defUp: { strength: 1 }, spdUp: { strength: 1 }, intUp: { strength: 1 } });
+      },
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          iceUltraBreak: { keepOnDeath: true },
+          protection: { divineDispellable: true, strength: 0.5, duration: 3 },
+          dodgeBuff: { strength: 0.7, duration: 3 },
+          baiki: { strength: 1 },
+          defUp: { strength: 1 },
+          spdUp: { strength: 1 },
+          intUp: { strength: 1 },
+        },
       },
     },
   ],
@@ -3644,9 +3727,17 @@ const monsterAbilities = {
         await sleep(250);
         delete monster.buffs.fireSuperBreak;
         delete monster.buffs.lightSuperBreak;
-        applyBuff(monster, { fireUltraBreak: { keepOnDeath: true } });
-        applyBuff(monster, { protection: { divineDispellable: true, strength: 0.5, duration: 3 } });
-        applyBuff(monster, { baiki: { strength: 1 }, defUp: { strength: 1 }, spdUp: { strength: 1 }, intUp: { strength: 1 } });
+      },
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          fireUltraBreak: { keepOnDeath: true },
+          protection: { divineDispellable: true, strength: 0.5, duration: 3 },
+          baiki: { strength: 1 },
+          defUp: { strength: 1 },
+          spdUp: { strength: 1 },
+          intUp: { strength: 1 },
+        },
       },
     },
     {
@@ -3672,9 +3763,17 @@ const monsterAbilities = {
         delete monster.buffs.ioSuperBreak;
         delete monster.buffs.darkSuperBreak;
         monster.buffs.darkBreak.strength = 1;
-        applyBuff(monster, { ioUltraBreak: { keepOnDeath: true } });
-        applyBuff(monster, { protection: { divineDispellable: true, strength: 0.5, duration: 3 } });
-        applyBuff(monster, { baiki: { strength: 1 }, defUp: { strength: 1 }, spdUp: { strength: 1 }, intUp: { strength: 1 } });
+      },
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          ioUltraBreak: { keepOnDeath: true },
+          protection: { divineDispellable: true, strength: 0.5, duration: 3 },
+          baiki: { strength: 1 },
+          defUp: { strength: 1 },
+          spdUp: { strength: 1 },
+          intUp: { strength: 1 },
+        },
       },
     },
   ],
@@ -3698,11 +3797,19 @@ const monsterAbilities = {
         }
         delete monster.buffs.thunderBreak;
         delete monster.buffs.ioBreak;
-        monster.buffs.fireBreak = { keepOnDeath: true, strength: 2, iconSrc: "fireBreakBoost" };
         delete monster.buffs.fireSuperBreak;
-        applyBuff(monster, { fireUltraBreak: { keepOnDeath: true } });
-        applyBuff(monster, { protection: { divineDispellable: true, strength: 0.4, duration: 3, iconSrc: "protectiondivineDispellablestr0.4" } });
-        applyBuff(monster, { baiki: { strength: 1 }, defUp: { strength: 1 }, spdUp: { strength: 1 }, intUp: { strength: 1 } });
+        monster.buffs.fireBreak = { keepOnDeath: true, strength: 2, iconSrc: "fireBreakBoost" };
+      },
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          fireUltraBreak: { keepOnDeath: true },
+          protection: { divineDispellable: true, strength: 0.4, duration: 3, iconSrc: "protectiondivineDispellablestr0.4" },
+          baiki: { strength: 1 },
+          defUp: { strength: 1 },
+          spdUp: { strength: 1 },
+          intUp: { strength: 1 },
+        },
       },
     },
     {
@@ -3828,9 +3935,13 @@ const monsterAbilities = {
       unavailableIf: (skillUser) => skillUser.flags.hasTransformed,
       act: async function (skillUser) {
         applyDamage(skillUser, 60, 1, true);
-        applyBuff(skillUser, { manaBoost: { strength: 1.2, name: "光魔の杖" } });
-        await sleep(100);
-        applyBuff(skillUser, { powerCharge: { strength: 1.2, name: "光魔の杖" } });
+      },
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          manaBoost: { strength: 1.2, name: "光魔の杖" },
+          powerCharge: { strength: 1.2, name: "光魔の杖" },
+        },
       },
     },
     {
@@ -3881,10 +3992,13 @@ const monsterAbilities = {
       unavailableIf: (skillUser) => !skillUser.flags.thisTurn.applyDreamEvasion,
       act: async function (skillUser) {
         delete skillUser.flags.thisTurn.applyDreamEvasion;
-        applyBuff(skillUser, { spdUp: { strength: 1 } });
         grantAbility(skillUser, grantedAbilities.dreamMajinNoIgenNextTurn, {
           overrides: { turns: [fieldState.turnNum + 1] },
         });
+      },
+      grantBuff: {
+        targetScope: "self",
+        buffs: { spdUp: { strength: 1 } },
       },
     },
   ],
@@ -3895,15 +4009,9 @@ const monsterAbilities = {
       message: function (skillUser) {
         displayMessage(`${skillUser.name}の特性により`, "冥界の霧 が発動！");
       },
-      act: async function (skillUser) {
-        for (const monster of skillUser.allies) {
-          applyBuff(monster, { healBlock: {} });
-          await sleep(150);
-        }
-        for (const monster of skillUser.enemies) {
-          applyBuff(monster, { healBlock: {} });
-          await sleep(150);
-        }
+      grantBuff: {
+        targetScope: "all",
+        buffs: { healBlock: {} },
       },
     },
     {
@@ -3911,12 +4019,9 @@ const monsterAbilities = {
       timing: "support",
       turns: [1],
       disableMessage: true,
-      act: async function (skillUser) {
-        for (const monster of skillUser.allies) {
-          applyBuff(monster, { windBreak: { divineDispellable: true, durationPolicy: "roundLimited", duration: 2, strength: 1, iconSrc: "windBreakBoost" } });
-          displayMessage(`${monster.name}は`, "風の使い手状態になった！");
-          await sleep(150);
-        }
+      grantBuff: {
+        targetScope: "allies",
+        buffs: { windBreak: { divineDispellable: true, durationPolicy: "roundLimited", duration: 2, strength: 1, iconSrc: "windBreakBoost" } },
       },
     },
     {
@@ -3937,12 +4042,9 @@ const monsterAbilities = {
       timing: "support",
       turns: [1],
       disableMessage: true,
-      act: async function (skillUser) {
-        for (const monster of skillUser.allies) {
-          applyBuff(monster, { fireBreak: { divineDispellable: true, durationPolicy: "roundLimited", duration: 2, strength: 1, iconSrc: "fireBreakBoost" } });
-          displayMessage(`${monster.name}は`, "炎の使い手状態になった！");
-          await sleep(150);
-        }
+      grantBuff: {
+        targetScope: "allies",
+        buffs: { fireBreak: { divineDispellable: true, durationPolicy: "roundLimited", duration: 2, strength: 1, iconSrc: "fireBreakBoost" } },
       },
     },
   ],
@@ -4003,8 +4105,9 @@ const monsterAbilities = {
       name: "聖騎士のよろい",
       timing: "initial",
       unavailableIf: (skillUser) => hasEnoughMonstersOfType(skillUser.allies, "ドラゴン", 2),
-      act: async function (skillUser) {
-        applyBuff(skillUser, { defUp: { strength: 1 } });
+      grantBuff: {
+        targetScope: "self",
+        buffs: { defUp: { strength: 1 } },
       },
     },
     {
@@ -4032,19 +4135,15 @@ const monsterAbilities = {
           message: function (skillUser) {
             displayMessage(`${skillUser.name} がチカラつき`, "一族のいかり の効果が発動！");
           },
-          act: async function (skillUser) {
-            for (const monster of skillUser.allies) {
-              if (!monster.flags.isDead && monster.race.includes("悪魔")) {
-                applyBuff(monster, { baiki: { strength: 1 } });
-                await sleep(150);
-                applyBuff(monster, { defUp: { strength: 1 } });
-                await sleep(150);
-                applyBuff(monster, { spdUp: { strength: 1 } });
-                await sleep(150);
-                applyBuff(monster, { intUp: { strength: 1 } });
-                await sleep(150);
-              }
-            }
+          grantBuff: {
+            targetScope: "allies",
+            targetCondition: (target) => target.race.includes("悪魔"),
+            buffs: {
+              baiki: { strength: 1 },
+              defUp: { strength: 1 },
+              spdUp: { strength: 1 },
+              intUp: { strength: 1 },
+            },
           },
         },
       },
@@ -4056,10 +4155,13 @@ const monsterAbilities = {
       message: function () {
         displayMessage("特性により", "禁忌の封印 が発動！");
       },
-      act: async function (skillUser) {
-        for (const monster of skillUser.allies) {
-          applyBuff(monster, { tabooSeal: { targetRace: "悪魔", keepOnDeath: true, strength: -0.5 }, internalSpdUp: { targetRace: "悪魔", keepOnDeath: true, strength: 0.5 } });
-        }
+      grantBuff: {
+        targetScope: "allies",
+        targetCondition: (target) => target.race.includes("悪魔"),
+        buffs: {
+          tabooSeal: { keepOnDeath: true, strength: -0.5 },
+          internalSpdUp: { keepOnDeath: true, strength: 0.5 },
+        },
       },
     },
     {
@@ -4067,10 +4169,10 @@ const monsterAbilities = {
       timing: "afterAction",
       isOneTimeUse: true,
       unavailableIf: (skillUser, executingSkill) => !executingSkill || executingSkill.type !== "martial",
-      act: async function (skillUser) {
-        for (const monster of skillUser.allies) {
-          applyBuff(monster, { autoRevive: { targetRace: "悪魔", keepOnDeath: true, strength: 0.5 } });
-        }
+      grantBuff: {
+        targetScope: "allies",
+        targetCondition: (target) => target.race.includes("悪魔"),
+        buffs: { autoRevive: { keepOnDeath: true, strength: 0.5 } },
       },
     },
     {
@@ -4106,12 +4208,10 @@ const monsterAbilities = {
     {
       name: "奈落の衣",
       timing: "support",
-      act: async function (skillUser) {
-        if (hasAbnormality(skillUser)) {
-          displayMiss(skillUser);
-        } else {
-          applyBuff(skillUser, { protection: { divineDispellable: true, strength: 0.5, durationPolicy: "roundLimited", duration: 1 } });
-        }
+      grantBuff: {
+        targetScope: "self",
+        targetCondition: (target) => !hasAbnormality(target),
+        buffs: { protection: { divineDispellable: true, strength: 0.5, durationPolicy: "roundLimited", duration: 1 } },
       },
     },
   ],
@@ -4120,10 +4220,13 @@ const monsterAbilities = {
       name: "魔女のベール",
       timing: "support",
       turns: [1],
-      act: async function (skillUser) {
-        for (const monster of skillUser.allies) {
-          applyBuff(monster, { slashBarrier: { targetRace: "悪魔", strength: 1 }, paralyzeBarrier: { targetRace: "悪魔", duration: 3 } });
-        }
+      grantBuff: {
+        targetScope: "allies",
+        targetCondition: (target) => target.race.includes("悪魔"),
+        buffs: {
+          slashBarrier: { strength: 1 },
+          paralyzeBarrier: { duration: 3 },
+        },
       },
     },
     {
@@ -4139,18 +4242,17 @@ const monsterAbilities = {
     {
       name: "悪夢の再生",
       timing: "initial",
-      act: async function (skillUser) {
-        for (const monster of skillUser.allies) {
-          applyBuff(monster, {
-            autoRevive: {
-              targetRace: "悪魔",
-              keepOnDeath: true,
-              divineDispellable: true,
-              strength: 0.5,
-              reviveBuffs: { iburuSpdUp: { strength: 0.5 } },
-            },
-          });
-        }
+      grantBuff: {
+        targetScope: "allies",
+        targetCondition: (target) => target.race.includes("悪魔"),
+        buffs: {
+          autoRevive: {
+            keepOnDeath: true,
+            divineDispellable: true,
+            strength: 0.5,
+            reviveBuffs: { iburuSpdUp: { strength: 0.5 } },
+          },
+        },
       },
     },
   ],
@@ -4158,27 +4260,26 @@ const monsterAbilities = {
     {
       name: "悪夢の再生",
       timing: "initial",
-      act: async function (skillUser) {
-        for (const monster of skillUser.allies) {
-          applyBuff(monster, {
-            autoRevive: {
-              targetRace: "悪魔",
-              keepOnDeath: true,
-              divineDispellable: true,
-              strength: 0.5,
-              reviveBuffs: { iburuSpdUp: { strength: 0.5 } },
-            },
-          });
-        }
+      grantBuff: {
+        targetScope: "allies",
+        targetCondition: (target) => target.race.includes("悪魔"),
+        buffs: {
+          autoRevive: {
+            keepOnDeath: true,
+            divineDispellable: true,
+            strength: 0.5,
+            reviveBuffs: { iburuSpdUp: { strength: 0.5 } },
+          },
+        },
       },
     },
     {
       name: "いきなり悪魔系にマインドバリア",
       timing: "initial",
-      act: async function (skillUser) {
-        for (const monster of skillUser.allies) {
-          applyBuff(monster, { mindBarrier: { targetRace: "悪魔", duration: 3 } });
-        }
+      grantBuff: {
+        targetScope: "allies",
+        targetCondition: (target) => target.race.includes("悪魔"),
+        buffs: { mindBarrier: { duration: 3 } },
       },
     },
     {
@@ -4203,11 +4304,13 @@ const monsterAbilities = {
     {
       name: "一族のほこり",
       timing: "initial",
-      act: async function (skillUser) {
-        for (const monster of skillUser.allies) {
-          applyBuff(monster, { goragoAtk: { targetRace: "魔獣", strength: 0.15 } });
-          applyBuff(monster, { goragoSpd: { targetRace: "魔獣", strength: 0.15 } });
-        }
+      grantBuff: {
+        targetScope: "allies",
+        targetCondition: (target) => target.race.includes("魔獣"),
+        buffs: {
+          goragoAtk: { strength: 0.15 },
+          goragoSpd: { strength: 0.15 },
+        },
       },
     },
     {
@@ -4291,21 +4394,19 @@ const monsterAbilities = {
       message: function (skillUser) {
         displayMessage(`${skillUser.name}の`, "斬撃よそく！");
       },
-      act: async function (skillUser) {
-        applyBuff(skillUser, { slashReflection: { strength: 1.5, duration: 1, durationPolicy: "roundLimited", unDispellable: true, dispellableByAbnormality: true } });
+      grantBuff: {
+        targetScope: "self",
+        buffs: { slashReflection: { strength: 1.5, duration: 1, durationPolicy: "roundLimited", unDispellable: true, dispellableByAbnormality: true } },
       },
     },
     {
       name: "せん滅指令",
       timing: "support",
       turns: [3, 6, 9],
-      act: async function (skillUser) {
-        for (const monster of skillUser.allies) {
-          if (monster.race.includes("物質")) {
-            applyBuff(monster, { powerCharge: { strength: 2 } });
-            await sleep(150);
-          }
-        }
+      grantBuff: {
+        targetScope: "allies",
+        targetCondition: (target) => target.race.includes("物質"),
+        buffs: { powerCharge: { strength: 2 } },
       },
     },
     {
@@ -4319,15 +4420,13 @@ const monsterAbilities = {
     {
       name: "一族のまもり",
       timing: "support",
-      act: async function (skillUser) {
-        for (const monster of skillUser.allies) {
-          if (monster.race.includes("物質")) {
-            applyBuff(monster, { sacredBarrier: { duration: 1, durationPolicy: "roundLimited" } });
-            await sleep(100);
-            applyBuff(monster, { protection: { strength: 0.2, durationPolicy: "roundLimited", duration: 1, noCrimsonMist: true } });
-            await sleep(100);
-          }
-        }
+      grantBuff: {
+        targetScope: "allies",
+        targetCondition: (target) => target.race.includes("物質"),
+        buffs: {
+          sacredBarrier: { duration: 1, durationPolicy: "roundLimited" },
+          protection: { strength: 0.2, durationPolicy: "roundLimited", duration: 1, noCrimsonMist: true },
+        },
       },
     },
     {
@@ -4395,10 +4494,9 @@ const monsterAbilities = {
             if (!executingSkill) return true;
             return !(executingSkill.targetType === "dead" || executingSkill.isHealSkill);
           },
-          act: async function (skillUser) {
-            for (const monster of skillUser.allies) {
-              applyBuff(monster, { defUp: { strength: 1 } });
-            }
+          grantBuff: {
+            targetScope: "allies",
+            buffs: { defUp: { strength: 1 } },
           },
         },
       },
@@ -4407,24 +4505,20 @@ const monsterAbilities = {
       name: "わだつみの庇護",
       timing: "support",
       turns: [1],
-      act: async function (skillUser) {
-        for (const monster of skillUser.allies) {
-          if (monster.race.includes("自然")) {
-            applyBuff(monster, { poseidonProtection: { keepOnDeath: true, strength: 0.1, durationPolicy: "roundLimited", duration: 1, iconSrc: "protectiondivineDispellablestr0.1" } });
-          }
-        }
+      grantBuff: {
+        targetScope: "allies",
+        targetCondition: (target) => target.race.includes("自然"),
+        buffs: { poseidonProtection: { keepOnDeath: true, strength: 0.1, durationPolicy: "roundLimited", duration: 1, iconSrc: "protectiondivineDispellablestr0.1" } },
       },
     },
     {
       name: "わだつみの庇護",
       timing: "support",
       turns: [2],
-      act: async function (skillUser) {
-        for (const monster of skillUser.allies) {
-          if (monster.race.includes("自然")) {
-            applyBuff(monster, { poseidonProtection: { keepOnDeath: true, strength: 0.2, durationPolicy: "roundLimited", duration: 1, iconSrc: "protectiondivineDispellablestr0.2" } });
-          }
-        }
+      grantBuff: {
+        targetScope: "allies",
+        targetCondition: (target) => target.race.includes("自然"),
+        buffs: { poseidonProtection: { keepOnDeath: true, strength: 0.2, durationPolicy: "roundLimited", duration: 1, iconSrc: "protectiondivineDispellablestr0.2" } },
       },
     },
     {
@@ -4443,14 +4537,13 @@ const monsterAbilities = {
       name: "あまつゆのカーテン",
       timing: "support",
       turnType: "even",
-      act: async function (skillUser) {
-        for (const monster of skillUser.allies) {
-          if (monster.race.includes("自然")) {
-            applyBuff(monster, { slashBarrier: { strength: 1 } });
-            await sleep(150);
-            applyBuff(monster, { continuousMPHealing: { strength: 0.15, durationPolicy: "roundLimited", duration: 1 } });
-          }
-        }
+      grantBuff: {
+        targetScope: "allies",
+        targetCondition: (target) => target.race.includes("自然"),
+        buffs: {
+          slashBarrier: { strength: 1 },
+          continuousMPHealing: { strength: 0.15, durationPolicy: "roundLimited", duration: 1 },
+        },
       },
     },
     {
@@ -4480,10 +4573,13 @@ const monsterAbilities = {
             for (const monster of skillUser.enemies) {
               if (monster.race.includes("自然") && !monster.flags.isDead) {
                 await executeRadiantWave(monster, true);
-                applyBuff(monster, { zakiResistance: { strength: 1, probability: 0.598 } });
-                await sleep(150);
               }
             }
+          },
+          grantBuff: {
+            targetScope: "enemies",
+            targetCondition: (target) => target.race.includes("自然"),
+            buffs: { zakiResistance: { strength: 1, probability: 0.598 } },
           },
         },
       },
@@ -4493,8 +4589,9 @@ const monsterAbilities = {
       timing: "support",
       turns: [1],
       unavailableIf: (skillUser) => !hasEnoughMonstersOfType(skillUser.allies, "自然", 5),
-      act: function (skillUser) {
-        applyBuff(skillUser, { preemptiveAction: { duration: 2 } });
+      grantBuff: {
+        targetScope: "self",
+        buffs: { preemptiveAction: { duration: 2 } },
       },
     },
   ],
@@ -4521,13 +4618,9 @@ const monsterAbilities = {
       name: "慈愛の声",
       timing: "support",
       turnType: "even",
-      act: async function (skillUser) {
-        const aliveAllies = skillUser.aliveAllies;
-        if (aliveAllies.length > 0) {
-          const randomTarget = aliveAllies[Math.floor(Math.random() * aliveAllies.length)];
-          applyBuff(randomTarget, { autoRevive: { keepOnDeath: true, strength: 0.5 } });
-          await sleep(100);
-        }
+      grantBuff: {
+        targetScope: "randomAlly",
+        buffs: { autoRevive: { keepOnDeath: true, strength: 0.5 } },
       },
     },
   ],
@@ -4536,16 +4629,14 @@ const monsterAbilities = {
       name: "不滅のたましい",
       timing: "support",
       turns: [1],
-      act: async function (skillUser) {
-        for (const monster of skillUser.allies) {
-          if (monster.race.includes("自然")) {
-            applyBuff(monster, {
-              sacredBarrier: { duration: 1, durationPolicy: "roundLimited" },
-              sealBarrier: { duration: 1, durationPolicy: "roundLimited" },
-              reviveBlockBarrier: { duration: 1, durationPolicy: "roundLimited" },
-            });
-          }
-        }
+      grantBuff: {
+        targetScope: "allies",
+        targetCondition: (target) => target.race.includes("自然"),
+        buffs: {
+          sacredBarrier: { duration: 1, durationPolicy: "roundLimited" },
+          sealBarrier: { duration: 1, durationPolicy: "roundLimited" },
+          reviveBlockBarrier: { duration: 1, durationPolicy: "roundLimited" },
+        },
       },
     },
     {
@@ -4555,14 +4646,13 @@ const monsterAbilities = {
       message: function () {
         displayMessage("特性により", "目覚めの聖印 が発動！");
       },
-      act: async function (skillUser) {
-        for (const monster of skillUser.allies) {
-          if (monster.race.includes("自然")) {
-            applyBuff(monster, { ramiaElementalGuard: { keepOnDeath: true, strength: 0.34 }, ramiaElementalGuardSuppression: { keepOnDeath: true, strength: -0.34 } });
-          } else {
-            displayMiss(monster);
-          }
-        }
+      grantBuff: {
+        targetScope: "allies",
+        targetCondition: (target) => target.race.includes("自然"),
+        buffs: {
+          ramiaElementalGuard: { keepOnDeath: true, strength: 0.34 },
+          ramiaElementalGuardSuppression: { keepOnDeath: true, strength: -0.34 },
+        },
       },
     },
   ],
@@ -4581,18 +4671,21 @@ const monsterAbilities = {
       message: function (skillUser) {
         displayMessage(`${skillUser.name}の特性`, "汚毒の巣 が発動！");
       },
-      act: async function (skillUser) {
-        for (const monster of skillUser.enemies) {
-          applyBuff(monster, { poisoned: { isLight: true }, poisonDepth: { keepOnDeath: true, strength: 3 } }, skillUser);
-        }
+      grantBuff: {
+        targetScope: "enemies",
+        buffs: {
+          poisoned: { isLight: true },
+          poisonDepth: { keepOnDeath: true, strength: 3 },
+        },
       },
     },
     {
       name: "亡者の怨嗟・鏡",
       timing: "zombify",
       triggerName: "亡者の怨嗟・鏡",
-      act: async function (monster) {
-        applyBuff(monster, { slashReflection: { strength: 1, durationPolicy: "roundLimited", duration: 1, isKanta: true, skipReflectionEffect: true, zombieBuffable: true } });
+      grantBuff: {
+        targetScope: "self",
+        buffs: { slashReflection: { strength: 1, durationPolicy: "roundLimited", duration: 1, isKanta: true, skipReflectionEffect: true, zombieBuffable: true } },
       },
     },
   ],
@@ -4608,12 +4701,10 @@ const monsterAbilities = {
       name: "一族のうらみ",
       timing: "support",
       turns: [1, 2],
-      act: async function (skillUser) {
-        for (const monster of skillUser.allies) {
-          if (monster.race.includes("ゾンビ") && monster.name !== "ラザマナス" && !monster.flags.isUnAscensionable) {
-            applyBuff(monster, { zombification: { keepOnDeath: true, durationPolicy: "roundLimited", duration: 1, iconSrc: "deathAbility" } });
-          }
-        }
+      grantBuff: {
+        targetScope: "allies",
+        targetCondition: (target) => target.race.includes("ゾンビ") && target.name !== "ラザマナス" && !target.flags.isUnAscensionable,
+        buffs: { zombification: { keepOnDeath: true, durationPolicy: "roundLimited", duration: 1, iconSrc: "deathAbility" } },
       },
     },
     {
@@ -4664,13 +4755,9 @@ const monsterAbilities = {
           message: function (skillUser) {
             displayMessage(`${skillUser.name} がチカラつき`, "毒素拡散 の効果が発動！");
           },
-          act: async function (skillUser) {
-            for (const monster of skillUser.allies) {
-              if (!monster.flags.isDead) {
-                applyBuff(monster, { poisoned: { probability: 1 } });
-                await sleep(150);
-              }
-            }
+          grantBuff: {
+            targetScope: "allies",
+            buffs: { poisoned: { probability: 1 } },
           },
         },
       },
@@ -4678,12 +4765,13 @@ const monsterAbilities = {
     {
       name: "屍獣の執念",
       timing: "death",
-      act: async function () {
-        for (const party of parties) {
-          for (const monster of party) {
-            applyBuff(monster, { defUp: { strength: -1 }, spellBarrier: { strength: -1 }, breathBarrier: { strength: -1 } });
-          }
-        }
+      grantBuff: {
+        targetScope: "all",
+        buffs: {
+          defUp: { strength: -1 },
+          spellBarrier: { strength: -1 },
+          breathBarrier: { strength: -1 },
+        },
       },
     },
   ],
@@ -4697,6 +4785,15 @@ const monsterAbilities = {
       },
     },
     {
+      name: "死肉の怨嗟",
+      timing: "zombify",
+      triggerName: "死肉の怨嗟",
+      grantBuff: {
+        targetScope: "self",
+        buffs: { baiki: { strength: 2, keepOnDeath: true, zombieBuffable: true } },
+      },
+    },
+    {
       name: "超魔の再生力",
       timing: "afterAction",
       unavailableIf: (skillUser, executingSkill) => executingSkill === null || executingSkill.type === "notskill" || fieldState.turnNum > 5,
@@ -4705,14 +4802,6 @@ const monsterAbilities = {
         skillUser.currentStatus.MP = Math.max(0, skillUser.currentStatus.MP - 50);
         updateMonsterBar(skillUser);
         await reviveMonster(skillUser, 0.5);
-      },
-    },
-    {
-      name: "死肉の怨嗟",
-      timing: "zombify",
-      triggerName: "死肉の怨嗟",
-      act: async function (monster) {
-        applyBuff(monster, { baiki: { strength: 2, keepOnDeath: true, zombieBuffable: true } });
       },
     },
   ],
@@ -4726,20 +4815,21 @@ const monsterAbilities = {
       },
     },
     {
+      name: "憎悪の怨嗟",
+      timing: "zombify",
+      triggerName: "憎悪の怨嗟",
+      grantBuff: {
+        targetScope: "self",
+        buffs: { paralyzedBreak: { strength: 2, keepOnDeath: true, zombieBuffable: true } },
+      },
+    },
+    {
       name: "部下呼び",
       timing: "support",
       turnType: "even",
       disableMessage: true,
       act: async function (skillUser) {
         await executeRadiantWave(skillUser);
-      },
-    },
-    {
-      name: "憎悪の怨嗟",
-      timing: "zombify",
-      triggerName: "憎悪の怨嗟",
-      act: async function (monster) {
-        applyBuff(monster, { paralyzedBreak: { strength: 2, keepOnDeath: true, zombieBuffable: true } });
       },
     },
     {
@@ -4796,17 +4886,10 @@ const monsterAbilities = {
       name: "サンセットビーチ",
       timing: "support",
       turns: [1],
-      act: async function (skillUser) {
-        for (const monster of skillUser.allies) {
-          applyBuff(monster, { fireGuard: { strength: 0.5, duration: 4 } });
-          await sleep(150);
-        }
-        if (!hasEnoughMonstersOfType(skillUser.allies, "ドラゴン", 5)) {
-          for (const monster of skillUser.enemies) {
-            applyBuff(monster, { fireGuard: { strength: 0.5, duration: 4 } });
-            await sleep(150);
-          }
-        }
+      grantBuff: {
+        targetScope: "all",
+        targetCondition: (target, caster) => !hasEnoughMonstersOfType(caster.allies, "ドラゴン", 5) || target.teamID === caster.teamID,
+        buffs: { fireGuard: { strength: 0.5, duration: 4 } },
       },
     },
   ],
@@ -4816,8 +4899,9 @@ const monsterAbilities = {
       timing: "support",
       turns: [1],
       unavailableIf: (skillUser) => !hasEnoughMonstersOfType(skillUser.allies, "ドラゴン", 3),
-      act: function (skillUser) {
-        applyBuff(skillUser, { preemptiveAction: {} });
+      grantBuff: {
+        targetScope: "self",
+        buffs: { preemptiveAction: {} },
       },
     },
     {
@@ -4831,10 +4915,9 @@ const monsterAbilities = {
     {
       name: "紅蓮の炎熱",
       timing: "attack",
-      act: function (skillUser) {
-        for (const monster of skillUser.enemies) {
-          applyBuff(monster, { fireResistance: { strength: -1 } });
-        }
+      grantBuff: {
+        targetScope: "enemies",
+        buffs: { fireResistance: { strength: -1 } },
       },
     },
   ],
@@ -4867,10 +4950,9 @@ const monsterAbilities = {
       name: "最後に祝福",
       timing: "death",
       isOneTimeUse: true,
-      act: async function (skillUser) {
-        for (const monster of skillUser.allies) {
-          applyBuff(monster, { continuousHealing: { strength: 275 } });
-        }
+      grantBuff: {
+        targetScope: "allies",
+        buffs: { continuousHealing: { strength: 275 } },
       },
     },
   ],
@@ -4931,10 +5013,9 @@ const monsterAbilities = {
       message: function (skillUser) {
         displayMessage(`${skillUser.name}の特性`, "天使のしるし が発動！");
       },
-      act: async function (skillUser) {
-        for (const monster of skillUser.enemies) {
-          applyBuff(monster, { angelMark: { keepOnDeath: true } });
-        }
+      grantBuff: {
+        targetScope: "enemies",
+        buffs: { angelMark: { keepOnDeath: true } },
       },
     },
     {
@@ -5100,12 +5181,9 @@ const monsterAbilities = {
       timing: "support",
       turns: [1],
       disableMessage: true,
-      act: async function (skillUser) {
-        for (const monster of skillUser.allies) {
-          applyBuff(monster, { iceBreak: { divineDispellable: true, durationPolicy: "roundLimited", duration: 2, strength: 1 } }); // 本来は2R行動後に解除
-          displayMessage(`${monster.name}は`, "氷の使い手状態になった！");
-          await sleep(150);
-        }
+      grantBuff: {
+        targetScope: "allies",
+        buffs: { iceBreak: { divineDispellable: true, durationPolicy: "roundLimited", duration: 2, strength: 1 } },
       },
     },
   ],
@@ -5114,18 +5192,14 @@ const monsterAbilities = {
       name: "最後の息吹",
       timing: "death",
       isOneTimeUse: true,
-      act: async function (skillUser) {
-        const randomAlly = getRandomLivingPartyMember(skillUser);
-        if (randomAlly) {
-          applyBuff(randomAlly, { baiki: { strength: 1 } });
-          await sleep(150);
-          applyBuff(randomAlly, { defUp: { strength: 1 } });
-          await sleep(150);
-          applyBuff(randomAlly, { spdUp: { strength: 1 } });
-          await sleep(150);
-          applyBuff(randomAlly, { intUp: { strength: 1 } });
-          await sleep(150);
-        }
+      grantBuff: {
+        targetScope: "randomAlly",
+        buffs: {
+          baiki: { strength: 1 },
+          defUp: { strength: 1 },
+          spdUp: { strength: 1 },
+          intUp: { strength: 1 },
+        },
       },
     },
   ],
@@ -5220,12 +5294,9 @@ const monsterAbilities = {
     {
       name: "暗黒神の支配",
       timing: "attack",
-      act: async function (skillUser) {
-        const aliveEnemies = skillUser.aliveEnemies;
-        const newTarget = aliveEnemies[Math.floor(Math.random() * aliveEnemies.length)];
-        if (newTarget) {
-          applyBuff(newTarget, { controlOfRapu: { keepOnDeath: true, durationPolicy: "roundLimited", duration: 1 } });
-        }
+      grantBuff: {
+        targetScope: "randomEnemy",
+        buffs: { controlOfRapu: { keepOnDeath: true, durationPolicy: "roundLimited", duration: 1 } },
       },
     },
   ],
@@ -5315,10 +5386,9 @@ const monsterAbilities = {
       message: function (skillUser) {
         displayMessage(`${skillUser.name}の特性により`, "マインドバリア が発動！");
       },
-      act: async function (skillUser) {
-        for (const monster of skillUser.allies) {
-          applyBuff(monster, { mindBarrier: { duration: 4 } });
-        }
+      grantBuff: {
+        targetScope: "allies",
+        buffs: { mindBarrier: { duration: 4 } },
       },
     },
     {
@@ -5327,9 +5397,12 @@ const monsterAbilities = {
       isOneTimeUse: true,
       unavailableIf: (skillUser) => !skillUser.flags.perpetrator,
       act: async function (skillUser) {
-        const skillTarget = skillUser.flags.perpetrator;
-        await executeWave(skillTarget, true, true);
-        applyBuff(skillTarget, { statusLock: {} });
+        await executeWave(skillUser.flags.perpetrator, true, true);
+      },
+      grantBuff: {
+        targetScope: "enemies",
+        targetCondition: (target, caster) => target === caster.flags.perpetrator,
+        buffs: { statusLock: {} },
       },
     },
   ],
@@ -5338,10 +5411,13 @@ const monsterAbilities = {
       name: "強者のいげん",
       timing: "support",
       turns: [1],
-      act: async function (skillUser) {
-        for (const monster of skillUser.allies) {
-          applyBuff(monster, { martialBarrier: { targetRace: "悪魔", strength: 1 }, slashBarrier: { targetRace: "悪魔", strength: 1 } });
-        }
+      grantBuff: {
+        targetScope: "allies",
+        targetCondition: (target) => target.race.includes("悪魔"),
+        buffs: {
+          martialBarrier: { strength: 1 },
+          slashBarrier: { strength: 1 },
+        },
       },
     },
   ],
@@ -5350,36 +5426,33 @@ const monsterAbilities = {
       name: "道化の舞踏",
       timing: "support",
       turns: [1],
-      act: async function (skillUser) {
-        for (const monster of skillUser.allies) {
-          applyBuff(monster, { lightResistance: { targetRace: "悪魔", strength: 1 } });
-        }
-        for (const monster of skillUser.allies) {
-          applyBuff(monster, { dodgeBuff: { targetRace: "悪魔", strength: 0.5 } });
-        }
-        for (const monster of skillUser.allies) {
-          applyBuff(monster, { intUp: { targetRace: "悪魔", strength: 1 } });
-        }
+      grantBuff: {
+        targetScope: "allies",
+        targetCondition: (target) => target.race.includes("悪魔"),
+        buffs: {
+          lightResistance: { strength: 1 },
+          dodgeBuff: { strength: 0.5 },
+          intUp: { strength: 1 },
+        },
       },
     },
     {
       name: "デビルバーハ",
       timing: "support",
       turns: [1],
-      act: async function (skillUser) {
-        for (const monster of skillUser.allies) {
-          applyBuff(monster, { breathBarrier: { targetRace: "悪魔", strength: 2 } });
-        }
+      grantBuff: {
+        targetScope: "allies",
+        targetCondition: (target) => target.race.includes("悪魔"),
+        buffs: { breathBarrier: { strength: 2 } },
       },
     },
     {
       name: "道化のさいご",
       timing: "death",
       isOneTimeUse: true,
-      act: async function (skillUser) {
-        for (const monster of skillUser.enemies) {
-          applyBuff(monster, { spellBarrier: { strength: -1, probability: 0.55 } });
-        }
+      grantBuff: {
+        targetScope: "enemies",
+        buffs: { spellBarrier: { strength: -1, probability: 0.55 } },
       },
     },
   ],
@@ -5387,8 +5460,9 @@ const monsterAbilities = {
     {
       name: "ねむりボディ",
       timing: "counter",
-      act: async function (skillUser, counterTarget) {
-        applyBuff(counterTarget, { asleep: { probability: 0.562 } }, skillUser);
+      grantBuff: {
+        targetScope: "counterTarget",
+        buffs: { asleep: { probability: 0.562 } },
       },
     },
   ],
@@ -5400,12 +5474,10 @@ const monsterAbilities = {
       message: function (skillUser) {
         displayMessage(`${skillUser.name}の`, "ラストハザード！");
       },
-      act: async function (skillUser) {
-        for (const tempTarget of skillUser.enemies) {
-          const skillTarget = getSubstituteTarget(tempTarget);
-          applyBuff(skillTarget, { maso: { maxDepth: 3 } });
-          await sleep(100);
-        }
+      grantBuff: {
+        targetScope: "enemies",
+        resolveSubstitute: true,
+        buffs: { maso: { maxDepth: 3 } },
       },
     },
   ],
@@ -5417,12 +5489,10 @@ const monsterAbilities = {
       message: function (skillUser) {
         displayMessage(`${skillUser.name}の`, "ラストハザード！");
       },
-      act: async function (skillUser) {
-        for (const tempTarget of skillUser.enemies) {
-          const skillTarget = getSubstituteTarget(tempTarget);
-          applyBuff(skillTarget, { maso: { maxDepth: 3 } });
-          await sleep(100);
-        }
+      grantBuff: {
+        targetScope: "enemies",
+        resolveSubstitute: true,
+        buffs: { maso: { maxDepth: 3 } },
       },
     },
   ],
@@ -5431,10 +5501,12 @@ const monsterAbilities = {
       name: "光の覚醒",
       timing: "support",
       turns: [4],
-      act: async function (skillUser) {
-        applyBuff(skillUser, { internalDefUp: { keepOnDeath: true, strength: 2 } });
-        await sleep(100);
-        applyBuff(skillUser, { lightBreak: { keepOnDeath: true, strength: 1, iconSrc: "lightBreakBoost" } });
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          internalDefUp: { keepOnDeath: true, strength: 2 },
+          lightBreak: { keepOnDeath: true, strength: 1, iconSrc: "lightBreakBoost" },
+        },
       },
     },
     {
@@ -5450,41 +5522,41 @@ const monsterAbilities = {
     {
       name: "光の痕跡",
       timing: "initial",
-      act: async function (skillUser) {
-        for (const monster of skillUser.allies) {
-          applyBuff(monster, { lightBreak: { divineDispellable: true, durationPolicy: "roundLimited", duration: 2, strength: 1, iconSrc: "lightBreakBoost" } });
-        }
+      grantBuff: {
+        targetScope: "allies",
+        buffs: { lightBreak: { divineDispellable: true, durationPolicy: "roundLimited", duration: 2, strength: 1, iconSrc: "lightBreakBoost" } },
       },
     },
     {
       name: "せいなるまもり",
       timing: "initial",
       unavailableIf: (skillUser) => countRubisTarget(skillUser.allies) < 3,
-      act: async function (skillUser) {
-        const buff =
-          countRubisTarget(skillUser.allies) > 4
-            ? { protection: { strength: 0.3, duration: 100000, noCrimsonMist: true }, isUnbreakable: { keepOnDeath: true, name: "くじけぬ心" } }
-            : { protection: { strength: 0.3, duration: 100000, noCrimsonMist: true } };
-        for (const monster of skillUser.allies) {
-          if (isRubisTarget(monster)) {
-            applyBuff(monster, buff);
-          }
-        }
+      grantBuff: {
+        targetScope: "allies",
+        targetCondition: (target) => Boolean(isRubisTarget(target)),
+        buffs: { protection: { strength: 0.3, duration: 100000, noCrimsonMist: true } },
+      },
+    },
+    {
+      name: "せいなるまもりくじけぬ心付与",
+      timing: "initial",
+      unavailableIf: (skillUser) => countRubisTarget(skillUser.allies) <= 4,
+      grantBuff: {
+        targetScope: "allies",
+        targetCondition: (target) => Boolean(isRubisTarget(target)),
+        buffs: { isUnbreakable: { keepOnDeath: true, name: "くじけぬ心" } },
       },
     },
     {
       name: "ルビスの加護",
       timing: "support",
-      act: async function (skillUser) {
-        const aliveAllies = skillUser.aliveAllies;
-        if (aliveAllies.length > 0) {
-          const times = countRubisTarget(skillUser.allies) > 4 ? 3 : 1;
-          for (let i = 0; i < times; i++) {
-            const randomTarget = aliveAllies[Math.floor(Math.random() * aliveAllies.length)];
-            applyBuff(randomTarget, { powerCharge: { strength: 1.3 }, manaBoost: { strength: 1.3 } });
-            await sleep(100);
-          }
-        }
+      grantBuff: {
+        targetScope: "randomAlly",
+        randomCount: (caster) => (countRubisTarget(caster.allies) > 4 ? 3 : 1),
+        buffs: {
+          powerCharge: { strength: 1.3 },
+          manaBoost: { strength: 1.3 },
+        },
       },
     },
     {
@@ -5524,8 +5596,10 @@ const monsterAbilities = {
       timing: "support",
       act: async function (skillUser) {
         applyHeal(skillUser, skillUser.defaultStatus.HP * 0.5);
-        await sleep(100);
-        applyBuff(skillUser, { defUp: { strength: 2, probability: 0.5 } });
+      },
+      grantBuff: {
+        targetScope: "self",
+        buffs: { defUp: { strength: 2, probability: 0.5 } },
       },
     },
     {
@@ -5548,11 +5622,9 @@ const monsterAbilities = {
       name: "防魔の鼓動",
       timing: "support",
       turnType: "even",
-      act: async function (skillUser) {
-        for (const monster of skillUser.allies) {
-          applyBuff(monster, { spellBarrier: { strength: 1 } });
-          await sleep(100);
-        }
+      grantBuff: {
+        targetScope: "allies",
+        buffs: { spellBarrier: { strength: 1 } },
       },
     },
   ],
@@ -5569,10 +5641,13 @@ const monsterAbilities = {
     {
       name: "悪魔衆の氷雪",
       timing: "initial",
-      act: async function (skillUser) {
-        if (hasEnoughMonstersOfType(skillUser.allies, "悪魔", 4)) {
-          applyBuff(skillUser, { iceBreak: { keepOnDeath: true, strength: 1 }, rizuIceBuff: { duration: 3 } });
-        }
+      unavailableIf: (skillUser) => !hasEnoughMonstersOfType(skillUser.allies, "悪魔", 4),
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          iceBreak: { keepOnDeath: true, strength: 1 },
+          rizuIceBuff: { duration: 3 },
+        },
       },
     },
     {
@@ -5597,26 +5672,19 @@ const monsterAbilities = {
       name: "獣衆の進撃",
       timing: "initial",
       unavailableIf: (skillUser) => !hasEnoughMonstersOfType(skillUser.allies, "魔獣", 5),
-      act: async function (skillUser) {
-        for (const monster of skillUser.allies) {
-          if (monster.race.includes("魔獣") && !monster.buffs.aiExtraAttacks) {
-            applyBuff(monster, { aiExtraAttacks: { keepOnDeath: true, strength: 1 } });
-          }
-        }
+      grantBuff: {
+        targetScope: "allies",
+        targetCondition: (target) => target.race.includes("魔獣"),
+        buffs: { aiExtraAttacks: { keepOnDeath: true, strength: 1 } },
       },
     },
     {
       name: "一族の爪牙",
       timing: "support",
-      act: async function (skillUser) {
-        for (const monster of skillUser.allies) {
-          if (monster.race.includes("魔獣")) {
-            applyBuff(monster, { speedBasedAttack: { keepOnDeath: true, durationPolicy: "roundLimited", duration: 1 } });
-            await sleep(150);
-          } else {
-            displayMiss(monster);
-          }
-        }
+      grantBuff: {
+        targetScope: "allies",
+        targetCondition: (target) => target.race.includes("魔獣"),
+        buffs: { speedBasedAttack: { keepOnDeath: true, durationPolicy: "roundLimited", duration: 1 } },
       },
     },
   ],
@@ -5637,13 +5705,10 @@ const monsterAbilities = {
       timing: "support",
       turns: [1],
       unavailableIf: (skillUser) => !hasEnoughMonstersOfType(skillUser.allies, "魔獣", 5),
-      act: async function (skillUser) {
-        for (const monster of skillUser.allies) {
-          if (monster.race.includes("魔獣")) {
-            applyBuff(monster, { spdUp: { keepOnDeath: true, strength: 1 } });
-            await sleep(150);
-          }
-        }
+      grantBuff: {
+        targetScope: "allies",
+        targetCondition: (target) => target.race.includes("魔獣"),
+        buffs: { spdUp: { keepOnDeath: true, strength: 1 } },
       },
     },
   ],
@@ -5661,8 +5726,9 @@ const monsterAbilities = {
       timing: "support",
       turnType: "even",
       unavailableIf: (skillUser) => !hasEnoughMonstersOfType(skillUser.allies, "魔獣", 4),
-      act: function (skillUser) {
-        applyBuff(skillUser, { alwaysCrit: { unDispellable: true, durationPolicy: "roundLimited", duration: 1 } });
+      grantBuff: {
+        targetScope: "self",
+        buffs: { alwaysCrit: { unDispellable: true, durationPolicy: "roundLimited", duration: 1 } },
       },
     },
   ],
@@ -5672,31 +5738,28 @@ const monsterAbilities = {
       timing: "support",
       turns: [1],
       unavailableIf: (skillUser) => !hasEnoughMonstersOfType(skillUser.allies, "魔獣", 5),
-      act: async function (skillUser) {
-        for (const monster of skillUser.allies) {
-          if (monster.race.includes("魔獣")) {
-            applyBuff(monster, { spdUp: { strength: 1 } });
-          }
-        }
+      grantBuff: {
+        targetScope: "allies",
+        targetCondition: (target) => target.race.includes("魔獣"),
+        buffs: { spdUp: { strength: 1 } },
       },
     },
     {
       name: "虹のベール",
       timing: "support",
       turns: [1],
-      act: async function (skillUser) {
-        applyBuff(skillUser, { spdUp: { strength: 1 } });
+      grantBuff: {
+        targetScope: "self",
+        buffs: { spdUp: { strength: 1 } },
       },
     },
     {
       name: "虹のベール",
       timing: "support",
       turns: [1],
-      act: async function (skillUser) {
-        for (const monster of skillUser.allies) {
-          applyBuff(monster, { confusionBarrier: { duration: 3 } });
-          await sleep(150);
-        }
+      grantBuff: {
+        targetScope: "allies",
+        buffs: { confusionBarrier: { duration: 3 } },
       },
     },
     {
@@ -5719,25 +5782,25 @@ const monsterAbilities = {
     {
       name: "スラ・ライトメタルガード",
       timing: "initial",
-      act: async function (skillUser) {
-        for (const monster of skillUser.allies) {
-          if (monster.race.includes("スライム")) {
-            applyBuff(monster, { goddessLightMetal: { keepOnDeath: true, strength: 0.75 }, mpCostMultiplier: { strength: 1.2, keepOnDeath: true } });
-          }
-        }
+      grantBuff: {
+        targetScope: "allies",
+        targetCondition: (target) => target.race.includes("スライム"),
+        buffs: {
+          goddessLightMetal: { keepOnDeath: true, strength: 0.75 },
+          mpCostMultiplier: { strength: 1.2, keepOnDeath: true },
+        },
       },
     },
     {
       name: "一族のきずな",
       timing: "support",
-      act: async function (skillUser) {
-        for (const monster of skillUser.allies) {
-          if (monster.race.includes("スライム")) {
-            applyBuff(monster, { goddessDefUp: { strength: 0.4 } });
-            await sleep(150);
-            applyBuff(monster, { continuousMPHealing: { strength: 0.2, durationPolicy: "roundLimited", duration: 3 } });
-          }
-        }
+      grantBuff: {
+        targetScope: "allies",
+        targetCondition: (target) => target.race.includes("スライム"),
+        buffs: {
+          goddessDefUp: { strength: 0.4 },
+          continuousMPHealing: { strength: 0.2, durationPolicy: "roundLimited", duration: 3 },
+        },
       },
     },
     {
@@ -5754,20 +5817,20 @@ const monsterAbilities = {
       name: "スライムの守り手",
       timing: "support",
       turns: [1],
-      act: async function (skillUser) {
-        if (hasEnoughMonstersOfType(skillUser.allies, "スライム", 5)) {
-          for (const monster of skillUser.allies) {
-            applyBuff(monster, { defUp: { strength: 1 } });
-            await sleep(150);
-            applyBuff(monster, { martialBarrier: { strength: 1 } });
-            await sleep(150);
-          }
-        } else {
-          for (const monster of skillUser.allies) {
-            applyBuff(monster, { defUp: { strength: 1 } });
-            await sleep(150);
-          }
-        }
+      grantBuff: {
+        targetScope: "allies",
+        buffs: { defUp: { strength: 1 } },
+      },
+    },
+    {
+      name: "スライムの守り手",
+      timing: "support",
+      turns: [1],
+      disableMessage: true, // 重複表示防止
+      unavailableIf: (skillUser) => !hasEnoughMonstersOfType(skillUser.allies, "スライム", 5),
+      grantBuff: {
+        targetScope: "allies",
+        buffs: { martialBarrier: { strength: 1 } },
       },
     },
     {
@@ -5775,8 +5838,9 @@ const monsterAbilities = {
       timing: "support",
       turns: [1],
       unavailableIf: (skillUser) => hasEnoughMonstersOfType(skillUser.allies, "スライム", 3),
-      act: async function (skillUser) {
-        applyBuff(skillUser, { goddessDefUp: { strength: 0.2, iconSrc: "heroDefUp" } });
+      grantBuff: {
+        targetScope: "self",
+        buffs: { goddessDefUp: { strength: 0.2, iconSrc: "heroDefUp" } },
       },
     },
   ],
@@ -5784,12 +5848,10 @@ const monsterAbilities = {
     {
       name: "スライダーヒール",
       timing: "initial",
-      act: async function (skillUser) {
-        for (const monster of skillUser.allies) {
-          if (monster.race.includes("スライム")) {
-            applyBuff(monster, { continuousHealing: { strength: 275 } });
-          }
-        }
+      grantBuff: {
+        targetScope: "allies",
+        targetCondition: (target) => target.race.includes("スライム"),
+        buffs: { continuousHealing: { strength: 275 } },
       },
     },
     {
@@ -5805,10 +5867,10 @@ const monsterAbilities = {
     {
       name: "空の要塞",
       timing: "initial",
-      act: async function (skillUser) {
-        if (hasEnoughMonstersOfType(skillUser.allies, "スライム", 3)) {
-          applyBuff(skillUser, { spellReflection: { strength: 1, duration: 3, unDispellable: true, durationPolicy: "roundLimited" } });
-        }
+      unavailableIf: (skillUser) => !hasEnoughMonstersOfType(skillUser.allies, "スライム", 3),
+      grantBuff: {
+        targetScope: "self",
+        buffs: { spellReflection: { strength: 1, duration: 3, unDispellable: true, durationPolicy: "roundLimited" } },
       },
     },
     {
@@ -5848,13 +5910,12 @@ const monsterAbilities = {
       name: "ロイヤルのかがやき",
       timing: "support",
       unavailableIf: (skillUser) => !hasEnoughMonstersOfType(skillUser.allies, "スライム", 5),
-      act: async function (skillUser) {
-        for (const monster of skillUser.allies) {
-          applyBuff(monster, { confusionBarrier: { duration: 4 } });
-          await sleep(150);
-          applyBuff(monster, { mindBarrier: { duration: 4 } });
-          await sleep(150);
-        }
+      grantBuff: {
+        targetScope: "allies",
+        buffs: {
+          confusionBarrier: { duration: 4 },
+          mindBarrier: { duration: 4 },
+        },
       },
     },
     {
@@ -5869,21 +5930,16 @@ const monsterAbilities = {
       name: "一族のいしん",
       timing: "support",
       turnType: "even",
-      act: async function (skillUser) {
-        for (const monster of skillUser.allies) {
-          if (monster.race.includes("スライム")) {
-            applyBuff(monster, { powerCharge: { strength: 1.2 } });
-            await sleep(150);
-            applyBuff(monster, { manaBoost: { strength: 1.2 } });
-            await sleep(150);
-            applyBuff(monster, { baiki: { strength: 1 } });
-            await sleep(150);
-            applyBuff(monster, { defUp: { strength: 1 } });
-            await sleep(150);
-            applyBuff(monster, { intUp: { strength: 1 } });
-            await sleep(150);
-          }
-        }
+      grantBuff: {
+        targetScope: "allies",
+        targetCondition: (target) => target.race.includes("スライム"),
+        buffs: {
+          powerCharge: { strength: 1.2 },
+          manaBoost: { strength: 1.2 },
+          baiki: { strength: 1 },
+          defUp: { strength: 1 },
+          intUp: { strength: 1 },
+        },
       },
     },
     {
@@ -5908,13 +5964,10 @@ const monsterAbilities = {
     {
       name: "ブーストアップ",
       timing: "support",
-      act: async function (skillUser) {
-        for (const monster of skillUser.allies) {
-          if (monster.race.includes("物質")) {
-            applyBuff(monster, { spdUp: { strength: 1 } });
-            await sleep(150);
-          }
-        }
+      grantBuff: {
+        targetScope: "allies",
+        targetCondition: (target) => target.race.includes("物質"),
+        buffs: { spdUp: { strength: 1 } },
       },
     },
     {
@@ -5936,26 +5989,22 @@ const monsterAbilities = {
       timing: "initialAttack",
       disableMessage: true,
       unavailableIf: (skillUser) => !hasEnoughMonstersOfType(skillUser.allies, "物質", 5),
-      act: async function (skillUser) {
-        for (const monster of skillUser.enemies) {
-          applyBuff(monster, { hellclouderDebuff: { keepOnDeath: true, durationPolicy: "roundLimited", duration: 1 } });
-          await sleep(150);
-        }
+      grantBuff: {
+        targetScope: "enemies",
+        buffs: { hellclouderDebuff: { keepOnDeath: true, durationPolicy: "roundLimited", duration: 1 } },
       },
     },
     {
       name: "ウェザーアーマー",
       timing: "support",
       turnType: "even",
-      act: async function (skillUser) {
-        for (const monster of skillUser.allies) {
-          if (monster.race.includes("物質")) {
-            applyBuff(monster, { spellBarrier: { strength: 1 } });
-            await sleep(100);
-            applyBuff(monster, { martialBarrier: { strength: 1 } });
-            await sleep(100);
-          }
-        }
+      grantBuff: {
+        targetScope: "allies",
+        targetCondition: (target) => target.race.includes("物質"),
+        buffs: {
+          spellBarrier: { strength: 1 },
+          martialBarrier: { strength: 1 },
+        },
       },
     },
   ],
@@ -5964,13 +6013,10 @@ const monsterAbilities = {
       name: "物質衆のよろい",
       timing: "support",
       unavailableIf: (skillUser) => !hasEnoughMonstersOfType(skillUser.allies, "物質", 3),
-      act: async function (skillUser) {
-        for (const monster of skillUser.allies) {
-          if (monster.race.includes("物質")) {
-            applyBuff(monster, { castleDefUp: { strength: 0.3 } });
-            await sleep(100);
-          }
-        }
+      grantBuff: {
+        targetScope: "allies",
+        targetCondition: (target) => target.race.includes("物質"),
+        buffs: { castleDefUp: { strength: 0.3 } },
       },
     },
   ],
@@ -6000,8 +6046,11 @@ const monsterAbilities = {
       timing: "support",
       turnType: "even",
       act: async function (skillUser) {
-        applyBuff(skillUser, { intUp: { strength: 1 } });
         applyHeal(skillUser, 55, true);
+      },
+      grantBuff: {
+        targetScope: "self",
+        buffs: { intUp: { strength: 1 } },
       },
     },
     {
@@ -6041,9 +6090,10 @@ const monsterAbilities = {
       timing: "death",
       isOneTimeUse: true,
       unavailableIf: (skillUser) => !skillUser.flags.perpetrator,
-      act: async function (skillUser) {
-        const skillTarget = skillUser.flags.perpetrator;
-        applyBuff(skillTarget, { countDown: { count: 2 } });
+      grantBuff: {
+        targetScope: "enemies",
+        targetCondition: (target, caster) => target === caster.flags.perpetrator,
+        buffs: { countDown: { count: 2 } },
       },
     },
   ],
@@ -6068,10 +6118,9 @@ const monsterAbilities = {
     {
       name: "死者のまねき",
       timing: "attack",
-      act: function (skillUser) {
-        for (const monster of skillUser.enemies) {
-          applyBuff(monster, { zakiResistance: { strength: -1 } });
-        }
+      grantBuff: {
+        targetScope: "enemies",
+        buffs: { zakiResistance: { strength: -1 } },
       },
     },
   ],
@@ -6087,10 +6136,12 @@ const monsterAbilities = {
       name: "大蜘蛛のあがき",
       timing: "death",
       isOneTimeUse: true,
-      act: async function (skillUser) {
-        for (const monster of skillUser.enemies) {
-          applyBuff(monster, { poisoned: { probability: 0.9 }, spellSeal: { probability: 0.8 } });
-        }
+      grantBuff: {
+        targetScope: "enemies",
+        buffs: {
+          poisoned: { probability: 0.9 },
+          spellSeal: { probability: 0.8 },
+        },
       },
     },
     {
@@ -6105,10 +6156,9 @@ const monsterAbilities = {
     {
       name: "どくどくボディ",
       timing: "counter",
-      act: async function (skillUser) {
-        for (const monster of skillUser.enemies) {
-          applyBuff(monster, { poisoned: {} }, skillUser);
-        }
+      grantBuff: {
+        targetScope: "enemies",
+        buffs: { poisoned: {} },
       },
     },
     {
@@ -6188,10 +6238,12 @@ const monsterAbilities = {
       name: "新たなる神眠り無効",
       timing: "initial",
       unavailableIf: (skillUser) => countBreakMonster(skillUser.allies) < 5,
-      act: async function (skillUser) {
-        for (const monster of skillUser.allies) {
-          applyBuff(monster, { garumaBarrier: { keepOnDeath: true }, sleepBarrier: { duration: 3 } });
-        }
+      grantBuff: {
+        targetScope: "allies",
+        buffs: {
+          garumaBarrier: { keepOnDeath: true },
+          sleepBarrier: { duration: 3 },
+        },
       },
     },
     {
@@ -6201,10 +6253,13 @@ const monsterAbilities = {
         displayMessage(`${skillUser.name}の特性`, "新たなる神 の効果が敵に発動！");
       },
       unavailableIf: (skillUser) => countBreakMonster(skillUser.allies) < 5,
-      act: async function (skillUser) {
-        for (const monster of skillUser.enemies) {
-          applyBuff(monster, { baiki: { strength: -1 }, intUp: { strength: -1 }, spellBarrier: { strength: -1 } });
-        }
+      grantBuff: {
+        targetScope: "enemies",
+        buffs: {
+          baiki: { strength: -1 },
+          intUp: { strength: -1 },
+          spellBarrier: { strength: -1 },
+        },
       },
     },
     {
@@ -6214,12 +6269,10 @@ const monsterAbilities = {
       message: function (skillUser) {
         displayMessage(`${skillUser.name}の特性により`, "MP継続回復効果 が発動！");
       },
-      act: async function (skillUser) {
-        for (const monster of skillUser.allies) {
-          if (isBreakMonster(monster)) {
-            applyBuff(monster, { continuousMPHealing: { durationPolicy: "roundLimited", duration: 5 } }); // 回復量50
-          }
-        }
+      grantBuff: {
+        targetScope: "allies",
+        targetCondition: (target) => isBreakMonster(target),
+        buffs: { continuousMPHealing: { durationPolicy: "roundLimited", duration: 5 } },
       },
     },
     {
@@ -6235,15 +6288,13 @@ const monsterAbilities = {
     {
       name: "ブレイクアーマー",
       timing: "support",
-      act: async function (skillUser) {
-        for (const monster of skillUser.allies) {
-          if (isBreakMonster(monster)) {
-            applyBuff(monster, { slashBarrier: { strength: 1 } });
-            await sleep(100);
-            applyBuff(monster, { spellBarrier: { strength: 1 } });
-            await sleep(100);
-          }
-        }
+      grantBuff: {
+        targetScope: "allies",
+        targetCondition: (target) => isBreakMonster(target),
+        buffs: {
+          slashBarrier: { strength: 1 },
+          spellBarrier: { strength: 1 },
+        },
       },
     },
   ],
@@ -6264,8 +6315,9 @@ const monsterAbilities = {
     {
       name: "凶メタルボディ",
       timing: "counter",
-      act: async function (skillUser, counterTarget) {
-        applyBuff(counterTarget, { spdUp: { strength: -1 } }, skillUser);
+      grantBuff: {
+        targetScope: "counterTarget",
+        buffs: { spdUp: { strength: -1 } },
       },
     },
   ],
@@ -6273,13 +6325,15 @@ const monsterAbilities = {
     {
       name: "凶メタルボディ",
       timing: "counter",
-      act: async function (skillUser, counterTarget) {
-        applyBuff(counterTarget, { spdUp: { strength: -1 } }, skillUser);
+      grantBuff: {
+        targetScope: "counterTarget",
+        buffs: { spdUp: { strength: -1 } },
       },
     },
   ],
 };
 
+/** @type {Object.<string, Ability>} */
 const grantedAbilities = {
   // エルギオス変身後：次ターン堕天使の理
   erugiFallenAngelLogic: {
@@ -6308,13 +6362,14 @@ const grantedAbilities = {
     name: "魔神のいげん",
     timing: "support",
     removeAfterExecute: true,
-    act: async function (user) {
-      applyBuff(user, {
+    grantBuff: {
+      targetScope: "self",
+      buffs: {
         powerCharge: { strength: 1.1 },
         slashEvasion: { duration: 1, durationPolicy: "roundLimited", divineDispellable: true },
         spellEvasion: { duration: 1, durationPolicy: "roundLimited", divineDispellable: true },
         breathEvasion: { duration: 1, durationPolicy: "roundLimited", divineDispellable: true },
-      });
+      },
     },
   },
   // ひれつ・しはい共通
@@ -6335,8 +6390,11 @@ const grantedAbilities = {
       } else {
         displayMiss(skillUser);
       }
+    },
+    grantBuff: {
       // みがわり実行の成否やみがわり先被りによる失敗にかかわらず行動停止を付与 hasAbnormalityに引っかからないようにみがわり判定後に付与
-      applyBuff(skillUser, { boogieCurseSubstituting: { dispellableByRadiantWave: true, duration: 1, durationPolicy: "roundLimited" } });
+      targetScope: "self",
+      buffs: { boogieCurseSubstituting: { dispellableByRadiantWave: true, duration: 1, durationPolicy: "roundLimited" } },
     },
   },
   // しはいのさくせん：死亡時転移
@@ -6361,8 +6419,13 @@ const grantedAbilities = {
     timing: "support",
     removeAfterExecute: true,
     disableMessage: true,
-    act: function (skillUser) {
-      applyBuff(skillUser, { powerCharge: { strength: 1.5 }, manaBoost: { strength: 1.5 }, breathCharge: { strength: 1.5 } });
+    grantBuff: {
+      targetScope: "self",
+      buffs: {
+        powerCharge: { strength: 1.5 },
+        manaBoost: { strength: 1.5 },
+        breathCharge: { strength: 1.5 },
+      },
     },
   },
   kanzenKakuseiPreemptive: {
@@ -6370,8 +6433,9 @@ const grantedAbilities = {
     timing: "support",
     removeAfterExecute: true,
     disableMessage: true,
-    act: function (skillUser) {
-      applyBuff(skillUser, { preemptiveAction: {} });
+    grantBuff: {
+      targetScope: "self",
+      buffs: { preemptiveAction: {} },
     },
   },
   astronZeroWave: {
@@ -6399,8 +6463,13 @@ const grantedAbilities = {
     timing: "support",
     removeAfterExecute: true,
     disableMessage: true,
-    act: function (skillUser) {
-      applyBuff(skillUser, { powerCharge: { strength: 3 }, manaBoost: { strength: 3 }, anchorAction: {} });
+    grantBuff: {
+      targetScope: "self",
+      buffs: {
+        powerCharge: { strength: 3 },
+        manaBoost: { strength: 3 },
+        anchorAction: {},
+      },
     },
   },
   // しのルーレット：次ターン即死効果発動
