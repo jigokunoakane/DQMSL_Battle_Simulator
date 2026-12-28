@@ -67,31 +67,6 @@
  */
 
 /**
- * モンスターの自動発動特性・バフ設定
- * @typedef {Object} BaseMonsterAttribute
- * @property {AppliedEffect} [initialBuffs] - 戦闘開始時発動バフ
- * @property {AppliedEffect} [permanentBuffs] - 永続・常時発動バフ
- * @property {AppliedEffect} [evenTurnBuffs] - 偶数ターン開始時バフ
- * @property {AppliedEffect} [oddTurnBuffs] - 奇数ターン開始時バフ
- * @property {AppliedEffect} [buffsFromTurn2] - 2ターン目以降発動バフ
- */
-
-/**
- * @typedef {BaseMonsterAttribute & {
- *   1?: AppliedEffect,
- *   2?: AppliedEffect,
- *   3?: AppliedEffect,
- *   4?: AppliedEffect,
- *   5?: AppliedEffect,
- *   6?: AppliedEffect,
- *   7?: AppliedEffect,
- *   8?: AppliedEffect,
- *   9?: AppliedEffect,
- *   10?: AppliedEffect,
- * }} MonsterAttribute
- */
-
-/**
  * モンスターデータ定義
  * @typedef {Object} Monsters
  * @property {string} name - モンスター名
@@ -106,7 +81,6 @@
  * @property {string[]} [initialAIDisabledSkills] - AI使用をデフォルトで無効化するとくぎ
  * @property {string[]} [anotherSkills] - カスタム・転生・選択候補とくぎ
  * @property {string} [defaultGear] - デフォルト装備ID
- * @property {MonsterAttribute} attribute - 特性・自動付与バフ設定
  * @property {MonsterSeed} seed - デフォルトのタネ振り設定
  * @property {150} [seedLimit] - スキルのたねの上限数（省略時120、一部モンスターのみ150等）
  * @property {MonsterLeaderSkill} ls - リーダー特性
@@ -131,15 +105,6 @@ const monsters = [
     initialAIDisabledSkills: ["煉獄火炎"],
     anotherSkills: ["グランブレス", "天地雷鳴", "いてつくはどう"],
     defaultGear: "familyNailRadiantWave",
-    attribute: {
-      initialBuffs: {
-        breathEnhancement: { keepOnDeath: true },
-        mindAndSealBarrier: { keepOnDeath: true },
-      },
-      1: { breathCharge: { strength: 1.2 } },
-      2: { breathCharge: { strength: 1.5 } },
-      3: { breathCharge: { strength: 2 } },
-    },
     seed: { atk: 0, def: 25, spd: 95, int: 0 },
     ls: { HP: 1.15, spd: 1.3 },
     lsTarget: "ドラゴン",
@@ -157,11 +122,6 @@ const monsters = [
     initialSkill: ["涼風一陣", "神楽の術", "昇天斬り", "タップダンス"],
     anotherSkills: ["神速メラガイアー", "メダパニバリア", "圧縮イオナズン", "ベホマズン"],
     defaultGear: "metalNail",
-    attribute: {
-      permanentBuffs: {
-        mindAndSealBarrier: { divineDispellable: true, duration: 3, probability: 0.25, noMissDisplay: true },
-      },
-    },
     seed: { atk: 0, def: 25, spd: 95, int: 0 },
     ls: { HP: 1 }, // ドラゴン系呪文息耐性+1
     lsTarget: "ドラゴン",
@@ -178,18 +138,6 @@ const monsters = [
     initialSkill: ["氷華大繚乱", "フローズンシャワー", "おぞましいおたけび", "スパークふんしゃ"],
     anotherSkills: ["サンダーボルト", "偽りの秘剣"],
     defaultGear: "familyNailTyoma",
-    attribute: {
-      initialBuffs: {
-        iceBreak: { keepOnDeath: true, strength: 1 },
-        mindBarrier: { keepOnDeath: true },
-        demonKingBarrier: { divineDispellable: true },
-        spdUp: { strength: 1 },
-      },
-      1: {
-        powerCharge: { strength: 2 },
-        protection: { divineDispellable: true, strength: 0.5, duration: 3 },
-      },
-    },
     seed: { atk: 45, def: 0, spd: 75, int: 0 },
     ls: { HP: 1 },
     lsTarget: "ドラゴン",
@@ -207,14 +155,6 @@ const monsters = [
     initialSkill: ["むらくもの息吹", "獄炎の息吹", "ほとばしる暗闇", "防刃の守り"],
     anotherSkills: ["五連竜牙弾", "オーロラブレス", "大蛇の構え"],
     defaultGear: "kudaki",
-    attribute: {
-      initialBuffs: {
-        fireBreak: { keepOnDeath: true, strength: 2 },
-        breathEnhancement: { keepOnDeath: true },
-        mindBarrier: { keepOnDeath: true },
-      },
-      evenTurnBuffs: { slashBarrier: { strength: 1 } },
-    },
     seed: { atk: 25, def: 0, spd: 95, int: 0 },
     ls: { HP: 1 },
     lsTarget: "ドラゴン",
@@ -233,12 +173,6 @@ const monsters = [
     anotherSkills: ["かえんりゅう", "ハッピーブレス"],
     defaultGear: "flute",
     defaultAiType: "いのちだいじに",
-    attribute: {
-      initialBuffs: {
-        metal: { keepOnDeath: true, strength: 0.75 },
-        mpCostMultiplier: { strength: 1.2, keepOnDeath: true },
-      },
-    },
     seed: { atk: 50, def: 60, spd: 10, int: 0 },
     ls: { HP: 1.3 },
     lsTarget: "ドラゴン",
@@ -255,13 +189,6 @@ const monsters = [
     initialSkill: ["アルマゲスト", "しのルーレット", "タイダルウェイブ", "ほのお"],
     anotherSkills: ["ミールストーム"],
     defaultGear: "metalNail",
-    attribute: {
-      initialBuffs: {
-        iceBreak: { keepOnDeath: true, strength: 2 },
-        demonKingBarrier: { divineDispellable: true },
-        isUnbreakable: { keepOnDeath: true, left: 1, name: "不屈の闘志" },
-      },
-    },
     seed: { atk: 0, def: 0, spd: 95, int: 25 },
     ls: { spd: 1.18 },
     lsTarget: "ドラゴン",
@@ -278,20 +205,6 @@ const monsters = [
     initialSkill: ["真・ハーケンディストール", "真・閃光さみだれ突き", "スパークふんしゃ", "いやしの光"],
     initialAIDisabledSkills: ["真・ハーケンディストール"],
     defaultGear: "metalNail",
-    attribute: {
-      initialBuffs: {
-        baiki: { strength: 2 },
-        spdUp: { strength: 2 },
-        spellReflection: { strength: 1, duration: 4, durationPolicy: "turnBased" }, // 混乱でも保持
-        mindBarrier: { duration: 2 },
-        autoRevive: {
-          keepOnDeath: true,
-          divineDispellable: true,
-          strength: 0.5,
-          reviveBuffs: { spdUp: { strength: 2 } }, // 竜の血に選ばれし者
-        },
-      },
-    },
     seed: { atk: 25, def: 0, spd: 95, int: 0 },
     ls: { atk: 1.15, spd: 1.15 },
     lsTarget: "ドラゴン",
@@ -309,16 +222,6 @@ const monsters = [
     initialSkill: ["アバンストラッシュ", "空裂斬", "海波斬", "テンペストブレス"],
     anotherSkills: ["大地斬"],
     defaultGear: "ryujinNail",
-    attribute: {
-      initialBuffs: {
-        lightBreak: { keepOnDeath: true, strength: 2 },
-        isUnbreakable: { keepOnDeath: true, left: 1, name: "不屈の闘志" },
-        mindAndSealBarrier: { divineDispellable: true, duration: 3 },
-      },
-      evenTurnBuffs: {
-        powerCharge: { strength: 2 },
-      },
-    },
     seed: { atk: 25, def: 0, spd: 95, int: 0 },
     ls: { atk: 1.2 },
     lsTarget: "all",
@@ -335,7 +238,6 @@ const monsters = [
     status: { HP: 628, MP: 271, atk: 575, def: 492, spd: 518, int: 348 },
     initialSkill: ["大地斬", "海波斬", "空裂斬", "防刃の守り"],
     defaultGear: "ryujinNail",
-    attribute: {},
     seed: { atk: 25, def: 0, spd: 95, int: 0 },
     ls: { atk: 1.15 },
     lsTarget: "all",
@@ -353,14 +255,6 @@ const monsters = [
     initialSkill: ["アンカーナックル", "みがわり", "精霊の守り・強", "防刃の守り"],
     defaultGear: "windCharm",
     defaultAiType: "いのちだいじに",
-    attribute: {
-      evenTurnBuffs: {
-        baiki: { strength: 2 },
-        intUp: { strength: 2 },
-        defUp: { strength: -1 },
-        spellBarrier: { strength: -1 },
-      },
-    },
     seed: { atk: 50, def: 60, spd: 10, int: 0 },
     ls: { HP: 1 },
     lsTarget: "all",
@@ -377,17 +271,6 @@ const monsters = [
     initialSkill: ["超魔滅光", "真・ゆうきの斬舞", "神獣の封印", "斬撃よそく"],
     anotherSkills: ["ミナデイン"],
     defaultGear: "kudaki",
-    attribute: {
-      initialBuffs: {
-        lightBreak: { keepOnDeath: true, strength: 2 },
-        isUnbreakable: { keepOnDeath: true, left: 1, name: "不屈の闘志" },
-        mindBarrier: { divineDispellable: true, duration: 3 },
-        martialReflection: { divineDispellable: true, strength: 1.5, duration: 3 },
-      },
-      buffsFromTurn2: {
-        lightBreakBoost: { strength: 1, maxStrength: 2 },
-      },
-    },
     seed: { atk: 25, def: 0, spd: 95, int: 0 },
     ls: { HP: 1.13, spd: 1.13, atk: 1.05 },
     lsTarget: "all",
@@ -405,19 +288,6 @@ const monsters = [
     initialSkill: ["ソウルハーベスト", "黄泉の封印", "暗黒閃", "冥王の奪命鎌"],
     anotherSkills: ["冥王の構え"],
     defaultGear: "hunkiNail",
-    attribute: {
-      initialBuffs: {
-        darkBreak: { keepOnDeath: true, strength: 2 },
-        mindBarrier: { keepOnDeath: true },
-        protection: { divineDispellable: true, strength: 0.5, duration: 3 },
-      },
-      evenTurnBuffs: {
-        baiki: { strength: 1 },
-        defUp: { strength: 1 },
-        spdUp: { strength: 1 },
-        intUp: { strength: 1 },
-      },
-    },
     seed: { atk: 25, def: 0, spd: 95, int: 0 },
     ls: { HP: 1 },
     lsTarget: "all",
@@ -435,19 +305,6 @@ const monsters = [
     initialSkill: ["失望の光舞", "パニッシュスパーク", "堕天使の理", "光速の連打"],
     initialAIDisabledSkills: ["光速の連打"],
     defaultGear: "lightCharm",
-    attribute: {
-      initialBuffs: {
-        lightBreak: { keepOnDeath: true, strength: 2 },
-        mindBarrier: { keepOnDeath: true },
-        protection: { divineDispellable: true, strength: 0.5, duration: 3 },
-      },
-      evenTurnBuffs: {
-        baiki: { strength: 1 },
-        defUp: { strength: 1 },
-        spdUp: { strength: 1 },
-        intUp: { strength: 1 },
-      },
-    },
     seed: { atk: 25, def: 0, spd: 95, int: 0 },
     ls: { HP: 1 },
     lsTarget: "all",
@@ -465,14 +322,6 @@ const monsters = [
     initialSkill: ["ヘルバーナー", "氷魔のダイヤモンド", "炎獣の爪", "プリズムヴェール"],
     anotherSkills: ["真・氷魔の力", "アイスエイジ", "地獄の火炎"],
     defaultGear: "genjiNail",
-    attribute: {
-      initialBuffs: {
-        tagTransformation: { keepOnDeath: true, act: "幻獣のタッグ" },
-        fireBreak: { keepOnDeath: true, strength: 2 },
-        iceBreak: { keepOnDeath: true, strength: 2 },
-        mindBarrier: { duration: 3 },
-      },
-    },
     seed: { atk: 0, def: 25, spd: 95, int: 0 },
     ls: { HP: 1 },
     lsTarget: "all",
@@ -490,15 +339,6 @@ const monsters = [
     initialAIDisabledSkills: ["でんせつのギガデイン", "ロトの剣技"],
     anotherSkills: ["おうじゃのけん"],
     defaultGear: "shoten",
-    attribute: {
-      initialBuffs: {
-        tagTransformation: { keepOnDeath: true, act: "伝説のタッグ3" },
-        iceBreak: { unDispellable: true, strength: 2 },
-        lightBreak: { keepOnDeath: true, strength: 2 },
-        lightSuperBreak: { keepOnDeath: true },
-        mindAndSealBarrier: { keepOnDeath: true },
-      },
-    },
     seed: { atk: 0, def: 0, spd: 95, int: 25 },
     ls: { HP: 1 },
     lsTarget: "all",
@@ -515,25 +355,6 @@ const monsters = [
     status: { HP: 909, MP: 317, atk: 742, def: 525, spd: 504, int: 408 },
     initialSkill: ["真・魔神の絶技", "すさまじいオーラ", "魔神の構え", "斬撃よそく"],
     defaultGear: "ryujinNail",
-    attribute: {
-      initialBuffs: {
-        dreamBuff: { keepOnDeath: true },
-        isUnbreakable: { keepOnDeath: true, left: 1, name: "不屈の闘志" },
-        demonKingBarrier: { divineDispellable: true },
-      },
-      1: {
-        powerCharge: { strength: 1.1 },
-        slashEvasion: { duration: 1, durationPolicy: "roundLimited", divineDispellable: true },
-        spellEvasion: { duration: 1, durationPolicy: "roundLimited", divineDispellable: true },
-        breathEvasion: { duration: 1, durationPolicy: "roundLimited", divineDispellable: true },
-      },
-      evenTurnBuffs: {
-        baiki: { strength: 1 },
-        defUp: { strength: 1 },
-        spdUp: { strength: 1 },
-        intUp: { strength: 1 },
-      },
-    },
     seed: { atk: 25, def: 0, spd: 95, int: 0 },
     ls: { HP: 1.2, atk: 1.2 },
     lsTarget: "???",
@@ -550,17 +371,6 @@ const monsters = [
     status: { HP: 774, MP: 307, atk: 634, def: 480, spd: 483, int: 291 },
     initialSkill: ["魔手黒闇", "ダークミナデイン", "無情な連撃", "神獣の氷縛"],
     defaultGear: "hunkiNail",
-    attribute: {
-      initialBuffs: {
-        darkBreak: { keepOnDeath: true, strength: 2 },
-        isUnbreakable: { keepOnDeath: true, left: 3, name: "ラストスタンド" },
-        demonKingBarrier: { divineDispellable: true },
-        protection: { divineDispellable: true, strength: 0.4, duration: 3, crimsonMistTarget: true, iconSrc: "protectiondivineDispellablestr0.4" },
-      },
-      buffsFromTurn2: {
-        darkBreakBoost: { strength: 1, maxStrength: 2 },
-      },
-    },
     seed: { atk: 25, def: 0, spd: 95, int: 0 },
     ls: { spd: 1.15, atk: 1.1, def: 0.75 },
     lsTarget: "all",
@@ -578,29 +388,6 @@ const monsters = [
     initialSkill: ["光芒の絶技", "轟雷滅殺剣", "天雷の舞い", "斬撃よそく"],
     anotherSkills: ["テンペストエッジ"],
     defaultGear: "metalNail",
-    attribute: {
-      initialBuffs: {
-        thunderBreak: { keepOnDeath: true, strength: 2 },
-        ioBreak: { keepOnDeath: true, strength: 2 },
-        lightBreak: { keepOnDeath: true, strength: 2 },
-        mindBarrier: { duration: 3 },
-        isUnbreakable: { keepOnDeath: true, left: 1, name: "不屈の闘志" },
-      },
-      2: {
-        slashEvasion: { unDispellable: true, duration: 4 },
-        spellEvasion: { unDispellable: true, duration: 4 },
-        breathEvasion: { unDispellable: true, duration: 4 },
-      },
-      evenTurnBuffs: {
-        baiki: { strength: 1 },
-        defUp: { strength: 1 },
-        spdUp: { strength: 1 },
-        intUp: { strength: 1 },
-        thunderBreakBoost: { strength: 1, maxStrength: 3 },
-        ioBreakBoost: { strength: 1, maxStrength: 3 },
-        lightBreakBoost: { strength: 1, maxStrength: 3 },
-      },
-    },
     seed: { atk: 25, def: 0, spd: 95, int: 0 },
     ls: { HP: 1 },
     lsTarget: "all",
@@ -619,30 +406,6 @@ const monsters = [
     initialSkill: ["究極の構え", "真・天雷の舞い", "真・轟雷滅殺剣", "光芒の絶技"],
     anotherSkills: ["轟雷滅殺剣", "天雷の舞い", "テンペストエッジ"],
     defaultGear: "ryujinNail",
-    attribute: {
-      initialBuffs: {
-        thunderBreak: { keepOnDeath: true, strength: 2 },
-        ioBreak: { keepOnDeath: true, strength: 2 },
-        lightBreak: { keepOnDeath: true, strength: 2 },
-        mindBarrier: { keepOnDeath: true },
-        isUnbreakable: { keepOnDeath: true, left: 1, name: "不屈の闘志" },
-      },
-      2: {
-        demonKingBarrier: { duration: 1, durationPolicy: "roundLimited", divineDispellable: true },
-        slashEvasion: { unDispellable: true, duration: 4 },
-        spellEvasion: { unDispellable: true, duration: 4 },
-        breathEvasion: { unDispellable: true, duration: 4 },
-      },
-      evenTurnBuffs: {
-        baiki: { strength: 1 },
-        defUp: { strength: 1 },
-        spdUp: { strength: 1 },
-        intUp: { strength: 1 },
-        thunderBreakBoost: { strength: 1, maxStrength: 3 },
-        ioBreakBoost: { strength: 1, maxStrength: 3 },
-        lightBreakBoost: { strength: 1, maxStrength: 3 },
-      },
-    },
     seed: { atk: 25, def: 0, spd: 95, int: 0 },
     ls: { HP: 1 },
     lsTarget: "all",
@@ -659,18 +422,6 @@ const monsters = [
     status: { HP: 831, MP: 329, atk: 622, def: 653, spd: 505, int: 203 },
     initialSkill: ["魔壊裂き", "闇竜の構え", "崩壊裂き", "闇の天地"],
     defaultGear: "kudaki",
-    attribute: {
-      initialBuffs: {
-        spellReflection: { strength: 1, keepOnDeath: true },
-        mindAndSealBarrier: { keepOnDeath: true },
-        darkBreak: { keepOnDeath: true, strength: 2 },
-      },
-      1: {
-        shamuAtk: { strength: 0.2 },
-        shamuDef: { strength: 0.2 },
-        shamuSpd: { strength: 0.5 },
-      },
-    },
     seed: { atk: 75, def: 0, spd: 45, int: 0 },
     ls: { HP: 1.25 },
     lsTarget: "all",
@@ -688,14 +439,6 @@ const monsters = [
     initialSkill: ["深淵の儀式", "暴風の儀式", "禁忌の左腕", "防壁反転"],
     initialAIDisabledSkills: ["禁忌の左腕"],
     defaultGear: "metalNail",
-    attribute: {
-      initialBuffs: {
-        isUnbreakable: { keepOnDeath: true, left: 3, name: "ラストスタンド" },
-        windBreak: { keepOnDeath: true, strength: 2, iconSrc: "windBreakBoost" },
-        mindBarrier: { duration: 3 },
-        ritualReflection: { strength: 1.5, duration: 3, unDispellable: true, dispellableByAbnormality: true },
-      },
-    },
     seed: { atk: 25, def: 0, spd: 95, int: 0 },
     ls: { HP: 1 },
     lsTarget: "all",
@@ -713,31 +456,6 @@ const monsters = [
     initialSkill: ["焦熱の儀式", "昏睡のカギ爪", "虚無の剛拳", "体技よそく"],
     anotherSkills: ["灼熱の息吹"],
     defaultGear: "kudaki",
-    attribute: {
-      initialBuffs: {
-        breathReflection: { strength: 1, duration: 4, durationPolicy: "turnBased" }, // いては解除可能
-        danceReflection: { strength: 1, duration: 3, durationPolicy: "turnBased" }, // いては解除可能
-        autoRevive: {
-          keepOnDeath: true,
-          divineDispellable: true,
-          strength: 1,
-          reapplyProbability: 0.72, // 破壊衝動
-          reviveFlags: { revivedByDestructiveImpulse: true },
-          reviveBuffs: {
-            baiki: { strength: 1 },
-            defUp: { strength: 1 },
-            spdUp: { strength: 1 },
-            intUp: { strength: 1 },
-          },
-        },
-        fireBreak: { keepOnDeath: true, strength: 2, iconSrc: "fireBreakBoost" },
-        mindBarrier: { duration: 3 },
-        ritualReflection: { strength: 1.5, duration: 3, unDispellable: true, dispellableByAbnormality: true },
-      },
-      evenTurnBuffs: {
-        powerCharge: { strength: 2 },
-      },
-    },
     seed: { atk: 25, def: 0, spd: 95, int: 0 },
     ls: { HP: 1 },
     lsTarget: "all",
@@ -754,16 +472,6 @@ const monsters = [
     status: { HP: 860, MP: 342, atk: 629, def: 570, spd: 505, int: 204 },
     initialSkill: ["氷華の儀式", "修羅の闘技", "ブリザーウォール", "リベンジアーツ"],
     defaultGear: "cursedNail",
-    attribute: {
-      initialBuffs: {
-        isUnbreakable: { keepOnDeath: true, left: 3, name: "ラストスタンド" },
-        iceBreak: { keepOnDeath: true, strength: 2 },
-        dodgeBuff: { strength: 0.5, duration: 99 },
-        spdUp: { strength: 2 },
-        mindBarrier: { duration: 3 },
-        ritualReflection: { strength: 1.5, duration: 3, unDispellable: true, dispellableByAbnormality: true },
-      },
-    },
     seed: { atk: 25, def: 0, spd: 95, int: 0 },
     ls: { HP: 1 },
     lsTarget: "all",
@@ -780,20 +488,6 @@ const monsters = [
     status: { HP: 880, MP: 391, atk: 615, def: 555, spd: 469, int: 279 },
     initialSkill: ["勇者の一撃", "竜王の息吹", "ベギラマの剣", "勇者のきらめき"],
     defaultGear: "shoten",
-    attribute: {
-      initialBuffs: {
-        tagTransformation: { keepOnDeath: true, act: "伝説のタッグ1" },
-        fireBreak: { keepOnDeath: true, strength: 2 },
-        thunderBreak: { keepOnDeath: true, strength: 2 },
-        thunderSuperBreak: { keepOnDeath: true },
-        mindBarrier: { keepOnDeath: true },
-      },
-      evenTurnBuffs: {
-        defUp: { strength: 1 },
-        spdUp: { strength: 1 },
-        breathBarrier: { strength: 1 },
-      },
-    },
     seed: { atk: 25, def: 0, spd: 95, int: 0 },
     ls: { HP: 1 },
     lsTarget: "all",
@@ -810,16 +504,6 @@ const monsters = [
     status: { HP: 871, MP: 375, atk: 624, def: 514, spd: 483, int: 321 },
     initialSkill: ["閃光裂衝拳", "ホワイトアウト", "マヒャドブロウ", "鉄拳の構え"],
     defaultGear: "shoten",
-    attribute: {
-      initialBuffs: {
-        tagTransformation: { keepOnDeath: true, act: "伝説のタッグ4" },
-        iceBreak: { keepOnDeath: true, strength: 2 },
-        iceSuperBreak: { keepOnDeath: true },
-        mindAndSealBarrier: { keepOnDeath: true },
-        baiki: { strength: 2 },
-        spdUp: { strength: 2 },
-      },
-    },
     seed: { atk: 25, def: 0, spd: 95, int: 0 },
     ls: { HP: 1.2 },
     lsTarget: "all",
@@ -837,17 +521,6 @@ const monsters = [
     initialSkill: ["究極呪文マダンテ", "黄金の息吹", "メラゾスペル", "もえさかる業火"],
     anotherSkills: ["圧縮マダンテ"],
     defaultGear: "shoten",
-    attribute: {
-      initialBuffs: {
-        tagTransformation: { keepOnDeath: true, act: "伝説のタッグ6" },
-        fireBreak: { keepOnDeath: true, strength: 2 },
-        lightBreak: { keepOnDeath: true, strength: 1 },
-        fireSuperBreak: { keepOnDeath: true },
-        lightSuperBreak: { keepOnDeath: true },
-        mindAndSealBarrier: { keepOnDeath: true },
-        breathReflection: { unDispellable: true, strength: 1.5 },
-      },
-    },
     seed: { atk: 0, def: 10, spd: 80, int: 30 },
     ls: { MP: 1.2 },
     lsTarget: "all",
@@ -864,20 +537,6 @@ const monsters = [
     status: { HP: 908, MP: 472, atk: 252, def: 538, spd: 445, int: 571 },
     initialSkill: ["爆炎の流星", "呪いのつえ", "苦悶の魔弾", "ドルマズン"],
     defaultGear: "shoten",
-    attribute: {
-      initialBuffs: {
-        tagTransformation: { keepOnDeath: true, act: "伝説のタッグ8" },
-        ioBreak: { keepOnDeath: true, strength: 2 },
-        darkBreak: { keepOnDeath: true, strength: 2 },
-        ioSuperBreak: { keepOnDeath: true },
-        darkSuperBreak: { keepOnDeath: true },
-        mindAndSealBarrier: { keepOnDeath: true },
-        martialReflection: { strength: 1.5, duration: 1, durationPolicy: "roundLimited", unDispellable: true, dispellableByAbnormality: true },
-      },
-      buffsFromTurn2: {
-        martialReflection: { strength: 1.5, duration: 1, durationPolicy: "roundLimited", unDispellable: true, dispellableByAbnormality: true, probability: 0.2, noMissDisplay: true },
-      },
-    },
     seed: { atk: 0, def: 0, spd: 95, int: 25 },
     ls: { HP: 1 },
     lsTarget: "all",
@@ -895,17 +554,6 @@ const monsters = [
     initialSkill: ["破邪のベギラゴン", "クロスレジェンド", "ゴールドフェザー", "無刀陣"],
     anotherSkills: ["灼熱剣舞", "アバンストラッシュ"],
     defaultGear: "ryujinNail",
-    attribute: {
-      initialBuffs: {
-        tagTransformation: { keepOnDeath: true, act: "因縁のタッグ" },
-        fireBreak: { keepOnDeath: true, strength: 1 },
-        thunderBreak: { keepOnDeath: true, strength: 1 },
-        ioBreak: { keepOnDeath: true, strength: 1 },
-        fireSuperBreak: { keepOnDeath: true },
-        mindAndSealBarrier: { keepOnDeath: true },
-        countDown: { unDispellableByRadiantWave: true, count: 1, wait1Turn: true },
-      },
-    },
     seed: { atk: 25, def: 0, spd: 95, int: 0 },
     ls: { atk: 1.2 },
     lsTarget: "all",
@@ -922,20 +570,6 @@ const monsters = [
     status: { HP: 935, MP: 361, atk: 558, def: 658, spd: 447, int: 521 },
     initialSkill: ["邪悪なともしび", "正体をあらわす", "蘇生封じの術", "覇者の怒り"],
     defaultGear: "tyoryuHeart",
-    attribute: {
-      initialBuffs: {
-        fireBreak: { keepOnDeath: true, strength: 2 },
-        allElementalBarrier: { strength: 0.5, unDispellable: true, duration: 1 },
-        demonKingBarrier: { divineDispellable: true },
-        protection: { divineDispellable: true, strength: 0.5, duration: 3 },
-      },
-      evenTurnBuffs: {
-        baiki: { strength: 1 },
-        defUp: { strength: 1 },
-        spdUp: { strength: 1 },
-        intUp: { strength: 1 },
-      },
-    },
     seed: { atk: 25, def: 0, spd: 95, int: 0 },
     ls: { atk: 1.25 },
     lsTarget: "all",
@@ -952,20 +586,6 @@ const monsters = [
     status: { HP: 886, MP: 401, atk: 651, def: 604, spd: 592, int: 360 },
     initialSkill: ["裂空の一撃", "葬送の剣技", "いてつく乱舞", "ソウルブレイカー"],
     defaultGear: "ryujinNail",
-    attribute: {
-      initialBuffs: {
-        skillEvasion: { keepOnDeath: true, strength: 0.3 },
-        windBreak: { keepOnDeath: true, strength: 2 },
-        mindBarrier: { keepOnDeath: true },
-        protection: { divineDispellable: true, strength: 0.5, duration: 3 },
-      },
-      evenTurnBuffs: {
-        baiki: { strength: 1 },
-        defUp: { strength: 1 },
-        spdUp: { strength: 1 },
-        intUp: { strength: 1 },
-      },
-    },
     seed: { atk: 25, def: 0, spd: 95, int: 0 },
     ls: { HP: 1 },
     lsTarget: "all",
@@ -983,20 +603,6 @@ const monsters = [
     initialSkill: ["真・カラミティウォール", "イオラの嵐", "真・カイザーフェニックス", "第三の瞳"],
     anotherSkills: ["大魔王のメラ"],
     defaultGear: "dragonCaneWithoutSpd",
-    attribute: {
-      initialBuffs: {
-        fireBreak: { keepOnDeath: true, strength: 3 },
-        protection: { divineDispellable: true, strength: 0.5, duration: 3 },
-        mindBarrier: { keepOnDeath: true },
-        slashReflection: { strength: 1, duration: 2, divineDispellable: true, durationPolicy: "roundLimited", isKanta: true, name: "光魔の杖" }, // 混乱でも解除不可
-      },
-      evenTurnBuffs: {
-        baiki: { strength: 1 },
-        defUp: { strength: 1 },
-        spdUp: { strength: 1 },
-        intUp: { strength: 1 },
-      },
-    },
     seed: { atk: 0, def: 0, spd: 95, int: 25 },
     ls: { HP: 1 },
     lsTarget: "all",
@@ -1013,25 +619,6 @@ const monsters = [
     status: { HP: 848, MP: 344, atk: 602, def: 550, spd: 414, int: 226 },
     initialSkill: ["ホーリーナックル", "かばう", "いてつくゆきだま", "ムフォムフォダンス"],
     defaultGear: "familyNail",
-    attribute: {
-      initialBuffs: {
-        iceBreak: { keepOnDeath: true, strength: 1 },
-        lightBreak: { keepOnDeath: true, strength: 1 },
-        autoRevive: {
-          keepOnDeath: true,
-          divineDispellable: true,
-          strength: 1,
-          reapplyProbability: 0.72, // 神授のチカラ
-          reviveBuffs: {
-            baiki: { strength: 1 },
-            defUp: { strength: 1 },
-            spellBarrier: { strength: 1 },
-          },
-        },
-        protection: { strength: 0.34, duration: 3, noCrimsonMist: true },
-      },
-      1: { lightResistance: { strength: 3, targetType: "ally" } },
-    },
     seed: { atk: 30, def: 55, spd: 35, int: 0 },
     ls: { HP: 1.3 },
     lsTarget: "all",
@@ -1049,13 +636,6 @@ const monsters = [
     anotherSkills: ["聖なる流星"],
     defaultGear: "thunderCharm",
     defaultAiType: "いのちだいじに",
-    attribute: {
-      initialBuffs: {
-        metal: { keepOnDeath: true, strength: 0.75 },
-        mpCostMultiplier: { strength: 1.2, keepOnDeath: true },
-        mindAndSealBarrier: { keepOnDeath: true },
-      },
-    },
     seed: { atk: 50, def: 60, spd: 10, int: 0 },
     ls: { HP: 1.3 },
     lsTarget: "all",
@@ -1071,12 +651,6 @@ const monsters = [
     status: { HP: 840, MP: 406, atk: 247, def: 484, spd: 448, int: 543 },
     initialSkill: ["創世の光陰", "ルビスビーム", "精霊の愛", "神獣王の防壁"],
     defaultGear: "dragonCaneWithoutSpd",
-    attribute: {
-      initialBuffs: {
-        lightBreak: { keepOnDeath: true, strength: 2, iconSrc: "lightBreakBoost" },
-        mindBarrier: { keepOnDeath: true },
-      },
-    },
     seed: { atk: 50, def: 60, spd: 10, int: 0 },
     ls: { HP: 1 },
     lsTarget: "all",
@@ -1094,24 +668,6 @@ const monsters = [
     initialAIDisabledSkills: ["カオスストーム"],
     anotherSkills: ["苛烈な暴風"],
     defaultGear: "lightCharm",
-    attribute: {
-      initialBuffs: {
-        windBreak: { keepOnDeath: true, strength: 2 },
-        mindBarrier: { keepOnDeath: true },
-      },
-      1: {
-        preemptiveAction: { duration: 2 },
-      },
-      buffsFromTurn2: {
-        windBreakBoost: { strength: 1, maxStrength: 2 },
-      },
-      evenTurnBuffs: {
-        baiki: { strength: 1 },
-        defUp: { strength: 1 },
-        spdUp: { strength: 1 },
-        intUp: { strength: 1 },
-      },
-    },
     seed: { atk: 0, def: 25, spd: 95, int: 0 },
     ls: { HP: 1 },
     lsTarget: "all",
@@ -1130,17 +686,6 @@ const monsters = [
     anotherSkills: ["はどうほう"],
     defaultGear: "genjiShield",
     defaultAiType: "いのちだいじに",
-    attribute: {
-      initialBuffs: {
-        metal: { keepOnDeath: true, strength: 0.75 },
-        mpCostMultiplier: { strength: 1.2, keepOnDeath: true },
-      },
-      permanentBuffs: {
-        spellReflection: { strength: 1.5, duration: 1, unDispellable: true, isKanta: true, dispellableByAbnormality: true },
-        danceReflection: { strength: 1.5, duration: 1, unDispellable: true, dispellableByAbnormality: true },
-        mindAndSealBarrier: { divineDispellable: true, duration: 1 }, // 上位解除可
-      },
-    },
     seed: { atk: 50, def: 60, spd: 10, int: 0 },
     ls: { HP: 1.2 },
     lsTarget: "all",
@@ -1158,11 +703,6 @@ const monsters = [
     anotherSkills: ["体技よそく", "息よそく", "踊りよそく"],
     defaultGear: "megaton",
     defaultAiType: "いのちだいじに",
-    attribute: {
-      initialBuffs: {
-        mindBarrier: { duration: 3 },
-      },
-    },
     seed: { atk: 50, def: 60, spd: 10, int: 0 },
     ls: { HP: 1.3 },
     lsTarget: "all",
@@ -1179,16 +719,6 @@ const monsters = [
     status: { HP: 775, MP: 422, atk: 409, def: 404, spd: 516, int: 408 },
     initialSkill: ["真夏の誘惑", "まどいの風", "マホターン", "ぎゃくふう"],
     defaultGear: "swimSuit",
-    attribute: {
-      permanentBuffs: {
-        mindAndSealBarrier: { divineDispellable: true, duration: 3, probability: 0.25, noMissDisplay: true },
-      },
-      1: {
-        dodgeBuff: { strength: 0.5, duration: 3 },
-        martialReflection: { divineDispellable: true, strength: 1.5, duration: 3 },
-        preemptiveAction: {},
-      },
-    },
     seed: { atk: 0, def: 25, spd: 95, int: 0 },
     ls: { MP: 1.2 },
     lsTarget: "all",
@@ -1205,12 +735,6 @@ const monsters = [
     initialSkill: ["虚空神の福音", "ザオリク", "スパークふんしゃ", "体技よそく"],
     defaultGear: "dragonCaneWithoutSpd",
     defaultAiType: "いのちだいじに",
-    attribute: {
-      initialBuffs: {
-        metal: { keepOnDeath: true, strength: 0.33 },
-        specialHealBlock: { keepOnDeath: true },
-      },
-    },
     seed: { atk: 40, def: 5, spd: 75, int: 0 },
     ls: { HP: 1 },
     lsTarget: "all",
@@ -1226,11 +750,6 @@ const monsters = [
     status: { HP: 603, MP: 272, atk: 474, def: 290, spd: 535, int: 268 },
     initialSkill: ["かがやく息", "スパークふんしゃ", "おぞましいおたけび", "おいかぜ"],
     defaultGear: "lightCharm",
-    attribute: {
-      1: {
-        preemptiveAction: {},
-      },
-    },
     seed: { atk: 0, def: 0, spd: 0, int: 0 },
     ls: { MP: 1.1 },
     lsTarget: "all",
@@ -1248,11 +767,6 @@ const monsters = [
     initialSkill: ["みがわり・マインドバリア", "竜の眼光", "ザオリク", "カオスストーム"],
     defaultGear: "familyNail",
     defaultAiType: "いのちだいじに",
-    attribute: {
-      initialBuffs: {
-        damageLimit: { keepOnDeath: true, strength: 250, iconSrc: "none" },
-      },
-    },
     seed: { atk: 20, def: 25, spd: 75, int: 0 },
     ls: { atk: 1.1, def: 1.1 },
     lsTarget: "スライム",
@@ -1271,7 +785,6 @@ const monsters = [
     anotherSkills: ["ヘルスピア"],
     defaultGear: "familyNail",
     defaultAiType: "いのちだいじに",
-    attribute: {},
     seed: { atk: 20, def: 5, spd: 95, int: 0 },
     ls: { spd: 1.08 },
     lsTarget: "ゾンビ",
@@ -1287,11 +800,6 @@ const monsters = [
     status: { HP: 604, MP: 285, atk: 327, def: 351, spd: 456, int: 453 },
     initialSkill: ["しもふりおとし", "防刃の守り", "カオスストーム", "竜の眼光"],
     defaultGear: "fireCharm",
-    attribute: {
-      initialBuffs: {
-        mpCostMultiplier: { strength: 2, keepOnDeath: true },
-      },
-    },
     seed: { atk: 20, def: 5, spd: 95, int: 0 },
     ls: { MP: 1.15 },
     lsTarget: "all",
@@ -1307,12 +815,6 @@ const monsters = [
     status: { HP: 486, MP: 335, atk: 175, def: 335, spd: 286, int: 240 },
     initialSkill: ["はげしい炎", "みがわり", "みがわり", "みがわり"],
     defaultGear: "familyNail",
-    attribute: {
-      initialBuffs: {
-        metal: { keepOnDeath: true, strength: 0.75, isMetalKillerTarget: true },
-        mpCostMultiplier: { strength: 1.2, keepOnDeath: true },
-      },
-    },
     seed: { atk: 50, def: 60, spd: 10, int: 0 },
     ls: { HP: 1.08 },
     lsTarget: "all",
@@ -1329,17 +831,6 @@ const monsters = [
     initialSkill: ["タイムストーム", "零時の儀式", "エレメントエラー", "かくせいリバース"],
     anotherSkills: ["閃光雷弾"],
     defaultGear: "dragonCane",
-    attribute: {
-      initialBuffs: {
-        mindBarrier: { keepOnDeath: true },
-        protection: { divineDispellable: true, strength: 0.5, duration: 3 },
-      },
-      evenTurnBuffs: {
-        intUp: { strength: 1 },
-        defUp: { strength: 1 },
-        spellBarrier: { strength: 1 },
-      },
-    },
     seed: { atk: 60, def: 60, spd: 0, int: 0 },
     ls: { HP: 1.4, spd: 0.8 },
     lsTarget: "all",
@@ -1358,22 +849,6 @@ const monsters = [
     initialAIDisabledSkills: ["はめつの流星"],
     anotherSkills: ["絶望の爆炎"],
     defaultGear: "hunkiNail",
-    attribute: {
-      initialBuffs: {
-        protection: { divineDispellable: true, strength: 0.5, duration: 3 },
-        mindBarrier: { keepOnDeath: true },
-        ioBreak: { keepOnDeath: true, strength: 2 },
-      },
-      evenTurnBuffs: {
-        intUp: { strength: 1 },
-        defUp: { strength: 1 },
-        spellBarrier: { strength: 1 },
-      },
-      permanentBuffs: {
-        slashReflection: { strength: 1, duration: 1, unDispellable: true, isKanta: true, dispellableByAbnormality: true },
-        martialReflection: { strength: 1, duration: 1, unDispellable: true, dispellableByAbnormality: true },
-      },
-    },
     seed: { atk: 70, def: 25, spd: 10, int: 15 },
     ls: { HP: 1.35, int: 1.15 },
     lsTarget: "all",
@@ -1390,19 +865,6 @@ const monsters = [
     status: { HP: 1040, MP: 424, atk: 660, def: 507, spd: 497, int: 354 },
     initialSkill: ["もえさかるほむら", "無比なる覇気", "破鏡の円舞", "魔空の一撃"],
     defaultGear: "kanazuchi",
-    attribute: {
-      initialBuffs: {
-        mindBarrier: { keepOnDeath: true },
-        fireBreak: { keepOnDeath: true, strength: 2 },
-        protection: { divineDispellable: true, strength: 0.5, duration: 3 },
-      },
-      evenTurnBuffs: {
-        baiki: { strength: 1 },
-        defUp: { strength: 1 },
-        spdUp: { strength: 1 },
-        intUp: { strength: 1 },
-      },
-    },
     seed: { atk: 95, def: 25, spd: 0, int: 0 },
     ls: { HP: 1.2 },
     lsTarget: "all",
@@ -1421,18 +883,6 @@ const monsters = [
     initialAIDisabledSkills: ["体砕きの斬舞"],
     anotherSkills: ["いてつくはどう", "真・完全覚醒"],
     defaultGear: "estaSword",
-    attribute: {
-      initialBuffs: {
-        demonKingBarrier: { divineDispellable: true },
-        protection: { strength: 0.5, duration: 3, noCrimsonMist: true },
-      },
-      evenTurnBuffs: {
-        baiki: { strength: 1 },
-        defUp: { strength: 1 },
-        spdUp: { strength: 1 },
-        intUp: { strength: 1 },
-      },
-    },
     seed: { atk: 95, def: 15, spd: 10, int: 0 },
     ls: { HP: 1 },
     lsTarget: "all",
@@ -1450,14 +900,6 @@ const monsters = [
     initialSkill: ["翠嵐の息吹", "竜の波濤", "冥闇の息吹", "虚空神の福音"],
     initialAIDisabledSkills: ["竜の波濤"],
     anotherSkills: ["業炎の息吹"],
-    attribute: {
-      initialBuffs: {
-        metal: { keepOnDeath: true, strength: 0.33 },
-        specialHealBlock: { keepOnDeath: true },
-        breathEnhancement: { keepOnDeath: true },
-        mindBarrier: { duration: 3 },
-      },
-    },
     seed: { atk: 50, def: 60, spd: 10, int: 0 },
     ls: { HP: 1 },
     lsTarget: "all",
@@ -1474,18 +916,6 @@ const monsters = [
     initialSkill: ["クラックストーム", "属性断罪の刻印", "光のはどう", "ザオリク"],
     defaultGear: "lightCharm",
     defaultAiType: "いのちだいじに",
-    attribute: {
-      initialBuffs: {
-        defUp: { strength: 1 },
-        slashBarrier: { strength: 1 },
-        mindBarrier: { keepOnDeath: true },
-        confusedBreak: { keepOnDeath: true, strength: 2 },
-      },
-      evenTurnBuffs: {
-        defUp: { strength: 1 },
-        slashBarrier: { strength: 1 },
-      },
-    },
     seed: { atk: 50, def: 60, spd: 10, int: 0 },
     ls: { HP: 1.15, def: 1.15 },
     lsTarget: "all",
@@ -1501,18 +931,6 @@ const monsters = [
     status: { HP: 794, MP: 404, atk: 518, def: 632, spd: 502, int: 560 },
     initialSkill: ["サイコストーム", "絶対零度", "真・いてつくはどう", "ザオリク"],
     defaultGear: "zomaRobe",
-    attribute: {
-      initialBuffs: {
-        demonKingBarrier: { divineDispellable: true },
-        protection: { strength: 0.3, duration: 3, noCrimsonMist: true },
-      },
-      evenTurnBuffs: {
-        baiki: { strength: 1 },
-        defUp: { strength: 1 },
-        spdUp: { strength: 1 },
-        intUp: { strength: 1 },
-      },
-    },
     seed: { atk: 50, def: 60, spd: 10, int: 0 },
     ls: { HP: 1 },
     lsTarget: "all",
@@ -1530,16 +948,6 @@ const monsters = [
     initialSkill: ["くいちぎる", "咆哮", "スパークふんしゃ", "防刃の守り"],
     initialAIDisabledSkills: ["くいちぎる"],
     defaultGear: "dragonCaneWithoutSpd",
-    attribute: {
-      initialBuffs: {
-        isUnbreakable: { keepOnDeath: true, left: 1, name: "不屈の闘志" },
-        demonKingBarrier: { divineDispellable: true },
-        protection: { strength: 0.3, duration: 3, noCrimsonMist: true },
-      },
-      permanentBuffs: {
-        powerCharge: { strength: 1.2 },
-      },
-    },
     seed: { atk: 50, def: 60, spd: 10, int: 0 },
     ls: { HP: 1 },
     lsTarget: "all",
@@ -1558,14 +966,6 @@ const monsters = [
     anotherSkills: ["ステテコダンス"],
     defaultGear: "kudaki",
     defaultAiType: "いのちだいじに",
-    attribute: {
-      initialBuffs: {
-        healEnhancement: { keepOnDeath: true },
-        demonKingBarrier: { divineDispellable: true },
-        protection: { strength: 0.34, duration: 3 },
-        autoRevive: { keepOnDeath: true, divineDispellable: true, strength: 1 },
-      },
-    },
     seed: { atk: 50, def: 60, spd: 10, int: 0 },
     ls: { HP: 1.2, spd: 1.08 },
     lsTarget: "all",
@@ -1584,14 +984,6 @@ const monsters = [
     initialAIDisabledSkills: ["地殻変動", "天の裁き"],
     anotherSkills: ["大地の守り"],
     defaultGear: "familyNailRadiantWave",
-    attribute: {
-      initialBuffs: {
-        metal: { keepOnDeath: true, strength: 0.75, isMetalKillerTarget: true },
-        mpCostMultiplier: { strength: 1.2, keepOnDeath: true },
-        baiki: { strength: 2 },
-        mindBarrier: { keepOnDeath: true },
-      },
-    },
     seed: { atk: 50, def: 60, spd: 10, int: 0 },
     ls: { HP: 1.2 },
     lsTarget: "all",
@@ -1607,7 +999,6 @@ const monsters = [
     status: { HP: 704, MP: 260, atk: 499, def: 481, spd: 237, int: 226 },
     initialSkill: ["超魔神斬り", "聖騎士の守護", "スパークふんしゃ", "防刃の守り"],
     defaultGear: "kanazuchi",
-    attribute: {},
     seed: { atk: 95, def: 25, spd: 0, int: 0 },
     ls: { atk: 1.1, def: 1.1 },
     lsTarget: "ドラゴン",
@@ -1624,19 +1015,6 @@ const monsters = [
     initialSkill: ["アストロンゼロ", "衝撃波", "みがわり", "防刃の守り"],
     defaultGear: "familyNail",
     defaultAiType: "いのちだいじに",
-    attribute: {
-      initialBuffs: {
-        mindBarrier: { duration: 3 },
-      },
-      2: {
-        defUp: { strength: 1 },
-        spellBarrier: { strength: 1 },
-        breathBarrier: { strength: 1 },
-      },
-      permanentBuffs: {
-        anchorAction: {},
-      },
-    },
     seed: { atk: 40, def: 80, spd: 0, int: 0 },
     ls: { HP: 1.15 },
     lsTarget: "all",
@@ -1653,14 +1031,6 @@ const monsters = [
     initialSkill: ["おおいかくす", "闇の紋章", "防刃の守り", "タップダンス"],
     defaultGear: "dragonScale",
     defaultAiType: "いのちだいじに",
-    attribute: {
-      initialBuffs: {
-        metal: { keepOnDeath: true, strength: 0.75, isMetalKillerTarget: true },
-        mpCostMultiplier: { strength: 1.2, keepOnDeath: true },
-        elementalShield: { targetElement: "dark", remain: 250, unDispellable: true, targetType: "ally", iconSrc: "elementalShieldDark" },
-        damageLimit: { unDispellable: true, strength: 250 },
-      },
-    },
     seed: { atk: 50, def: 60, spd: 10, int: 0 },
     ls: { HP: 1 },
     lsTarget: "all",
@@ -1677,13 +1047,6 @@ const monsters = [
     initialSkill: ["おおいかくす", "氷の紋章", "防刃の守り", "ザオリク"],
     defaultGear: "lightCharm",
     defaultAiType: "いのちだいじに",
-    attribute: {
-      initialBuffs: {
-        metal: { keepOnDeath: true, strength: 0.75, isMetalKillerTarget: true },
-        mpCostMultiplier: { strength: 1.2, keepOnDeath: true },
-        elementalShield: { targetElement: "ice", remain: 250, unDispellable: true, targetType: "ally", iconSrc: "elementalShieldIce" },
-      },
-    },
     seed: { atk: 50, def: 60, spd: 10, int: 0 },
     ls: { HP: 1 },
     lsTarget: "all",
@@ -1701,7 +1064,6 @@ const monsters = [
     anotherSkills: ["息よそく"],
     defaultGear: "familyNail",
     defaultAiType: "いのちだいじに",
-    attribute: {},
     seed: { atk: 30, def: 80, spd: 10, int: 0 },
     ls: { HP: 1.15 },
     lsTarget: "all",
@@ -1717,13 +1079,6 @@ const monsters = [
     status: { HP: 772, MP: 458, atk: 329, def: 495, spd: 462, int: 501 },
     initialSkill: ["邪悪なこだま", "絶氷の嵐", "禁忌のかくせい", "邪道のかくせい"],
     anotherSkills: ["呪縛の氷撃", "バギムーチョ"],
-    attribute: {
-      initialBuffs: {
-        iceBreak: { keepOnDeath: true, strength: 1 },
-        mindAndSealBarrier: { keepOnDeath: true },
-        protection: { strength: 0.5, duration: 3, noCrimsonMist: true },
-      },
-    },
     seed: { atk: 0, def: 0, spd: 75, int: 45 },
     ls: { HP: 1.3, spd: 1.25 },
     lsTarget: "悪魔",
@@ -1740,14 +1095,6 @@ const monsters = [
     initialSkill: ["無双のつるぎ", "瞬撃", "昇天斬り", "光のはどう"],
     anotherSkills: ["滅竜の絶技", "誇りのつるぎ"],
     defaultGear: "shoten",
-    attribute: {
-      initialBuffs: {
-        isUnbreakable: { keepOnDeath: true, left: 1, name: "不屈の闘志" },
-      },
-      evenTurnBuffs: {
-        powerCharge: { strength: 2 },
-      },
-    },
     seed: { atk: 35, def: 0, spd: 85, int: 0 },
     ls: { atk: 1.12, spd: 1.18 },
     lsTarget: "悪魔",
@@ -1766,18 +1113,6 @@ const monsters = [
     initialAIDisabledSkills: ["イオナルーン"],
     anotherSkills: ["陰惨な暗闇"],
     defaultGear: "familyNail",
-    attribute: {
-      initialBuffs: {
-        thunderBreak: { keepOnDeath: true, strength: 2 },
-        windBreak: { keepOnDeath: true, strength: 2 },
-        darkBreak: { keepOnDeath: true, strength: 2 },
-      },
-      evenTurnBuffs: {
-        thunderBreakBoost: { strength: 1, maxStrength: 3 },
-        windBreakBoost: { strength: 1, maxStrength: 3 },
-        darkBreakBoost: { strength: 1, maxStrength: 3 },
-      },
-    },
     seed: { atk: 0, def: 0, spd: 95, int: 25 },
     ls: { HP: 1.15, spd: 1.15 },
     lsTarget: "悪魔",
@@ -1795,14 +1130,6 @@ const monsters = [
     initialSkill: ["蠱惑の舞い", "宵の暴風", "悪魔の息見切り", "スパークふんしゃ"],
     anotherSkills: ["妖艶イオマータ"],
     defaultGear: "swimSuit",
-    attribute: {
-      initialBuffs: {
-        windBreak: { keepOnDeath: true, strength: 1 },
-      },
-      permanentBuffs: {
-        mindAndSealBarrier: { divineDispellable: true, duration: 3, probability: 0.25, noMissDisplay: true },
-      },
-    },
     seed: { atk: 0, def: 0, spd: 95, int: 25 },
     ls: { spd: 1.2 },
     lsTarget: "悪魔",
@@ -1819,14 +1146,6 @@ const monsters = [
     initialSkill: ["秘術イオマータ", "狂気のいあつ", "マインドバリア", "あんこくのはばたき"],
     anotherSkills: ["絶望の爆炎"],
     defaultGear: "devilSpdHeart",
-    attribute: {
-      initialBuffs: {
-        spdUp: { strength: 2 },
-      },
-      evenTurnBuffs: {
-        manaBoost: { strength: 1.5 },
-      },
-    },
     seed: { atk: 0, def: 0, spd: 95, int: 25 },
     ls: { spd: 1.18 },
     lsTarget: "悪魔",
@@ -1842,14 +1161,6 @@ const monsters = [
     status: { HP: 799, MP: 408, atk: 260, def: 589, spd: 435, int: 492 },
     initialSkill: ["催眠の邪弾", "夢の世界", "ギラマータ", "幻術のひとみ"],
     defaultGear: "ryujinNail",
-    attribute: {
-      initialBuffs: {
-        thunderBreak: { keepOnDeath: true, strength: 1 },
-        asleepBreak: { keepOnDeath: true, strength: 1 },
-        mindBarrier: { keepOnDeath: true },
-      },
-      evenTurnBuffs: { defUp: { strength: 1 }, slashBarrier: { strength: 1 } },
-    },
     seed: { atk: 0, def: 0, spd: 95, int: 25 },
     ls: { HP: 1.15, def: 1.15 },
     lsTarget: "all",
@@ -1866,13 +1177,6 @@ const monsters = [
     initialSkill: ["におうだち", "だいぼうぎょ", "昇天斬り", "精霊の守り・強"],
     anotherSkills: ["みがわり", "会心撃"],
     defaultGear: "heavenlyClothes",
-    attribute: {
-      initialBuffs: {
-        metal: { keepOnDeath: true, strength: 0.75, isMetalKillerTarget: true },
-        mpCostMultiplier: { strength: 1.2, keepOnDeath: true },
-        breathReflection: { strength: 1, keepOnDeath: true },
-      },
-    },
     seed: { atk: 55, def: 0, spd: 65, int: 0 },
     ls: { HP: 1.3 },
     lsTarget: "悪魔",
@@ -1890,26 +1194,6 @@ const monsters = [
     initialSkill: ["巨岩投げ", "苛烈な暴風", "魔の忠臣", "精霊の守り・強"],
     anotherSkills: ["超息よそく"],
     defaultGear: "heavenlyClothes",
-    attribute: {
-      initialBuffs: {
-        protection: { strength: 0.34, duration: 3, noCrimsonMist: true },
-        intUp: { strength: 1 },
-        autoRevive: {
-          keepOnDeath: true,
-          divineDispellable: true,
-          strength: 1,
-          reapplyProbability: 0.72, // 復讐の闘志
-          reviveBuffs: {
-            baiki: { strength: 1 },
-            defUp: { strength: 1 },
-            spdUp: { strength: 1 },
-            intUp: { strength: 1 },
-          },
-        },
-        spellBarrier: { strength: 2 },
-      },
-      evenTurnBuffs: { defUp: { strength: 1 }, intUp: { strength: 1 } },
-    },
     seed: { atk: 30, def: 55, spd: 35, int: 0 },
     ls: { HP: 1 },
     lsTarget: "all",
@@ -1926,12 +1210,6 @@ const monsters = [
     initialSkill: ["フローズンスペル", "氷の王国", "雪だるま", "メゾラゴン"],
     anotherSkills: ["吹雪よび"],
     defaultGear: "devilSpdHeart",
-    attribute: {
-      initialBuffs: {
-        breathReflection: { keepOnDeath: true, strength: 1 },
-        dodgeBuff: { keepOnDeath: true, strength: 0.5 },
-      },
-    },
     seed: { atk: 0, def: 25, spd: 95, int: 0 },
     ls: { spd: 1.15, int: 1.15 },
     lsTarget: "悪魔",
@@ -1948,12 +1226,6 @@ const monsters = [
     initialSkill: ["イオナスペル", "神のはどう", "イブールの誘い", "メゾラゴン"],
     anotherSkills: ["悪夢の雷鳴"],
     defaultGear: "devilSpdHeart",
-    attribute: {
-      initialBuffs: {
-        breathEvasion: { duration: 3, divineDispellable: true },
-      },
-      evenTurnBuffs: { defUp: { strength: 1 }, intUp: { strength: 1 } },
-    },
     seed: { atk: 0, def: 0, spd: 95, int: 25 },
     ls: { HP: 1.15, int: 1.15 },
     lsTarget: "悪魔",
@@ -1971,12 +1243,6 @@ const monsters = [
     initialSkill: ["光速イオナスペル", "教祖のはどう", "スパークふんしゃ", "タップダンス"],
     anotherSkills: ["イオナスペル", "神のはどう", "イブールの誘い", "悪夢の雷鳴"],
     defaultGear: "devilSpdHeart",
-    attribute: {
-      initialBuffs: {
-        breathEvasion: { duration: 3, divineDispellable: true },
-      },
-      evenTurnBuffs: { defUp: { strength: 1 }, intUp: { strength: 1 } },
-    },
     seed: { atk: 0, def: 0, spd: 95, int: 25 },
     ls: { HP: 1.15, int: 1.15 },
     lsTarget: "悪魔",
@@ -1993,13 +1259,6 @@ const monsters = [
     initialSkill: ["ブギウギステップ", "ひれつなさくせん", "スパークふんしゃ", "ギガ・マホトラ"],
     anotherSkills: ["たつまき"],
     defaultGear: "ryujinNail",
-    attribute: {
-      initialBuffs: {
-        mindBarrier: { keepOnDeath: true },
-        spellReflection: { strength: 1, duration: 4, durationPolicy: "turnBased" },
-        spdUp: { strength: 2 },
-      },
-    },
     seed: { atk: 0, def: 25, spd: 95, int: 0 },
     ls: { HP: 1 },
     lsTarget: "all",
@@ -2016,17 +1275,6 @@ const monsters = [
     status: { HP: 840, MP: 484, atk: 354, def: 364, spd: 395, int: 501 },
     initialSkill: ["メガントマータ", "ばくえんの秘術", "呪縛の氷撃", "サイコバースト"],
     defaultGear: "ryujinNail",
-    attribute: {
-      initialBuffs: {
-        metal: { keepOnDeath: true, strength: 0.5 },
-        mpCostMultiplier: { strength: 2, keepOnDeath: true },
-        iceBreak: { keepOnDeath: true, strength: 1 },
-        ioBreak: { keepOnDeath: true, strength: 1 },
-        breathReflection: { keepOnDeath: true, strength: 1 },
-        manaBoost: { strength: 2 },
-      },
-      evenTurnBuffs: { defUp: { strength: 1 }, intUp: { strength: 1 } },
-    },
     seed: { atk: 0, def: 0, spd: 95, int: 25 },
     ls: { HP: 1.4 },
     lsTarget: "悪魔",
@@ -2043,17 +1291,6 @@ const monsters = [
     initialSkill: ["マガデイン", "メラゾロス", "イオナルーン", "キャンセルステップ"],
     anotherSkills: ["けがれた狂風", "マインドブレス", "結晶の魔弾"],
     defaultGear: "windCane",
-    attribute: {
-      initialBuffs: {
-        windBreak: { keepOnDeath: true, strength: 2 },
-        manaBoost: { strength: 1.2 },
-        dodgeBuff: { strength: 1 },
-        crimsonMist: { strength: 0.1, durationPolicy: "roundLimited", duration: 1 },
-      },
-      1: {
-        preemptiveAction: {},
-      },
-    },
     seed: { atk: 0, def: 0, spd: 55, int: 65 },
     ls: { spd: 1.18 },
     lsTarget: "悪魔",
@@ -2070,7 +1307,6 @@ const monsters = [
     status: { HP: 550, MP: 211, atk: 464, def: 491, spd: 351, int: 234 },
     initialSkill: ["はやぶさ斬り", "みがわり", "精霊の守り・強", "マインドバリア"],
     defaultGear: "lightCharm",
-    attribute: {},
     seed: { atk: 50, def: 60, spd: 10, int: 0 },
     ls: { def: 1.1 },
     lsTarget: "all",
@@ -2087,11 +1323,6 @@ const monsters = [
     initialSkill: ["ヘブンリーブレス", "裁きの極光", "昇天斬り", "光のはどう"],
     anotherSkills: ["黄金の息吹"],
     defaultGear: "cursedNail",
-    attribute: {
-      initialBuffs: {
-        breathReflection: { strength: 1, keepOnDeath: true },
-      },
-    },
     seed: { atk: 0, def: 25, spd: 95, int: 0 },
     ls: { spd: 1.45 },
     lsTarget: "魔獣",
@@ -2110,11 +1341,6 @@ const monsters = [
     initialAIDisabledSkills: ["波状裂き"],
     anotherSkills: ["ハリケーン"],
     defaultGear: "familyNailBeast",
-    attribute: {
-      initialBuffs: {
-        mindBarrier: { keepOnDeath: true },
-      },
-    },
     seed: { atk: 25, def: 0, spd: 95, int: 0 },
     ls: { atk: 1.1, spd: 1.3 },
     lsTarget: "魔獣",
@@ -2131,12 +1357,6 @@ const monsters = [
     status: { HP: 865, MP: 396, atk: 506, def: 428, spd: 513, int: 275 },
     initialSkill: ["ツイスター", "浄化の風", "天翔の舞い", "タップダンス"],
     defaultGear: "ryujinNail",
-    attribute: {
-      initialBuffs: {
-        breathEnhancement: { keepOnDeath: true },
-        windBreak: { keepOnDeath: true, strength: 1 },
-      },
-    },
     seed: { atk: 0, def: 25, spd: 95, int: 0 },
     ls: { HP: 1 },
     lsTarget: "all",
@@ -2154,11 +1374,6 @@ const monsters = [
     initialSkill: ["狂乱のやつざき", "火葬のツメ", "暗黒の誘い", "スパークふんしゃ"],
     anotherSkills: ["いてつくはどう"],
     defaultGear: "kanazuchi",
-    attribute: {
-      initialBuffs: {
-        isUnbreakable: { keepOnDeath: true, name: "くじけぬ心" },
-      },
-    },
     seed: { atk: 25, def: 0, spd: 95, int: 0 },
     ls: { HP: 1 },
     lsTarget: "all",
@@ -2176,14 +1391,6 @@ const monsters = [
     initialSkill: ["ビーストアイ", "無慈悲なきりさき", "スパークふんしゃ", "防刃の守り"],
     anotherSkills: ["超こうねつガス", "昇天のこぶし"],
     defaultGear: "hunkiNail",
-    attribute: {
-      initialBuffs: {
-        baiki: { strength: 2, keepOnDeath: true },
-        spdUp: { strength: 2 },
-        isUnbreakable: { keepOnDeath: true, left: 1, name: "不屈の闘志" },
-      },
-      evenTurnBuffs: { defUp: { strength: 1 }, spdUp: { strength: 1 }, breathBarrier: { strength: 1 } },
-    },
     seed: { atk: 85, def: 0, spd: 35, int: 0 },
     ls: { HP: 1.18, atk: 1.15 },
     lsTarget: "魔獣",
@@ -2201,11 +1408,6 @@ const monsters = [
     initialSkill: ["レインマダンテ", "かえんりゅう", "天雷の息吹", "防刃の守り"],
     anotherSkills: ["極彩鳥のはどう"],
     defaultGear: "ryujinNail",
-    attribute: {
-      initialBuffs: {
-        fireBreak: { keepOnDeath: true, strength: 2 },
-      },
-    },
     seed: { atk: 0, def: 10, spd: 80, int: 30 },
     ls: { HP: 1.2, MP: 1.2 },
     lsTarget: "all",
@@ -2222,14 +1424,6 @@ const monsters = [
     status: { HP: 745, MP: 291, atk: 593, def: 444, spd: 541, int: 256 },
     initialSkill: ["抜刀魔獣刃", "閃く短刀", "スパークふんしゃ", "防刃の守り"],
     defaultGear: "ryujinNail",
-    attribute: {
-      initialBuffs: {
-        baiki: { strength: 2 },
-      },
-      permanentBuffs: {
-        mindAndSealBarrier: { divineDispellable: true, duration: 3, probability: 0.25, noMissDisplay: true },
-      },
-    },
     seed: { atk: 25, def: 0, spd: 95, int: 0 },
     ls: { HP: 1.15, atk: 1.15 },
     lsTarget: "魔獣",
@@ -2247,19 +1441,6 @@ const monsters = [
     status: { HP: 727, MP: 363, atk: 394, def: 491, spd: 541, int: 488 },
     initialSkill: ["マヒャドストーム", "あんこくのはばたき", "醜悪な暴風", "スパークふんしゃ"],
     defaultGear: "ryujinNail",
-    attribute: {
-      initialBuffs: {
-        intUp: { keepOnDeath: true, strength: 2 },
-        mindBarrier: { duration: 3 },
-        spellReflection: { divineDispellable: true, strength: 1.5, duration: 3 },
-      },
-      permanentBuffs: {
-        confusedBreak: { divineDispellable: true, strength: 1, durationPolicy: "roundLimited", duration: 2, probability: 0.25, noMissDisplay: true },
-      },
-      evenTurnBuffs: {
-        spellBarrier: { strength: 1, targetType: "ally" },
-      },
-    },
     seed: { atk: 0, def: 25, spd: 95, int: 0 },
     ls: { int: 1.15 },
     lsTarget: "魔獣",
@@ -2277,12 +1458,6 @@ const monsters = [
     initialSkill: ["かばう", "ザオリク", "防刃の守り", "いやしの光"],
     defaultGear: "lightCharm",
     defaultAiType: "いのちだいじに",
-    attribute: {
-      initialBuffs: {
-        isUnbreakable: { keepOnDeath: true, left: 3, isToukon: true, name: "とうこん" },
-        slashBarrier: { strength: 1 },
-      },
-    },
     seed: { atk: 50, def: 60, spd: 10, int: 0 },
     ls: { HP: 1.18, atk: 1.03 },
     lsTarget: "魔獣",
@@ -2298,7 +1473,6 @@ const monsters = [
     status: { HP: 550, MP: 151, atk: 522, def: 234, spd: 495, int: 108 },
     initialSkill: ["ラピッドショット", "しっぷうづき", "スパークふんしゃ", "防刃の守り"],
     defaultGear: "ryujinNail",
-    attribute: {},
     seed: { atk: 25, def: 0, spd: 95, int: 0 },
     ls: { spd: 1.1 },
     lsTarget: "魔獣",
@@ -2317,13 +1491,6 @@ const monsters = [
     anotherSkills: ["女神のはばたき"],
     defaultGear: "slimeHeart",
     defaultAiType: "いのちだいじに",
-    attribute: {
-      initialBuffs: {
-        metal: { keepOnDeath: true, strength: 0.25, isMetalKillerTarget: true },
-        mpCostMultiplier: { strength: 2.5, keepOnDeath: true },
-        mindBarrier: { duration: 3 },
-      },
-    },
     seed: { atk: 40, def: 5, spd: 75, int: 0 },
     ls: { HP: 1.2, def: 1.2, spd: 1.2 },
     lsTarget: "スライム",
@@ -2340,12 +1507,6 @@ const monsters = [
     initialSkill: ["アイアンロンド", "ヒーロースパーク", "神のはどう", "息よそく"],
     anotherSkills: ["スキルターン"],
     defaultGear: "familyNailSlime",
-    attribute: {
-      initialBuffs: {
-        lightBreak: { keepOnDeath: true, strength: 2 },
-        isUnbreakable: { keepOnDeath: true, left: 1, name: "不屈の闘志" },
-      },
-    },
     seed: { atk: 0, def: 25, spd: 95, int: 0 },
     ls: { atk: 1.15, def: 1.15 },
     lsTarget: "all",
@@ -2363,13 +1524,6 @@ const monsters = [
     initialSkill: ["ばくれつドライブ", "スパークふんしゃ", "カオスストーム", "息よそく"],
     anotherSkills: ["ミラーステップ"],
     defaultGear: "kudaki",
-    attribute: {
-      initialBuffs: {
-        ioBreak: { keepOnDeath: true, strength: 1 },
-        thunderBreak: { keepOnDeath: true, strength: 1 },
-        damageLimit: { keepOnDeath: true, strength: 250, iconSrc: "none" },
-      },
-    },
     seed: { atk: 0, def: 25, spd: 95, int: 0 },
     ls: { spd: 1.2 },
     lsTarget: "スライム",
@@ -2385,13 +1539,6 @@ const monsters = [
     weight: 28,
     status: { HP: 796, MP: 434, atk: 368, def: 608, spd: 468, int: 315 },
     initialSkill: ["S・ブラスター", "インパクトキャノン", "ザオリク", "アイアンゲイザー"],
-    attribute: {
-      initialBuffs: {
-        metal: { keepOnDeath: true, strength: 0.33, isMetalKillerTarget: true },
-        mpCostMultiplier: { strength: 2, keepOnDeath: true },
-        ioBreak: { keepOnDeath: true, strength: 1 },
-      },
-    },
     seed: { atk: 20, def: 5, spd: 95, int: 0 },
     ls: { HP: 1.3 },
     lsTarget: "スライム",
@@ -2408,12 +1555,6 @@ const monsters = [
     initialSkill: ["キングストーム", "メタ・マダンテ", "ベホマラー", "ダメージバリア"],
     anotherSkills: ["ブレードターン", "クラウンスパーク", "苛烈な暴風", "みがわり"],
     defaultAiType: "いのちだいじに",
-    attribute: {
-      initialBuffs: {
-        metal: { keepOnDeath: true, strength: 0.25, isMetalKillerTarget: true },
-        mpCostMultiplier: { strength: 2.5, keepOnDeath: true },
-      },
-    },
     seed: { atk: 40, def: 5, spd: 75, int: 0 },
     ls: { HP: 1 },
     lsTarget: "all",
@@ -2430,13 +1571,6 @@ const monsters = [
     initialSkill: ["チアフルダンス", "みがわり", "光のはどう", "ザオリク"],
     defaultGear: "slimeHeart",
     defaultAiType: "いのちだいじに",
-    attribute: {
-      initialBuffs: {
-        metal: { keepOnDeath: true, strength: 0.75, isMetalKillerTarget: true },
-        mpCostMultiplier: { strength: 1.2, keepOnDeath: true },
-        autoRevive: { keepOnDeath: true, strength: 0.5 },
-      },
-    },
     seed: { atk: 50, def: 60, spd: 10, int: 0 },
     ls: { HP: 1 },
     lsTarget: "all",
@@ -2453,11 +1587,6 @@ const monsters = [
     initialSkill: ["におうだち", "みがわり", "精霊の守り・強", "マインドバリア"],
     defaultGear: "thunderCharm",
     defaultAiType: "いのちだいじに",
-    attribute: {
-      permanentBuffs: {
-        mindBarrier: { duration: 3, probability: 0.25, noMissDisplay: true },
-      },
-    },
     seed: { atk: 50, def: 60, spd: 10, int: 0 },
     ls: { HP: 1 },
     lsTarget: "all",
@@ -2474,11 +1603,6 @@ const monsters = [
     initialSkill: ["やいばのまもり", "みがわり", "防刃の守り", "タップダンス"],
     defaultGear: "familyNail",
     defaultAiType: "いのちだいじに",
-    attribute: {
-      1: {
-        slashReflection: { strength: 1.5, duration: 1, durationPolicy: "roundLimited" },
-      },
-    },
     seed: { atk: 50, def: 60, spd: 10, int: 0 },
     ls: { HP: 1 },
     lsTarget: "all",
@@ -2495,11 +1619,6 @@ const monsters = [
     initialSkill: ["オーバーホール", "グレネードボム", "防衛指令", "リーサルウェポン"],
     anotherSkills: ["アイアンクロー"],
     defaultGear: "familyNail",
-    attribute: {
-      initialBuffs: {
-        ioBreak: { keepOnDeath: true, strength: 2 },
-      },
-    },
     seed: { atk: 30, def: 40, spd: 15, int: 35 },
     ls: { HP: 1.6, spd: 1.15 },
     lsTarget: "物質",
@@ -2517,11 +1636,6 @@ const monsters = [
     initialSkill: ["羅刹斬", "デッドリースパーク", "破滅プロトコル", "スパークふんしゃ"],
     anotherSkills: ["一刀両断"],
     defaultGear: "kudaki",
-    attribute: {
-      initialBuffs: {
-        isUnbreakable: { keepOnDeath: true, left: 1, name: "不屈の闘志" },
-      },
-    },
     seed: { atk: 25, def: 0, spd: 95, int: 0 },
     ls: { atk: 1.25, spd: 1.15 },
     lsTarget: "物質",
@@ -2539,15 +1653,6 @@ const monsters = [
     initialSkill: ["真・闘気拳", "真・グランドクルス", "スパークふんしゃ", "息よそく"],
     anotherSkills: ["ぶちのめす"],
     defaultGear: "hunkiNail",
-    attribute: {
-      initialBuffs: {
-        fireBreak: { keepOnDeath: true, strength: 1 },
-        mindBarrier: { duration: 3 },
-      },
-      2: {
-        preemptiveAction: {},
-      },
-    },
     seed: { atk: 25, def: 0, spd: 95, int: 0 },
     ls: { HP: 1 },
     lsTarget: "all",
@@ -2564,12 +1669,6 @@ const monsters = [
     status: { HP: 793, MP: 308, atk: 280, def: 610, spd: 508, int: 491 },
     initialSkill: ["真空の凶嵐", "きょうふのはもん", "フロストガスト", "奈落の風"],
     defaultGear: "hunkiNail",
-    attribute: {
-      initialBuffs: {
-        windBreak: { keepOnDeath: true, strength: 2 },
-        dodgeBuff: { strength: 0.7, duration: 2, durationPolicy: "roundLimited" },
-      },
-    },
     seed: { atk: 0, def: 0, spd: 95, int: 25 },
     ls: { HP: 1 },
     lsTarget: "all",
@@ -2586,20 +1685,6 @@ const monsters = [
     status: { HP: 864, MP: 340, atk: 216, def: 620, spd: 462, int: 483 },
     initialSkill: ["ろうじょうのかまえ", "報復の大嵐", "スパークプレス", "苛烈な暴風"],
     defaultGear: "waveNail",
-    attribute: {
-      initialBuffs: {
-        windBreak: { keepOnDeath: true, strength: 1 },
-        dodgeBuff: { strength: 1, duration: 99 },
-        mindBarrier: { keepOnDeath: true },
-        spdUp: { strength: 2 },
-      },
-      2: {
-        intUp: { strength: 2 },
-      },
-      3: {
-        manaBoost: { strength: 2 },
-      },
-    },
     seed: { atk: 0, def: 0, spd: 95, int: 25 },
     ls: { HP: 1.2 },
     lsTarget: "物質",
@@ -2617,11 +1702,6 @@ const monsters = [
     anotherSkills: ["アンカースパーク", "メルキドの守護神"],
     defaultGear: "heavenlyClothes",
     defaultAiType: "いのちだいじに",
-    attribute: {
-      initialBuffs: {
-        defUp: { strength: 2, keepOnDeath: true },
-      },
-    },
     seed: { atk: 0, def: 65, spd: 55, int: 0 },
     ls: { atk: 1.2, spd: 0.9 },
     lsTarget: "all",
@@ -2638,14 +1718,6 @@ const monsters = [
     status: { HP: 744, MP: 280, atk: 568, def: 621, spd: 364, int: 327 },
     initialSkill: ["トラウマトラップ", "アンカーラッシュ", "ギガ・マホヘル", "体砕きの斬舞"],
     defaultGear: "kudaki",
-    attribute: {
-      initialBuffs: {
-        mindBarrier: { keepOnDeath: true },
-      },
-      permanentBuffs: {
-        slashReflection: { strength: 1, duration: 1, unDispellable: true, isKanta: true, dispellableByAbnormality: true },
-      },
-    },
     seed: { atk: 95, def: 25, spd: 0, int: 0 },
     ls: { HP: 1.25 },
     lsTarget: "物質",
@@ -2662,17 +1734,6 @@ const monsters = [
     status: { HP: 730, MP: 362, atk: 435, def: 487, spd: 751, int: 311 },
     initialSkill: ["流星斬り", "パイロビーム", "ラピッドショット", "ピオリーマ"],
     defaultGear: "falconClaw",
-    attribute: {
-      initialBuffs: {
-        spdUp: { strength: 2 },
-      },
-      evenTurnBuffs: {
-        matterBuffSpd: { strength: 0.5 }, // オバホのspd30%より強力だが、画像がないためアイコン共用
-      },
-      permanentBuffs: {
-        mindBarrier: { duration: 3, probability: 0.25, noMissDisplay: true },
-      },
-    },
     seed: { atk: 25, def: 0, spd: 95, int: 0 },
     ls: { MP: 1.15, spd: 1.15 },
     lsTarget: "物質",
@@ -2689,11 +1750,6 @@ const monsters = [
     status: { HP: 672, MP: 291, atk: 562, def: 536, spd: 526, int: 319 },
     initialSkill: ["オカルトソード", "ダーティーショット", "おぞましいおたけび", "スパークふんしゃ"],
     defaultGear: "ryujinNail",
-    attribute: {
-      1: {
-        dodgeBuff: { strength: 0.5, duration: 3 },
-      },
-    },
     seed: { atk: 25, def: 0, spd: 95, int: 0 },
     ls: { spd: 1.15 },
     lsTarget: "物質",
@@ -2712,11 +1768,6 @@ const monsters = [
     anotherSkills: ["聖なる防壁"],
     defaultGear: "holyKingShield",
     defaultAiType: "いのちだいじに",
-    attribute: {
-      initialBuffs: {
-        mindAndSealBarrier: { keepOnDeath: true },
-      },
-    },
     seed: { atk: 20, def: 65, spd: 35, int: 0 }, //アマカムより速く
     ls: { HP: 1.4, def: 1.2 },
     lsTarget: "自然",
@@ -2734,14 +1785,6 @@ const monsters = [
     anotherSkills: ["ミジカルウェイブ", "テイルフィニッシュ"],
     defaultGear: "platinumShield",
     defaultAiType: "いのちだいじに",
-    attribute: {
-      initialBuffs: {
-        iceBreak: { keepOnDeath: true, strength: 1 },
-        paralyzedBreak: { keepOnDeath: true, strength: 1 },
-        protection: { strength: 0.5, duration: 3, noCrimsonMist: true },
-        sacredBarrier: { duration: 1, durationPolicy: "roundLimited" },
-      },
-    },
     seed: { atk: 0, def: 25, spd: 30, int: 65 },
     ls: { HP: 1.2, def: 1.2 },
     lsTarget: "自然",
@@ -2759,14 +1802,6 @@ const monsters = [
     anotherSkills: ["やすらぎのひざし", "とこなつのワルツ", "タップダンス", "マジックバリア", "フバーハ"],
     defaultGear: "familyNailRadiantWave",
     defaultAiType: "いのちだいじに",
-    attribute: {
-      initialBuffs: {
-        spellBarrier: { strength: 2 },
-      },
-      permanentBuffs: {
-        mindAndSealBarrier: { divineDispellable: true, duration: 3, probability: 0.25, noMissDisplay: true },
-      },
-    },
     seed: { atk: 30, def: 25, spd: 10, int: 55 },
     ls: { HP: 1 },
     lsTarget: "all",
@@ -2784,15 +1819,6 @@ const monsters = [
     anotherSkills: ["鮮烈な稲妻"],
     defaultGear: "mirudraasRobeSpdMinus",
     defaultAiType: "いのちだいじに",
-    attribute: {
-      initialBuffs: {
-        thunderBreak: { keepOnDeath: true, strength: 1 },
-      },
-      1: {
-        confusionBarrier: { duration: 4, targetType: "ally" },
-        mindBarrier: { duration: 4, targetType: "ally" },
-      },
-    },
     seed: { atk: 40, def: 80, spd: 0, int: 0 }, //S20%減でポセより遅くするためspd0（HPは損）
     ls: { HP: 1.35 },
     lsTarget: "自然",
@@ -2810,24 +1836,6 @@ const monsters = [
     anotherSkills: ["いやしの雨", "聖なる息吹"],
     defaultGear: "lightCane",
     defaultAiType: "いのちだいじに",
-    attribute: {
-      initialBuffs: {
-        lightBreak: { keepOnDeath: true, strength: 2 },
-        healEnhancement: { keepOnDeath: true },
-        autoRevive: {
-          keepOnDeath: true,
-          divineDispellable: true,
-          strength: 1,
-          reviveBuffs: {
-            protection: { strength: 1, durationPolicy: "roundLimited", duration: 1 }, // 不滅のたましい
-          },
-        },
-      },
-      evenTurnBuffs: {
-        defUp: { strength: 1 },
-        spellBarrier: { strength: 1 },
-      },
-    },
     seed: { atk: 0, def: 0, spd: 45, int: 75 }, // 奮起ラプ365抜きのためS383.7必要
     ls: { HP: 1.18, def: 1.15 },
     lsTarget: "自然",
@@ -2845,13 +1853,6 @@ const monsters = [
     anotherSkills: ["みがわり", "しゃくねつ", "白くかがやく光"],
     defaultGear: "dragonCaneWithoutSpd", //回復20%・体技10%・斬撃10%が適用、におうだち効果アップは非適用
     defaultAiType: "いのちだいじに",
-    attribute: {
-      initialBuffs: {
-        metal: { keepOnDeath: true, strength: 0.75 },
-        mpCostMultiplier: { strength: 1.2, keepOnDeath: true },
-        breathReflection: { strength: 1, keepOnDeath: true },
-      },
-    },
     seed: { atk: 50, def: 60, spd: 10, int: 0 }, // やすらぎの光用に30,45,10,35もありか?
     ls: { HP: 1.15, def: 1.15 },
     lsTarget: "自然",
@@ -2868,11 +1869,6 @@ const monsters = [
     status: { HP: 927, MP: 280, atk: 385, def: 646, spd: 495, int: 283 },
     initialSkill: ["ヴェノムパニック", "ドレッドダンス", "劇毒のきり", "スパークふんしゃ"],
     anotherSkills: ["毒性深化"],
-    attribute: {
-      initialBuffs: {
-        poisonedBreak: { keepOnDeath: true, strength: 2 },
-      },
-    },
     seed: { atk: 25, def: 0, spd: 95, int: 0 },
     ls: { spd: 1.18 },
     lsTarget: "ゾンビ",
@@ -2890,12 +1886,6 @@ const monsters = [
     initialSkill: ["黄金のカギ爪", "紫電の瘴気", "ホラーブレス", "防壁反転"],
     anotherSkills: ["黄泉がえりの舞い"],
     defaultGear: "familyNailBeast",
-    attribute: {
-      initialBuffs: {
-        protection: { strength: 0.5, duration: 3 },
-        mindBarrier: { duration: 3 },
-      },
-    },
     seed: { atk: 25, def: 0, spd: 95, int: 0 },
     ls: { spd: 1.18 },
     lsTarget: "ゾンビ",
@@ -2913,11 +1903,6 @@ const monsters = [
     initialSkill: ["ネクロゴンドの衝撃", "イオナフィスト", "ジェノサイドストーム", "漆黒の儀式"],
     initialAIDisabledSkills: ["漆黒の儀式"],
     defaultGear: "kanazuchi",
-    attribute: {
-      initialBuffs: {
-        ioBreak: { keepOnDeath: true, strength: 1 },
-      },
-    },
     seed: { atk: 25, def: 0, spd: 95, int: 0 },
     ls: { atk: 1.2 },
     lsTarget: "ゾンビ",
@@ -2935,12 +1920,6 @@ const monsters = [
     initialSkill: ["れんごくの翼", "プロミネンス", "時ゆがめる暗霧", "ヴェレマータ"],
     initialAIDisabledSkills: ["れんごくの翼"],
     defaultGear: "pharaohBracelet",
-    attribute: {
-      initialBuffs: {
-        fireBreak: { keepOnDeath: true, strength: 1 },
-        darkBreak: { keepOnDeath: true, strength: 1 },
-      },
-    },
     seed: { atk: 0, def: 0, spd: 95, int: 25 },
     ls: { HP: 1.3 },
     lsTarget: "ゾンビ",
@@ -2957,11 +1936,6 @@ const monsters = [
     status: { HP: 812, MP: 286, atk: 561, def: 283, spd: 531, int: 407 },
     initialSkill: ["ヒートヴェノム", "腐乱の波動", "仁王溶かしの息", "スパークふんしゃ"],
     defaultGear: "metalNail",
-    attribute: {
-      initialBuffs: {
-        fireBreak: { keepOnDeath: true, strength: 1 },
-      },
-    },
     seed: { atk: 0, def: 0, spd: 95, int: 25 },
     ls: { spd: 1.18 },
     lsTarget: "ゾンビ",
@@ -2976,14 +1950,6 @@ const monsters = [
     weight: 27,
     status: { HP: 812, MP: 304, atk: 393, def: 625, spd: 325, int: 504 },
     initialSkill: ["メガントマータ", "防壁反転", "亡者の儀式", "鮮烈な稲妻"],
-    attribute: {
-      initialBuffs: {
-        isUnbreakable: { keepOnDeath: true, left: 1, name: "不屈の闘志" },
-        spellBarrier: { strength: 2 },
-        mindBarrier: { keepOnDeath: true },
-      },
-      evenTurnBuffs: { defUp: { strength: 1 }, intUp: { strength: 1 } },
-    },
     seed: { atk: 0, def: 65, spd: 0, int: 55 },
     ls: { HP: 1 },
     lsTarget: "all",
@@ -3000,7 +1966,6 @@ const monsters = [
     initialSkill: ["冥府の邪法", "六芒魔法陣", "ザオリク", "斬撃よそく"],
     defaultGear: "silverFeather",
     defaultAiType: "いのちだいじに",
-    attribute: {},
     seed: { atk: 0, def: 50, spd: 0, int: 70 },
     ls: { atk: 1.2, def: 0.95 },
     lsTarget: "ゾンビ",
@@ -3017,11 +1982,6 @@ const monsters = [
     initialSkill: ["ボーンスキュル", "超魔改良", "ザオラル", "スパークふんしゃ"],
     defaultGear: "silverFeather",
     defaultAiType: "いのちだいじに",
-    attribute: {
-      permanentBuffs: {
-        anchorAction: { probability: 0.2, noMissDisplay: true },
-      },
-    },
     seed: { atk: 40, def: 10, spd: 0, int: 70 },
     ls: { HP: 1 },
     lsTarget: "all",
@@ -3037,10 +1997,6 @@ const monsters = [
     weight: 25,
     status: { HP: 747, MP: 253, atk: 565, def: 504, spd: 450, int: 225 },
     initialSkill: ["太陽神の鉄槌", "氷獄斬り", "ファラオの幻刃", "ファラオの召喚"],
-    attribute: {
-      initialBuffs: { pharaohPower: { keepOnDeath: true } },
-      evenTurnBuffs: { baiki: { strength: 1 }, spdUp: { strength: 1 }, intUp: { strength: 1 } },
-    },
     seed: { atk: 25, def: 0, spd: 95, int: 0 },
     ls: { HP: 1 },
     lsTarget: "all",
@@ -3058,14 +2014,6 @@ const monsters = [
     initialSkill: ["業火のロンド", "非道の儀式", "闇討ちの魔弾", "石化の呪い"],
     anotherSkills: ["メラゾストーム", "死神の大鎌"],
     defaultGear: "ryujinNail",
-    attribute: {
-      initialBuffs: {
-        fireBreak: { keepOnDeath: true, strength: 1 },
-        mindBarrier: { duration: 3 },
-        spellReflection: { divineDispellable: true, strength: 1.5, duration: 3 },
-      },
-      evenTurnBuffs: { powerCharge: { strength: 1.5 }, manaBoost: { strength: 1.5 } },
-    },
     seed: { atk: 0, def: 0, spd: 95, int: 25 },
     ls: { HP: 1.15 },
     lsTarget: "all",
@@ -3081,11 +2029,6 @@ const monsters = [
     status: { HP: 627, MP: 381, atk: 367, def: 448, spd: 477, int: 503 },
     initialSkill: ["けがれの封印", "毒滅の稲妻", "みがわり", "ザラキーマ"],
     defaultGear: "ryujinNail",
-    attribute: {
-      initialBuffs: {
-        poisonedBreak: { keepOnDeath: true, strength: 2 },
-      },
-    },
     seed: { atk: 0, def: 0, spd: 95, int: 25 },
     ls: { HP: 1 },
     lsTarget: "all",
@@ -3101,7 +2044,6 @@ const monsters = [
     status: { HP: 333, MP: 130, atk: 258, def: 224, spd: 370, int: 119 },
     initialSkill: ["ルカナン", "ルカナン", "ピオリム", "ヘルスピア"],
     defaultGear: "lightCharm",
-    attribute: {},
     seed: { atk: 0, def: 25, spd: 95, int: 0 },
     ls: { def: 1.05 },
     lsTarget: "ゾンビ",
@@ -3118,18 +2060,6 @@ const monsters = [
     initialSkill: ["グランドアビス", "再召喚の儀", "修羅の闇", "殺りくのツメ"],
     anotherSkills: ["混沌のキバ"],
     defaultGear: "kanazuchi",
-    attribute: {
-      initialBuffs: {
-        darkBreak: { keepOnDeath: true, strength: 3 },
-        mindBarrier: { keepOnDeath: true },
-      },
-      evenTurnBuffs: {
-        baiki: { strength: 1 },
-        defUp: { strength: 1 },
-        spdUp: { strength: 1 },
-        intUp: { strength: 1 },
-      },
-    },
     seed: { atk: 0, def: 45, spd: 75, int: 0 },
     ls: { HP: 1.35, MP: 1.35 },
     lsTarget: "all",
@@ -3147,18 +2077,6 @@ const monsters = [
     status: { HP: 884, MP: 356, atk: 648, def: 633, spd: 477, int: 362 },
     initialSkill: ["マ素侵食", "ハザードウェポン", "ダークハザード", "ギガ・マホトラ"],
     defaultGear: "dragonCaneWithoutSpd",
-    attribute: {
-      initialBuffs: {
-        darkBreak: { keepOnDeath: true, strength: 2, iconSrc: "darkBreakBoost" },
-        mindAndSealBarrier: { keepOnDeath: true },
-      },
-      evenTurnBuffs: {
-        baiki: { strength: 1 },
-        defUp: { strength: 1 },
-        spdUp: { strength: 1 },
-        intUp: { strength: 1 },
-      },
-    },
     seed: { atk: 25, def: 0, spd: 95, int: 0 },
     ls: { HP: 1.2, atk: 1.1 },
     lsTarget: "all",
@@ -3174,19 +2092,6 @@ const monsters = [
     status: { HP: 884, MP: 356, atk: 548, def: 533, spd: 427, int: 362 },
     initialSkill: ["災禍のマ瘴", "レベル4ハザード", "ダークハザード", "マ素汚染"],
     anotherSkills: ["ギガ・マホトラ"],
-    attribute: {
-      initialBuffs: {
-        mindAndSealBarrier: { keepOnDeath: true },
-        protection: { divineDispellable: true, strength: 0.5, duration: 3 },
-        martialEvasion: { duration: 3, divineDispellable: true },
-      },
-      evenTurnBuffs: {
-        baiki: { strength: 1 },
-        defUp: { strength: 1 },
-        spdUp: { strength: 1 },
-        intUp: { strength: 1 },
-      },
-    },
     seed: { atk: 30, def: 25, spd: 95, int: 0 },
     seedLimit: 150,
     ls: { HP: 1.3 },
@@ -3204,18 +2109,6 @@ const monsters = [
     initialSkill: ["あらしの乱舞", "マ素のはどう", "こうせきおとし", "ピオリム"],
     anotherSkills: ["マデュライトナックル"],
     defaultGear: "kudaki",
-    attribute: {
-      initialBuffs: {
-        isUnbreakable: { keepOnDeath: true, name: "くじけぬ心" },
-        mindBarrier: { duration: 3 },
-      },
-      evenTurnBuffs: {
-        baiki: { strength: 2 },
-        intUp: { strength: 2 },
-        defUp: { strength: -1, probability: 0.8, noMissDisplay: true },
-        spellBarrier: { strength: -1, probability: 0.8, noMissDisplay: true },
-      },
-    },
     seed: { atk: 0, def: 25, spd: 95, int: 0 },
     ls: { HP: 1.2 },
     lsTarget: "all",
@@ -3233,19 +2126,6 @@ const monsters = [
     initialSkill: ["凶帝王の双閃", "爆炎の絶技", "凶帝王のかまえ", "スパークふんしゃ"],
     anotherSkills: ["イオマータ"],
     defaultGear: "cursedestaSword",
-    attribute: {
-      initialBuffs: {
-        ioBreak: { keepOnDeath: true, strength: 2 },
-        demonKingBarrier: { divineDispellable: true },
-        protection: { strength: 0.5, duration: 3, noCrimsonMist: true },
-      },
-      evenTurnBuffs: {
-        baiki: { strength: 2 },
-        intUp: { strength: 2 },
-        defUp: { strength: -1 },
-        aiExtraAttacks: { keepOnDeath: true, strength: 1 },
-      },
-    },
     seed: { atk: 25, def: 0, spd: 95, int: 0 },
     ls: { atk: 1.18 },
     lsTarget: "all",
@@ -3263,14 +2143,6 @@ const monsters = [
     initialSkill: ["プチマダンテ・凶", "マ瘴の爆発", "みがわり", "光のはどう"],
     anotherSkills: ["バイオスタンプ"],
     defaultGear: "familyNailRadiantWave",
-    attribute: {
-      initialBuffs: {
-        metal: { keepOnDeath: true, strength: 0.33, isMetalKillerTarget: true },
-        mpCostMultiplier: { strength: 2, keepOnDeath: true },
-        ioBreak: { keepOnDeath: true, strength: 1 },
-        mindBarrier: { duration: 3 },
-      },
-    },
     seed: { atk: 40, def: 5, spd: 75, int: 0 },
     ls: { HP: 1.2 },
     lsTarget: "break",
@@ -3287,12 +2159,6 @@ const monsters = [
     initialSkill: ["みがわり", "バイオスタンプ", "防刃の守り", "ザオリク"],
     defaultGear: "familyNail",
     defaultAiType: "いのちだいじに",
-    attribute: {
-      initialBuffs: {
-        metal: { keepOnDeath: true, strength: 0.33, isMetalKillerTarget: true },
-        mpCostMultiplier: { strength: 2, keepOnDeath: true },
-      },
-    },
     seed: { atk: 50, def: 60, spd: 10, int: 0 },
     ls: { HP: 1.15 },
     lsTarget: "break",
@@ -3309,14 +2175,6 @@ const monsters = [
     initialSkill: ["におうだち", "結晶拳・終", "みがわり", "結晶拳・疾風"],
     defaultGear: "familyNail",
     defaultAiType: "いのちだいじに",
-    attribute: {
-      evenTurnBuffs: {
-        defUp: { strength: 1 },
-        spellBarrier: { strength: 1 },
-        baiki: { strength: -1 },
-        intUp: { strength: -1 },
-      },
-    },
     seed: { atk: 50, def: 60, spd: 10, int: 0 },
     ls: { HP: 1.2 },
     lsTarget: "魔獣",
@@ -3333,14 +2191,6 @@ const monsters = [
     initialSkill: ["みがわり", "結晶拳・疾風", "防刃の守り", "タップダンス"],
     defaultGear: "familyNail",
     defaultAiType: "いのちだいじに",
-    attribute: {
-      evenTurnBuffs: {
-        defUp: { strength: 1 },
-        spellBarrier: { strength: 1 },
-        baiki: { strength: -1 },
-        intUp: { strength: -1 },
-      },
-    },
     seed: { atk: 50, def: 60, spd: 10, int: 0 },
     ls: { HP: 1.15 },
     lsTarget: "魔獣",
@@ -3356,18 +2206,6 @@ const monsters = [
     status: { HP: 858, MP: 361, atk: 715, def: 647, spd: 501, int: 312 },
     initialSkill: ["滅びの妙技", "魔神のはやわざ", "秘技グランドクロス", "殺りくの雷刃"],
     defaultGear: "kudaki",
-    attribute: {
-      initialBuffs: {
-        mindBarrier: { keepOnDeath: true },
-        protection: { divineDispellable: true, strength: 0.5, duration: 3 },
-      },
-      evenTurnBuffs: {
-        baiki: { strength: 1 },
-        defUp: { strength: 1 },
-        spdUp: { strength: 1 },
-        intUp: { strength: 1 },
-      },
-    },
     seed: { atk: 55, def: 0, spd: 65, int: 0 },
     ls: { HP: 1 },
     lsTarget: "all",
@@ -3387,17 +2225,6 @@ const monsters = [
     anotherSkills: ["ベホマラー"],
     defaultGear: "ryujinNail",
     defaultAiType: "いのちだいじに",
-    attribute: {
-      initialBuffs: {
-        fireBreak: { keepOnDeath: true, strength: 1 },
-        mindBarrier: { duration: 3 },
-        sealed: { duration: 999 },
-        elementalShield: { targetElement: "all", remain: 3000, unDispellable: true, iconSrc: "elementalShieldAll" },
-      },
-      permanentBuffs: {
-        elementalShield: { targetElement: "all", remain: 3000, unDispellable: true, iconSrc: "elementalShieldAll" },
-      },
-    },
     seed: { atk: 55, def: 0, spd: 65, int: 0 },
     ls: { HP: 1 },
     lsTarget: "ゾンビ",
@@ -3455,7 +2282,7 @@ const monsters = [
  * @typedef {Object} Ability
  *
  * --- 基本情報・発動条件 ---
- * @property {string} name - 特性名（識別名）
+ * @property {string} [name] - 特性名（識別名）
  * @property {AbilityTiming} timing - 発動タイミング
  * @property {string} [triggerName] - タッグ変身・執念・次ターン蘇生などのトリガー識別名
  * @property {number[]} [turns] - 発動するターン番号のリスト (例: [1, 2])
@@ -3480,6 +2307,31 @@ const monsters = [
 /** @type {Object.<string, Ability[]>} */
 const monsterAbilities = {
   masudora: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          breathEnhancement: { keepOnDeath: true },
+          mindAndSealBarrier: { keepOnDeath: true },
+        },
+      },
+    },
+    {
+      timing: "support",
+      turns: [1],
+      grantBuff: { targetScope: "self", buffs: { breathCharge: { strength: 1.2 } } },
+    },
+    {
+      timing: "support",
+      turns: [2],
+      grantBuff: { targetScope: "self", buffs: { breathCharge: { strength: 1.5 } } },
+    },
+    {
+      timing: "support",
+      turns: [3],
+      grantBuff: { targetScope: "self", buffs: { breathCharge: { strength: 2 } } },
+    },
     {
       name: "全能の加護",
       timing: "initial",
@@ -3539,6 +2391,13 @@ const monsterAbilities = {
   ],
   sinri: [
     {
+      timing: "support",
+      grantBuff: {
+        targetScope: "self",
+        buffs: { mindAndSealBarrier: { divineDispellable: true, duration: 3, probability: 0.25, noMissDisplay: true } },
+      },
+    },
+    {
       name: "祭の名残",
       timing: "initial",
       grantAbility: {
@@ -3567,6 +2426,23 @@ const monsterAbilities = {
     },
   ],
   world: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          lightBreak: { keepOnDeath: true, strength: 2 },
+          isUnbreakable: { keepOnDeath: true, left: 1, name: "不屈の闘志" },
+          mindBarrier: { divineDispellable: true, duration: 3 },
+          martialReflection: { divineDispellable: true, strength: 1.5, duration: 3 },
+        },
+      },
+    },
+    {
+      timing: "support",
+      fromTurn: 2,
+      grantBuff: { targetScope: "self", buffs: { lightBreakBoost: { strength: 1, maxStrength: 2 } } },
+    },
     {
       name: "反撃ののろし",
       timing: "initial",
@@ -3601,6 +2477,18 @@ const monsterAbilities = {
   ],
   ifshiba: [
     {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          tagTransformation: { keepOnDeath: true, act: "幻獣のタッグ" },
+          fireBreak: { keepOnDeath: true, strength: 2 },
+          iceBreak: { keepOnDeath: true, strength: 2 },
+          mindBarrier: { duration: 3 },
+        },
+      },
+    },
+    {
       name: "幻獣のタッグ",
       timing: "tagTransformation",
       triggerName: "幻獣のタッグ",
@@ -3623,6 +2511,19 @@ const monsterAbilities = {
     },
   ],
   sosiden: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          tagTransformation: { keepOnDeath: true, act: "伝説のタッグ3" },
+          iceBreak: { unDispellable: true, strength: 2 },
+          lightBreak: { keepOnDeath: true, strength: 2 },
+          lightSuperBreak: { keepOnDeath: true },
+          mindAndSealBarrier: { keepOnDeath: true },
+        },
+      },
+    },
     {
       name: "伝説のタッグ3",
       timing: "tagTransformation",
@@ -3661,6 +2562,31 @@ const monsterAbilities = {
   ],
   arehu: [
     {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          tagTransformation: { keepOnDeath: true, act: "伝説のタッグ1" },
+          fireBreak: { keepOnDeath: true, strength: 2 },
+          thunderBreak: { keepOnDeath: true, strength: 2 },
+          thunderSuperBreak: { keepOnDeath: true },
+          mindBarrier: { keepOnDeath: true },
+        },
+      },
+    },
+    {
+      timing: "support",
+      turnType: "even",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          defUp: { strength: 1 },
+          spdUp: { strength: 1 },
+          breathBarrier: { strength: 1 },
+        },
+      },
+    },
+    {
       name: "伝説のタッグ1",
       timing: "tagTransformation",
       triggerName: "伝説のタッグ1",
@@ -3686,6 +2612,20 @@ const monsterAbilities = {
     },
   ],
   arina: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          tagTransformation: { keepOnDeath: true, act: "伝説のタッグ4" },
+          iceBreak: { keepOnDeath: true, strength: 2 },
+          iceSuperBreak: { keepOnDeath: true },
+          mindAndSealBarrier: { keepOnDeath: true },
+          baiki: { strength: 2 },
+          spdUp: { strength: 2 },
+        },
+      },
+    },
     {
       name: "伝説のタッグ4",
       timing: "tagTransformation",
@@ -3714,6 +2654,21 @@ const monsterAbilities = {
     },
   ],
   babara: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          tagTransformation: { keepOnDeath: true, act: "伝説のタッグ6" },
+          fireBreak: { keepOnDeath: true, strength: 2 },
+          lightBreak: { keepOnDeath: true, strength: 1 },
+          fireSuperBreak: { keepOnDeath: true },
+          lightSuperBreak: { keepOnDeath: true },
+          mindAndSealBarrier: { keepOnDeath: true },
+          breathReflection: { unDispellable: true, strength: 1.5 },
+        },
+      },
+    },
     {
       name: "伝説のタッグ6",
       timing: "tagTransformation",
@@ -3750,6 +2705,31 @@ const monsterAbilities = {
   ],
   zesika: [
     {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          tagTransformation: { keepOnDeath: true, act: "伝説のタッグ8" },
+          ioBreak: { keepOnDeath: true, strength: 2 },
+          darkBreak: { keepOnDeath: true, strength: 2 },
+          ioSuperBreak: { keepOnDeath: true },
+          darkSuperBreak: { keepOnDeath: true },
+          mindAndSealBarrier: { keepOnDeath: true },
+          martialReflection: { strength: 1.5, duration: 1, durationPolicy: "roundLimited", unDispellable: true, dispellableByAbnormality: true },
+        },
+      },
+    },
+    {
+      timing: "support",
+      fromTurn: 2,
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          martialReflection: { strength: 1.5, duration: 1, durationPolicy: "roundLimited", unDispellable: true, dispellableByAbnormality: true, probability: 0.2, noMissDisplay: true },
+        },
+      },
+    },
+    {
       name: "伝説のタッグ8",
       timing: "tagTransformation",
       triggerName: "伝説のタッグ8",
@@ -3778,6 +2758,21 @@ const monsterAbilities = {
     },
   ],
   aban: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          tagTransformation: { keepOnDeath: true, act: "因縁のタッグ" },
+          fireBreak: { keepOnDeath: true, strength: 1 },
+          thunderBreak: { keepOnDeath: true, strength: 1 },
+          ioBreak: { keepOnDeath: true, strength: 1 },
+          fireSuperBreak: { keepOnDeath: true },
+          mindAndSealBarrier: { keepOnDeath: true },
+          countDown: { unDispellableByRadiantWave: true, count: 1, wait1Turn: true },
+        },
+      },
+    },
     {
       name: "因縁のタッグ",
       timing: "tagTransformation",
@@ -3823,6 +2818,31 @@ const monsterAbilities = {
   ],
   tyopi: [
     {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          skillEvasion: { keepOnDeath: true, strength: 0.3 },
+          windBreak: { keepOnDeath: true, strength: 2 },
+          mindBarrier: { keepOnDeath: true },
+          protection: { divineDispellable: true, strength: 0.5, duration: 3 },
+        },
+      },
+    },
+    {
+      timing: "support",
+      turnType: "even",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          baiki: { strength: 1 },
+          defUp: { strength: 1 },
+          spdUp: { strength: 1 },
+          intUp: { strength: 1 },
+        },
+      },
+    },
+    {
       name: "疾風の化身",
       timing: "support",
       disableMessage: true,
@@ -3859,7 +2879,7 @@ const monsterAbilities = {
           grantAbility(skillUser, grantedAbilities.tyopiAwakenedHeal, {
             overrides: { turns: [fieldState.turnNum + 1] },
           });
-          skillUser.attribute.additionalPermanentBuffs.preemptiveAction = {};
+          grantAbility(skillUser, grantedAbilities.tyopiAwakenedPreemptive);
           await sleep(400);
           applyBuff(skillUser, { demonKingBarrier: { divineDispellable: true } });
           await sleep(150);
@@ -3893,6 +2913,31 @@ const monsterAbilities = {
   ],
   vearn: [
     {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          fireBreak: { keepOnDeath: true, strength: 3 },
+          protection: { divineDispellable: true, strength: 0.5, duration: 3 },
+          mindBarrier: { keepOnDeath: true },
+          slashReflection: { strength: 1, duration: 2, divineDispellable: true, durationPolicy: "roundLimited", isKanta: true, name: "光魔の杖" }, // 混乱でも解除不可
+        },
+      },
+    },
+    {
+      timing: "support",
+      turnType: "even",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          baiki: { strength: 1 },
+          defUp: { strength: 1 },
+          spdUp: { strength: 1 },
+          intUp: { strength: 1 },
+        },
+      },
+    },
+    {
       name: "若さと力との融合",
       timing: "turnStart",
       disableMessage: true,
@@ -3915,8 +2960,7 @@ const monsterAbilities = {
         await executeRadiantWave(monster, false, false, true);
         monster.skill[0] = "うちくだく";
         monster.skill[1] = "鬼眼砲";
-        delete monster.attribute.additionalPermanentBuffs.slashBarrier;
-        delete monster.attribute.additionalPermanentBuffs.martialBarrier;
+        removeAbility(monster, grantedAbilities.vearnTransformedBarriers);
         displayMessage("＊「お前に勝つことが", "  今の余の全てなのだッ！！！");
         applyBuff(monster, { vearnBarrier: { keepOnDeath: true, strength: 0.75 } });
         await sleep(150);
@@ -3978,6 +3022,43 @@ const monsterAbilities = {
   ],
   dream: [
     {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          dreamBuff: { keepOnDeath: true },
+          isUnbreakable: { keepOnDeath: true, left: 1, name: "不屈の闘志" },
+          demonKingBarrier: { divineDispellable: true },
+        },
+      },
+    },
+    {
+      timing: "support",
+      turns: [1],
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          powerCharge: { strength: 1.1 },
+          slashEvasion: { duration: 1, durationPolicy: "roundLimited", divineDispellable: true },
+          spellEvasion: { duration: 1, durationPolicy: "roundLimited", divineDispellable: true },
+          breathEvasion: { duration: 1, durationPolicy: "roundLimited", divineDispellable: true },
+        },
+      },
+    },
+    {
+      timing: "support",
+      turnType: "even",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          baiki: { strength: 1 },
+          defUp: { strength: 1 },
+          spdUp: { strength: 1 },
+          intUp: { strength: 1 },
+        },
+      },
+    },
+    {
       name: "魔神のチカラ",
       timing: "support",
       turnType: "even",
@@ -4003,6 +3084,18 @@ const monsterAbilities = {
     },
   ],
   asahaka: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          isUnbreakable: { keepOnDeath: true, left: 3, name: "ラストスタンド" },
+          windBreak: { keepOnDeath: true, strength: 2, iconSrc: "windBreakBoost" },
+          mindBarrier: { duration: 3 },
+          ritualReflection: { strength: 1.5, duration: 3, unDispellable: true, dispellableByAbnormality: true },
+        },
+      },
+    },
     {
       name: "いきなり冥界の霧",
       timing: "initialAttack",
@@ -4038,6 +3131,37 @@ const monsterAbilities = {
   ],
   goashin: [
     {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          breathReflection: { strength: 1, duration: 4, durationPolicy: "turnBased" }, // いては解除可能
+          danceReflection: { strength: 1, duration: 3, durationPolicy: "turnBased" }, // いては解除可能
+          autoRevive: {
+            keepOnDeath: true,
+            divineDispellable: true,
+            strength: 1,
+            reapplyProbability: 0.72,
+            reviveFlags: { revivedByDestructiveImpulse: true },
+            reviveBuffs: {
+              baiki: { strength: 1 },
+              defUp: { strength: 1 },
+              spdUp: { strength: 1 },
+              intUp: { strength: 1 },
+            },
+          },
+          fireBreak: { keepOnDeath: true, strength: 2, iconSrc: "fireBreakBoost" },
+          mindBarrier: { duration: 3 },
+          ritualReflection: { strength: 1.5, duration: 3, unDispellable: true, dispellableByAbnormality: true },
+        },
+      },
+    },
+    {
+      timing: "support",
+      turnType: "even",
+      grantBuff: { targetScope: "self", buffs: { powerCharge: { strength: 2 } } },
+    },
+    {
       name: "竜王の痕跡炎の使い手付与",
       timing: "support",
       turns: [1],
@@ -4049,6 +3173,30 @@ const monsterAbilities = {
     },
   ],
   orugo: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          mindBarrier: { keepOnDeath: true },
+          fireBreak: { keepOnDeath: true, strength: 2 },
+          protection: { divineDispellable: true, strength: 0.5, duration: 3 },
+        },
+      },
+    },
+    {
+      timing: "support",
+      turnType: "even",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          baiki: { strength: 1 },
+          defUp: { strength: 1 },
+          spdUp: { strength: 1 },
+          intUp: { strength: 1 },
+        },
+      },
+    },
     {
       name: "偽りの化身",
       timing: "support",
@@ -4121,6 +3269,17 @@ const monsterAbilities = {
   ],
   tanisu: [
     {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          iceBreak: { keepOnDeath: true, strength: 1 },
+          mindAndSealBarrier: { keepOnDeath: true },
+          protection: { strength: 0.5, duration: 3, noCrimsonMist: true },
+        },
+      },
+    },
+    {
       name: "一族のいかり",
       timing: "support",
       turns: [1],
@@ -4185,6 +3344,29 @@ const monsterAbilities = {
   ],
   rogos: [
     {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          thunderBreak: { keepOnDeath: true, strength: 2 },
+          windBreak: { keepOnDeath: true, strength: 2 },
+          darkBreak: { keepOnDeath: true, strength: 2 },
+        },
+      },
+    },
+    {
+      timing: "support",
+      turnType: "even",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          thunderBreakBoost: { strength: 1, maxStrength: 3 },
+          windBreakBoost: { strength: 1, maxStrength: 3 },
+          darkBreakBoost: { strength: 1, maxStrength: 3 },
+        },
+      },
+    },
+    {
       name: "偽神の威光付与",
       timing: "initial",
       grantAbility: {
@@ -4217,6 +3399,20 @@ const monsterAbilities = {
   ],
   tseru: [
     {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: { windBreak: { keepOnDeath: true, strength: 1 } },
+      },
+    },
+    {
+      timing: "support",
+      grantBuff: {
+        targetScope: "self",
+        buffs: { mindAndSealBarrier: { divineDispellable: true, duration: 3, probability: 0.25, noMissDisplay: true } },
+      },
+    },
+    {
       name: "魔女のベール",
       timing: "support",
       turns: [1],
@@ -4240,6 +3436,24 @@ const monsterAbilities = {
   ],
   iburu: [
     {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: { breathEvasion: { duration: 3, divineDispellable: true } },
+      },
+    },
+    {
+      timing: "support",
+      turnType: "even",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          defUp: { strength: 1 },
+          intUp: { strength: 1 },
+        },
+      },
+    },
+    {
       name: "悪夢の再生",
       timing: "initial",
       grantBuff: {
@@ -4257,6 +3471,24 @@ const monsterAbilities = {
     },
   ],
   iburuNew: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: { breathEvasion: { duration: 3, divineDispellable: true } },
+      },
+    },
+    {
+      timing: "support",
+      turnType: "even",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          defUp: { strength: 1 },
+          intUp: { strength: 1 },
+        },
+      },
+    },
     {
       name: "悪夢の再生",
       timing: "initial",
@@ -4291,7 +3523,77 @@ const monsterAbilities = {
       },
     },
   ],
+  boogie: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          mindBarrier: { keepOnDeath: true },
+          spellReflection: { strength: 1, duration: 4, durationPolicy: "turnBased" },
+          spdUp: { strength: 2 },
+        },
+      },
+    },
+  ],
+  sita: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          metal: { keepOnDeath: true, strength: 0.5 },
+          mpCostMultiplier: { strength: 2, keepOnDeath: true },
+          iceBreak: { keepOnDeath: true, strength: 1 },
+          ioBreak: { keepOnDeath: true, strength: 1 },
+          breathReflection: { keepOnDeath: true, strength: 1 },
+          manaBoost: { strength: 2 },
+        },
+      },
+    },
+    {
+      timing: "support",
+      turnType: "even",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          defUp: { strength: 1 },
+          intUp: { strength: 1 },
+        },
+      },
+    },
+  ],
   munbaba: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          iceBreak: { keepOnDeath: true, strength: 1 },
+          lightBreak: { keepOnDeath: true, strength: 1 },
+          autoRevive: {
+            keepOnDeath: true,
+            divineDispellable: true,
+            strength: 1,
+            reapplyProbability: 0.72,
+            reviveBuffs: {
+              baiki: { strength: 1 },
+              defUp: { strength: 1 },
+              spellBarrier: { strength: 1 },
+            },
+          },
+          protection: { strength: 0.34, duration: 3, noCrimsonMist: true },
+        },
+      },
+    },
+    {
+      timing: "support",
+      turns: [1],
+      grantBuff: {
+        targetScope: "allies",
+        buffs: { lightResistance: { strength: 3 } },
+      },
+    },
     {
       name: "はんげきのゆきだま",
       timing: "counter",
@@ -4301,6 +3603,13 @@ const monsterAbilities = {
     },
   ],
   gorago: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: { mindBarrier: { keepOnDeath: true } },
+      },
+    },
     {
       name: "一族のほこり",
       timing: "initial",
@@ -4367,6 +3676,13 @@ const monsterAbilities = {
     },
   ],
   matter: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: { ioBreak: { keepOnDeath: true, strength: 2 } },
+      },
+    },
     {
       name: "起爆装置",
       timing: "support",
@@ -4439,6 +3755,20 @@ const monsterAbilities = {
   ],
   kinmimi: [
     {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: { mindBarrier: { keepOnDeath: true } },
+      },
+    },
+    {
+      timing: "support",
+      grantBuff: {
+        targetScope: "self",
+        buffs: { slashReflection: { strength: 1, duration: 1, unDispellable: true, isKanta: true, dispellableByAbnormality: true } },
+      },
+    },
+    {
       name: "ふくしゅうの呪い",
       timing: "death",
       priority: -1,
@@ -4458,6 +3788,11 @@ const monsterAbilities = {
   ],
   dirtydoll: [
     {
+      timing: "support",
+      turns: [1],
+      grantBuff: { targetScope: "self", buffs: { dodgeBuff: { strength: 0.5, duration: 3 } } },
+    },
+    {
       name: "ふくしゅうの呪い",
       timing: "death",
       priority: -1,
@@ -4476,6 +3811,13 @@ const monsterAbilities = {
     },
   ],
   poseidon: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: { mindAndSealBarrier: { keepOnDeath: true } },
+      },
+    },
     {
       name: "原始の活力",
       timing: "support",
@@ -4558,6 +3900,18 @@ const monsterAbilities = {
   ],
   kashal: [
     {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          iceBreak: { keepOnDeath: true, strength: 1 },
+          paralyzedBreak: { keepOnDeath: true, strength: 1 },
+          protection: { strength: 0.5, duration: 3, noCrimsonMist: true },
+          sacredBarrier: { duration: 1, durationPolicy: "roundLimited" },
+        },
+      },
+    },
+    {
       name: "やすらぎの潮付与",
       timing: "initialAttack",
       disableMessage: true,
@@ -4597,6 +3951,24 @@ const monsterAbilities = {
   ],
   amakamu: [
     {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: { thunderBreak: { keepOnDeath: true, strength: 1 } },
+      },
+    },
+    {
+      timing: "support",
+      turns: [1],
+      grantBuff: {
+        targetScope: "allies",
+        buffs: {
+          confusionBarrier: { duration: 4 },
+          mindBarrier: { duration: 4 },
+        },
+      },
+    },
+    {
       name: "天風のたづな",
       timing: "initial",
       grantAbility: {
@@ -4625,6 +3997,33 @@ const monsterAbilities = {
     },
   ],
   ramia: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          lightBreak: { keepOnDeath: true, strength: 2 },
+          healEnhancement: { keepOnDeath: true },
+          autoRevive: {
+            keepOnDeath: true,
+            divineDispellable: true,
+            strength: 1,
+            reviveBuffs: { protection: { strength: 1, durationPolicy: "roundLimited", duration: 1 } },
+          },
+        },
+      },
+    },
+    {
+      timing: "support",
+      turnType: "even",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          defUp: { strength: 1 },
+          spellBarrier: { strength: 1 },
+        },
+      },
+    },
     {
       name: "不滅のたましい",
       timing: "support",
@@ -4656,7 +4055,27 @@ const monsterAbilities = {
       },
     },
   ],
+  oshabo: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          metal: { keepOnDeath: true, strength: 0.75 },
+          mpCostMultiplier: { strength: 1.2, keepOnDeath: true },
+          breathReflection: { strength: 1, keepOnDeath: true },
+        },
+      },
+    },
+  ],
   skullspider: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: { poisonedBreak: { keepOnDeath: true, strength: 2 } },
+      },
+    },
     {
       name: "亡者の怨嗟・鏡",
       timing: "initial",
@@ -4690,6 +4109,16 @@ const monsterAbilities = {
     },
   ],
   razama: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          protection: { strength: 0.5, duration: 3 },
+          mindBarrier: { duration: 3 },
+        },
+      },
+    },
     {
       name: "不滅の王",
       timing: "initial",
@@ -4736,6 +4165,13 @@ const monsterAbilities = {
   ],
   kusamaju: [
     {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: { fireBreak: { keepOnDeath: true, strength: 1 } },
+      },
+    },
+    {
       name: "屍獣の執念執念部分",
       timing: "initial",
       act: async function (skillUser) {
@@ -4777,6 +4213,13 @@ const monsterAbilities = {
   ],
   tyomazombie: [
     {
+      timing: "support",
+      grantBuff: {
+        targetScope: "self",
+        buffs: { anchorAction: { probability: 0.2, noMissDisplay: true } },
+      },
+    },
+    {
       name: "死肉の怨嗟",
       timing: "initial",
       act: async function (skillUser) {
@@ -4805,7 +4248,41 @@ const monsterAbilities = {
       },
     },
   ],
+  pharaoh: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: { pharaohPower: { keepOnDeath: true } },
+      },
+      act: function (skillUser) {
+        grantAbility(skillUser, grantedAbilities.pharaohEvenTurnBuffs);
+      },
+    },
+  ],
   gema: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          fireBreak: { keepOnDeath: true, strength: 1 },
+          mindBarrier: { duration: 3 },
+          spellReflection: { divineDispellable: true, strength: 1.5, duration: 3 },
+        },
+      },
+    },
+    {
+      timing: "support",
+      turnType: "even",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          powerCharge: { strength: 1.5 },
+          manaBoost: { strength: 1.5 },
+        },
+      },
+    },
     {
       name: "憎悪の怨嗟",
       timing: "initial",
@@ -4842,6 +4319,30 @@ const monsterAbilities = {
     },
   ],
   garumazzo: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          mindAndSealBarrier: { keepOnDeath: true },
+          protection: { divineDispellable: true, strength: 0.5, duration: 3 },
+          martialEvasion: { duration: 3, divineDispellable: true },
+        },
+      },
+    },
+    {
+      timing: "support",
+      turnType: "even",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          baiki: { strength: 1 },
+          defUp: { strength: 1 },
+          spdUp: { strength: 1 },
+          intUp: { strength: 1 },
+        },
+      },
+    },
     {
       name: "バイオドレイン付与",
       timing: "initial",
@@ -4883,6 +4384,29 @@ const monsterAbilities = {
   ],
   rusia: [
     {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          iceBreak: { keepOnDeath: true, strength: 1 },
+          mindBarrier: { keepOnDeath: true },
+          demonKingBarrier: { divineDispellable: true },
+          spdUp: { strength: 1 },
+        },
+      },
+    },
+    {
+      timing: "support",
+      turns: [1],
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          powerCharge: { strength: 2 },
+          protection: { divineDispellable: true, strength: 0.5, duration: 3 },
+        },
+      },
+    },
+    {
       name: "サンセットビーチ",
       timing: "support",
       turns: [1],
@@ -4894,6 +4418,22 @@ const monsterAbilities = {
     },
   ],
   orochi: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          fireBreak: { keepOnDeath: true, strength: 2 },
+          breathEnhancement: { keepOnDeath: true },
+          mindBarrier: { keepOnDeath: true },
+        },
+      },
+    },
+    {
+      timing: "support",
+      turnType: "even",
+      grantBuff: { targetScope: "self", buffs: { slashBarrier: { strength: 1 } } },
+    },
     {
       name: "竜衆の先鋒",
       timing: "support",
@@ -4922,6 +4462,16 @@ const monsterAbilities = {
     },
   ],
   voruka: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          metal: { keepOnDeath: true, strength: 0.75 },
+          mpCostMultiplier: { strength: 1.2, keepOnDeath: true },
+        },
+      },
+    },
     {
       name: "竜衆の防魔",
       timing: "support",
@@ -4958,6 +4508,17 @@ const monsterAbilities = {
   ],
   sinryu: [
     {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          iceBreak: { keepOnDeath: true, strength: 2 },
+          demonKingBarrier: { divineDispellable: true },
+          isUnbreakable: { keepOnDeath: true, left: 1, name: "不屈の闘志" },
+        },
+      },
+    },
+    {
       name: "自動MP超回復",
       timing: "afterActionHeal",
       act: async function (skillUser) {
@@ -4965,7 +4526,58 @@ const monsterAbilities = {
       },
     },
   ],
+  haruto: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          baiki: { strength: 2 },
+          spdUp: { strength: 2 },
+          spellReflection: { strength: 1, duration: 4, durationPolicy: "turnBased" }, // 混乱でも保持
+          mindBarrier: { duration: 2 },
+          autoRevive: {
+            keepOnDeath: true,
+            divineDispellable: true,
+            strength: 0.5,
+            reviveBuffs: { spdUp: { strength: 2 } },
+          },
+        },
+      },
+    },
+  ],
+  dai: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          lightBreak: { keepOnDeath: true, strength: 2 },
+          isUnbreakable: { keepOnDeath: true, left: 1, name: "不屈の闘志" },
+          mindAndSealBarrier: { divineDispellable: true, duration: 3 },
+        },
+      },
+    },
+    {
+      timing: "support",
+      turnType: "even",
+      grantBuff: { targetScope: "self", buffs: { powerCharge: { strength: 2 } } },
+    },
+  ],
   cursedskull: [
+    {
+      timing: "support",
+      turnType: "even",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          baiki: { strength: 2 },
+          intUp: { strength: 2 },
+          defUp: { strength: -1 },
+          spellBarrier: { strength: -1 },
+        },
+      },
+    },
     {
       name: "亡者の恨み",
       timing: "initial",
@@ -4975,6 +4587,30 @@ const monsterAbilities = {
     },
   ],
   nerugeru: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          darkBreak: { keepOnDeath: true, strength: 2 },
+          mindBarrier: { keepOnDeath: true },
+          protection: { divineDispellable: true, strength: 0.5, duration: 3 },
+        },
+      },
+    },
+    {
+      timing: "support",
+      turnType: "even",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          baiki: { strength: 1 },
+          defUp: { strength: 1 },
+          spdUp: { strength: 1 },
+          intUp: { strength: 1 },
+        },
+      },
+    },
     {
       name: "闇の供犠",
       timing: "initial",
@@ -5008,6 +4644,30 @@ const monsterAbilities = {
   ],
   erugi: [
     {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          lightBreak: { keepOnDeath: true, strength: 2 },
+          mindBarrier: { keepOnDeath: true },
+          protection: { divineDispellable: true, strength: 0.5, duration: 3 },
+        },
+      },
+    },
+    {
+      timing: "support",
+      turnType: "even",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          baiki: { strength: 1 },
+          defUp: { strength: 1 },
+          spdUp: { strength: 1 },
+          intUp: { strength: 1 },
+        },
+      },
+    },
+    {
       name: "天使のしるし付与",
       timing: "initialAttack",
       message: function (skillUser) {
@@ -5031,6 +4691,31 @@ const monsterAbilities = {
     },
   ],
   tyoryu: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          fireBreak: { keepOnDeath: true, strength: 2 },
+          allElementalBarrier: { strength: 0.5, unDispellable: true, duration: 1 },
+          demonKingBarrier: { divineDispellable: true },
+          protection: { divineDispellable: true, strength: 0.5, duration: 3 },
+        },
+      },
+    },
+    {
+      timing: "support",
+      turnType: "even",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          baiki: { strength: 1 },
+          defUp: { strength: 1 },
+          spdUp: { strength: 1 },
+          intUp: { strength: 1 },
+        },
+      },
+    },
     {
       name: "闇の炎の化身",
       timing: "support",
@@ -5065,6 +4750,29 @@ const monsterAbilities = {
     },
   ],
   tyodream: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          mindBarrier: { keepOnDeath: true },
+          protection: { divineDispellable: true, strength: 0.5, duration: 3 },
+        },
+      },
+    },
+    {
+      timing: "support",
+      turnType: "even",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          baiki: { strength: 1 },
+          defUp: { strength: 1 },
+          spdUp: { strength: 1 },
+          intUp: { strength: 1 },
+        },
+      },
+    },
     {
       name: "悪夢の覚醒累計ダメージカウンター付与",
       timing: "initial",
@@ -5124,7 +4832,71 @@ const monsterAbilities = {
       },
     },
   ],
+  bossmaen: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          fireBreak: { keepOnDeath: true, strength: 1 },
+          mindBarrier: { duration: 3 },
+          sealed: { duration: 999 },
+          elementalShield: { targetElement: "all", remain: 3000, unDispellable: true, iconSrc: "elementalShieldAll" },
+        },
+      },
+    },
+    {
+      timing: "support",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          elementalShield: { targetElement: "all", remain: 3000, unDispellable: true, iconSrc: "elementalShieldAll" },
+        },
+      },
+    },
+  ],
   majesu: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          thunderBreak: { keepOnDeath: true, strength: 2 },
+          ioBreak: { keepOnDeath: true, strength: 2 },
+          lightBreak: { keepOnDeath: true, strength: 2 },
+          mindBarrier: { duration: 3 },
+          isUnbreakable: { keepOnDeath: true, left: 1, name: "不屈の闘志" },
+        },
+      },
+    },
+    {
+      timing: "support",
+      turns: [2],
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          slashEvasion: { unDispellable: true, duration: 4 },
+          spellEvasion: { unDispellable: true, duration: 4 },
+          breathEvasion: { unDispellable: true, duration: 4 },
+        },
+      },
+    },
+    {
+      timing: "support",
+      turnType: "even",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          baiki: { strength: 1 },
+          defUp: { strength: 1 },
+          spdUp: { strength: 1 },
+          intUp: { strength: 1 },
+          thunderBreakBoost: { strength: 1, maxStrength: 3 },
+          ioBreakBoost: { strength: 1, maxStrength: 3 },
+          lightBreakBoost: { strength: 1, maxStrength: 3 },
+        },
+      },
+    },
     {
       name: "魔神のチカラ",
       timing: "support",
@@ -5136,6 +4908,48 @@ const monsterAbilities = {
     },
   ],
   newMajesu: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          thunderBreak: { keepOnDeath: true, strength: 2 },
+          ioBreak: { keepOnDeath: true, strength: 2 },
+          lightBreak: { keepOnDeath: true, strength: 2 },
+          mindBarrier: { keepOnDeath: true },
+          isUnbreakable: { keepOnDeath: true, left: 1, name: "不屈の闘志" },
+        },
+      },
+    },
+    {
+      timing: "support",
+      turns: [2],
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          demonKingBarrier: { duration: 1, durationPolicy: "roundLimited", divineDispellable: true },
+          slashEvasion: { unDispellable: true, duration: 4 },
+          spellEvasion: { unDispellable: true, duration: 4 },
+          breathEvasion: { unDispellable: true, duration: 4 },
+        },
+      },
+    },
+    {
+      timing: "support",
+      turnType: "even",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          baiki: { strength: 1 },
+          defUp: { strength: 1 },
+          spdUp: { strength: 1 },
+          intUp: { strength: 1 },
+          thunderBreakBoost: { strength: 1, maxStrength: 3 },
+          ioBreakBoost: { strength: 1, maxStrength: 3 },
+          lightBreakBoost: { strength: 1, maxStrength: 3 },
+        },
+      },
+    },
     {
       name: "魔神のチカラ",
       timing: "support",
@@ -5158,6 +4972,23 @@ const monsterAbilities = {
   ],
   dark: [
     {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          darkBreak: { keepOnDeath: true, strength: 2 },
+          isUnbreakable: { keepOnDeath: true, left: 3, name: "ラストスタンド" },
+          demonKingBarrier: { divineDispellable: true },
+          protection: { divineDispellable: true, strength: 0.4, duration: 3, crimsonMistTarget: true, iconSrc: "protectiondivineDispellablestr0.4" },
+        },
+      },
+    },
+    {
+      timing: "support",
+      fromTurn: 2,
+      grantBuff: { targetScope: "self", buffs: { darkBreakBoost: { strength: 1, maxStrength: 2 } } },
+    },
+    {
       name: "闇の増幅",
       timing: "support",
       act: async function (skillUser) {
@@ -5168,6 +4999,29 @@ const monsterAbilities = {
   ],
   shamu: [
     {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          spellReflection: { strength: 1, keepOnDeath: true },
+          mindAndSealBarrier: { keepOnDeath: true },
+          darkBreak: { keepOnDeath: true, strength: 2 },
+        },
+      },
+    },
+    {
+      timing: "support",
+      turns: [1],
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          shamuAtk: { strength: 0.2 },
+          shamuDef: { strength: 0.2 },
+          shamuSpd: { strength: 0.5 },
+        },
+      },
+    },
+    {
       name: "自動MP回復",
       timing: "afterActionHeal",
       act: async function (skillUser) {
@@ -5176,6 +5030,20 @@ const monsterAbilities = {
     },
   ],
   kibunga: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          isUnbreakable: { keepOnDeath: true, left: 3, name: "ラストスタンド" },
+          iceBreak: { keepOnDeath: true, strength: 2 },
+          dodgeBuff: { strength: 0.5, duration: 99 },
+          spdUp: { strength: 2 },
+          mindBarrier: { duration: 3 },
+          ritualReflection: { strength: 1.5, duration: 3, unDispellable: true, dispellableByAbnormality: true },
+        },
+      },
+    },
     {
       name: "大魔王の痕跡氷の使い手付与",
       timing: "support",
@@ -5187,7 +5055,24 @@ const monsterAbilities = {
       },
     },
   ],
+  snadoraga: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          metal: { keepOnDeath: true, strength: 0.33 },
+          specialHealBlock: { keepOnDeath: true },
+        },
+      },
+    },
+  ],
   snogu: [
+    {
+      timing: "support",
+      turns: [1],
+      grantBuff: { targetScope: "self", buffs: { preemptiveAction: {} } },
+    },
     {
       name: "最後の息吹",
       timing: "death",
@@ -5205,10 +5090,38 @@ const monsterAbilities = {
   ],
   kids: [
     {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: { damageLimit: { keepOnDeath: true, strength: 250, iconSrc: "none" } },
+      },
+    },
+    {
       name: "自動HP大回復",
       timing: "afterActionHeal",
       act: async function (skillUser) {
         applyHeal(skillUser, skillUser.defaultStatus.HP * 0.15);
+      },
+    },
+  ],
+  terimire: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: { mpCostMultiplier: { strength: 2, keepOnDeath: true } },
+      },
+    },
+  ],
+  rubanka: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          metal: { keepOnDeath: true, strength: 0.75, isMetalKillerTarget: true },
+          mpCostMultiplier: { strength: 1.2, keepOnDeath: true },
+        },
       },
     },
   ],
@@ -5222,6 +5135,28 @@ const monsterAbilities = {
     },
   ],
   omudo: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          mindBarrier: { keepOnDeath: true },
+          protection: { divineDispellable: true, strength: 0.5, duration: 3 },
+        },
+      },
+    },
+    {
+      timing: "support",
+      turnType: "even",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          intUp: { strength: 1 },
+          defUp: { strength: 1 },
+          spellBarrier: { strength: 1 },
+        },
+      },
+    },
     {
       name: "遡る時回復",
       timing: "support",
@@ -5266,6 +5201,39 @@ const monsterAbilities = {
   ],
   rapu: [
     {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          protection: { divineDispellable: true, strength: 0.5, duration: 3 },
+          mindBarrier: { keepOnDeath: true },
+          ioBreak: { keepOnDeath: true, strength: 2 },
+        },
+      },
+    },
+    {
+      timing: "support",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          slashReflection: { strength: 1, duration: 1, unDispellable: true, isKanta: true, dispellableByAbnormality: true },
+          martialReflection: { strength: 1, duration: 1, unDispellable: true, dispellableByAbnormality: true },
+        },
+      },
+    },
+    {
+      timing: "support",
+      turnType: "even",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          intUp: { strength: 1 },
+          defUp: { strength: 1 },
+          spellBarrier: { strength: 1 },
+        },
+      },
+    },
+    {
       name: "混沌の化身",
       timing: "support",
       disableMessage: true,
@@ -5302,6 +5270,29 @@ const monsterAbilities = {
   ],
   esta: [
     {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          demonKingBarrier: { divineDispellable: true },
+          protection: { strength: 0.5, duration: 3, noCrimsonMist: true },
+        },
+      },
+    },
+    {
+      timing: "support",
+      turnType: "even",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          baiki: { strength: 1 },
+          defUp: { strength: 1 },
+          spdUp: { strength: 1 },
+          intUp: { strength: 1 },
+        },
+      },
+    },
+    {
       name: "偶数ラウンドHP・MP回復",
       timing: "support",
       turnType: "even",
@@ -5314,6 +5305,18 @@ const monsterAbilities = {
     },
   ],
   nadoraga: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          metal: { keepOnDeath: true, strength: 0.33 },
+          specialHealBlock: { keepOnDeath: true },
+          breathEnhancement: { keepOnDeath: true },
+          mindBarrier: { duration: 3 },
+        },
+      },
+    },
     {
       name: "領界召喚",
       timing: "afterAction",
@@ -5338,6 +5341,29 @@ const monsterAbilities = {
   ],
   daguja: [
     {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          defUp: { strength: 1 },
+          slashBarrier: { strength: 1 },
+          mindBarrier: { keepOnDeath: true },
+          confusedBreak: { keepOnDeath: true, strength: 2 },
+        },
+      },
+    },
+    {
+      timing: "support",
+      turnType: "even",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          defUp: { strength: 1 },
+          slashBarrier: { strength: 1 },
+        },
+      },
+    },
+    {
       name: "亡者の怨嗟",
       timing: "initial",
       act: function (skillUser) {
@@ -5346,6 +5372,29 @@ const monsterAbilities = {
     },
   ],
   zoma: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          demonKingBarrier: { divineDispellable: true },
+          protection: { strength: 0.3, duration: 3, noCrimsonMist: true },
+        },
+      },
+    },
+    {
+      timing: "support",
+      turnType: "even",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          baiki: { strength: 1 },
+          defUp: { strength: 1 },
+          spdUp: { strength: 1 },
+          intUp: { strength: 1 },
+        },
+      },
+    },
     {
       name: "偶数ラウンドMP大回復",
       timing: "support",
@@ -5368,7 +5417,118 @@ const monsterAbilities = {
       },
     },
   ],
+  ryuou: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          isUnbreakable: { keepOnDeath: true, left: 1, name: "不屈の闘志" },
+          demonKingBarrier: { divineDispellable: true },
+          protection: { strength: 0.3, duration: 3, noCrimsonMist: true },
+        },
+      },
+    },
+    {
+      timing: "support",
+      grantBuff: { targetScope: "self", buffs: { powerCharge: { strength: 1.2 } } },
+    },
+  ],
+  god: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          healEnhancement: { keepOnDeath: true },
+          demonKingBarrier: { divineDispellable: true },
+          protection: { strength: 0.34, duration: 3 },
+          autoRevive: { keepOnDeath: true, divineDispellable: true, strength: 1 },
+        },
+      },
+    },
+  ],
+  oriharu: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          metal: { keepOnDeath: true, strength: 0.75, isMetalKillerTarget: true },
+          mpCostMultiplier: { strength: 1.2, keepOnDeath: true },
+          baiki: { strength: 2 },
+          mindBarrier: { keepOnDeath: true },
+        },
+      },
+    },
+  ],
+  dogu: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: { mindBarrier: { duration: 3 } },
+      },
+    },
+    {
+      timing: "support",
+      grantBuff: { targetScope: "self", buffs: { anchorAction: {} } },
+    },
+    {
+      timing: "support",
+      turns: [2],
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          defUp: { strength: 1 },
+          spellBarrier: { strength: 1 },
+          breathBarrier: { strength: 1 },
+        },
+      },
+    },
+  ],
+  dorunisu: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          metal: { keepOnDeath: true, strength: 0.75, isMetalKillerTarget: true },
+          mpCostMultiplier: { strength: 1.2, keepOnDeath: true },
+          damageLimit: { unDispellable: true, strength: 250 },
+        },
+      },
+    },
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "allies",
+        buffs: {
+          elementalShield: { targetElement: "dark", remain: 250, unDispellable: true, iconSrc: "elementalShieldDark" },
+        },
+      },
+    },
+  ],
   hyadonisu: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          metal: { keepOnDeath: true, strength: 0.75, isMetalKillerTarget: true },
+          mpCostMultiplier: { strength: 1.2, keepOnDeath: true },
+        },
+      },
+    },
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "allies",
+        buffs: {
+          elementalShield: { targetElement: "ice", remain: 250, unDispellable: true, iconSrc: "elementalShieldIce" },
+        },
+      },
+    },
     {
       name: "氷晶の加護",
       timing: "counter",
@@ -5408,6 +5568,18 @@ const monsterAbilities = {
   ],
   dhuran: [
     {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: { isUnbreakable: { keepOnDeath: true, left: 1, name: "不屈の闘志" } },
+      },
+    },
+    {
+      timing: "support",
+      turnType: "even",
+      grantBuff: { targetScope: "self", buffs: { powerCharge: { strength: 2 } } },
+    },
+    {
       name: "強者のいげん",
       timing: "support",
       turns: [1],
@@ -5422,6 +5594,18 @@ const monsterAbilities = {
     },
   ],
   magesu: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: { spdUp: { strength: 2 } },
+      },
+    },
+    {
+      timing: "support",
+      turnType: "even",
+      grantBuff: { targetScope: "self", buffs: { manaBoost: { strength: 1.5 } } },
+    },
     {
       name: "道化の舞踏",
       timing: "support",
@@ -5458,6 +5642,28 @@ const monsterAbilities = {
   ],
   mudo: [
     {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          thunderBreak: { keepOnDeath: true, strength: 1 },
+          asleepBreak: { keepOnDeath: true, strength: 1 },
+          mindBarrier: { keepOnDeath: true },
+        },
+      },
+    },
+    {
+      timing: "support",
+      turnType: "even",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          defUp: { strength: 1 },
+          slashBarrier: { strength: 1 },
+        },
+      },
+    },
+    {
       name: "ねむりボディ",
       timing: "counter",
       grantBuff: {
@@ -5466,7 +5672,73 @@ const monsterAbilities = {
       },
     },
   ],
+  zuisho: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          metal: { keepOnDeath: true, strength: 0.75, isMetalKillerTarget: true },
+          mpCostMultiplier: { strength: 1.2, keepOnDeath: true },
+          breathReflection: { strength: 1, keepOnDeath: true },
+        },
+      },
+    },
+  ],
+  jaha: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          protection: { strength: 0.34, duration: 3, noCrimsonMist: true },
+          intUp: { strength: 1 },
+          autoRevive: {
+            keepOnDeath: true,
+            divineDispellable: true,
+            strength: 1,
+            reapplyProbability: 0.72,
+            reviveBuffs: {
+              baiki: { strength: 1 },
+              defUp: { strength: 1 },
+              spdUp: { strength: 1 },
+              intUp: { strength: 1 },
+            },
+          },
+          spellBarrier: { strength: 2 },
+        },
+      },
+    },
+    {
+      timing: "support",
+      turnType: "even",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          defUp: { strength: 1 },
+          intUp: { strength: 1 },
+        },
+      },
+    },
+  ],
   raio: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          windBreak: { keepOnDeath: true, strength: 2 },
+          manaBoost: { strength: 1.2 },
+          dodgeBuff: { strength: 1 },
+          crimsonMist: { strength: 0.1, durationPolicy: "roundLimited", duration: 1 },
+        },
+      },
+    },
+    {
+      timing: "support",
+      turns: [1],
+      grantBuff: { targetScope: "self", buffs: { preemptiveAction: {} } },
+    },
     {
       name: "ラストハザード",
       timing: "death",
@@ -5483,6 +5755,19 @@ const monsterAbilities = {
   ],
   cursedgreatwalrus: [
     {
+      timing: "support",
+      turnType: "even",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          defUp: { strength: 1 },
+          spellBarrier: { strength: 1 },
+          baiki: { strength: -1 },
+          intUp: { strength: -1 },
+        },
+      },
+    },
+    {
       name: "ラストハザード",
       timing: "death",
       isOneTimeUse: true,
@@ -5496,7 +5781,33 @@ const monsterAbilities = {
       },
     },
   ],
+  cursedsealion: [
+    {
+      timing: "support",
+      turnType: "even",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          defUp: { strength: 1 },
+          spellBarrier: { strength: 1 },
+          baiki: { strength: -1 },
+          intUp: { strength: -1 },
+        },
+      },
+    },
+  ],
   ketosu: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          metal: { keepOnDeath: true, strength: 0.75 },
+          mpCostMultiplier: { strength: 1.2, keepOnDeath: true },
+          mindAndSealBarrier: { keepOnDeath: true },
+        },
+      },
+    },
     {
       name: "光の覚醒",
       timing: "support",
@@ -5519,6 +5830,16 @@ const monsterAbilities = {
     },
   ],
   rubis: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          lightBreak: { keepOnDeath: true, strength: 2, iconSrc: "lightBreakBoost" },
+          mindBarrier: { keepOnDeath: true },
+        },
+      },
+    },
     {
       name: "光の痕跡",
       timing: "initial",
@@ -5567,7 +5888,63 @@ const monsterAbilities = {
       },
     },
   ],
+  rezamu: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          windBreak: { keepOnDeath: true, strength: 2 },
+          mindBarrier: { keepOnDeath: true },
+        },
+      },
+    },
+    {
+      timing: "support",
+      turns: [1],
+      grantBuff: { targetScope: "self", buffs: { preemptiveAction: { duration: 2 } } },
+    },
+    {
+      timing: "support",
+      fromTurn: 2,
+      grantBuff: { targetScope: "self", buffs: { windBreakBoost: { strength: 1, maxStrength: 2 } } },
+    },
+    {
+      timing: "support",
+      turnType: "even",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          baiki: { strength: 1 },
+          defUp: { strength: 1 },
+          spdUp: { strength: 1 },
+          intUp: { strength: 1 },
+        },
+      },
+    },
+  ],
   omega: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          metal: { keepOnDeath: true, strength: 0.75 },
+          mpCostMultiplier: { strength: 1.2, keepOnDeath: true },
+        },
+      },
+    },
+    {
+      timing: "support",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          spellReflection: { strength: 1.5, duration: 1, unDispellable: true, isKanta: true, dispellableByAbnormality: true },
+          danceReflection: { strength: 1.5, duration: 1, unDispellable: true, dispellableByAbnormality: true },
+          mindAndSealBarrier: { divineDispellable: true, duration: 1 }, // 上位波動で解除可
+        },
+      },
+    },
     {
       name: "古代兵器",
       timing: "attack",
@@ -5578,6 +5955,13 @@ const monsterAbilities = {
     },
   ],
   ankoku: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: { mindBarrier: { duration: 3 } },
+      },
+    },
     {
       name: "暗黒しょうへき変化",
       timing: "support",
@@ -5630,6 +6014,25 @@ const monsterAbilities = {
   ],
   natsukusha: [
     {
+      timing: "support",
+      grantBuff: {
+        targetScope: "self",
+        buffs: { mindAndSealBarrier: { divineDispellable: true, duration: 3, probability: 0.25, noMissDisplay: true } },
+      },
+    },
+    {
+      timing: "support",
+      turns: [1],
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          dodgeBuff: { strength: 0.5, duration: 3 },
+          martialReflection: { divineDispellable: true, strength: 1.5, duration: 3 },
+          preemptiveAction: {},
+        },
+      },
+    },
+    {
       name: "自動MP回復",
       timing: "afterActionHeal",
       act: async function (skillUser) {
@@ -5638,6 +6041,16 @@ const monsterAbilities = {
     },
   ],
   rizu: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          breathReflection: { keepOnDeath: true, strength: 1 },
+          dodgeBuff: { keepOnDeath: true, strength: 0.5 },
+        },
+      },
+    },
     {
       name: "悪魔衆の氷雪",
       timing: "initial",
@@ -5669,6 +6082,13 @@ const monsterAbilities = {
   ],
   azu: [
     {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: { breathReflection: { strength: 1, keepOnDeath: true } },
+      },
+    },
+    {
       name: "獣衆の進撃",
       timing: "initial",
       unavailableIf: (skillUser) => !hasEnoughMonstersOfType(skillUser.allies, "魔獣", 5),
@@ -5690,14 +6110,28 @@ const monsterAbilities = {
   ],
   tenkai: [
     {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          breathEnhancement: { keepOnDeath: true },
+          windBreak: { keepOnDeath: true, strength: 1 },
+        },
+      },
+    },
+    {
       name: "獣衆の保護踊り",
       timing: "initial",
-      act: async function (skillUser) {
-        for (const monster of skillUser.allies) {
-          if (monster.race.includes("魔獣")) {
-            monster.attribute.additionalPermanentBuffs.danceEvasion = { unDispellable: true, duration: 0 };
-          }
-        }
+      grantAbility: {
+        targetScope: "allies",
+        targetCondition: (monster) => monster.race.includes("魔獣"),
+        ability: {
+          timing: "support",
+          grantBuff: {
+            targetScope: "self",
+            buffs: { danceEvasion: { unDispellable: true, duration: 0 } },
+          },
+        },
       },
     },
     {
@@ -5713,6 +6147,13 @@ const monsterAbilities = {
     },
   ],
   reopa: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: { isUnbreakable: { keepOnDeath: true, name: "くじけぬ心" } },
+      },
+    },
     {
       name: "自然治癒",
       timing: "support",
@@ -5732,7 +6173,39 @@ const monsterAbilities = {
       },
     },
   ],
+  kingreo: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          baiki: { strength: 2, keepOnDeath: true },
+          spdUp: { strength: 2 },
+          isUnbreakable: { keepOnDeath: true, left: 1, name: "不屈の闘志" },
+        },
+      },
+    },
+    {
+      timing: "support",
+      turnType: "even",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          defUp: { strength: 1 },
+          spdUp: { strength: 1 },
+          breathBarrier: { strength: 1 },
+        },
+      },
+    },
+  ],
   nijiku: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: { fireBreak: { keepOnDeath: true, strength: 2 } },
+      },
+    },
     {
       name: "獣衆の速攻",
       timing: "support",
@@ -5778,7 +6251,74 @@ const monsterAbilities = {
       },
     },
   ],
+  doraji: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: { baiki: { strength: 2 } },
+      },
+    },
+    {
+      timing: "support",
+      grantBuff: {
+        targetScope: "self",
+        buffs: { mindAndSealBarrier: { divineDispellable: true, duration: 3, probability: 0.25, noMissDisplay: true } },
+      },
+    },
+  ],
+  aurutoNew: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          intUp: { keepOnDeath: true, strength: 2 },
+          mindBarrier: { duration: 3 },
+          spellReflection: { divineDispellable: true, strength: 1.5, duration: 3 },
+        },
+      },
+    },
+    {
+      timing: "support",
+      grantBuff: {
+        targetScope: "self",
+        buffs: { confusedBreak: { divineDispellable: true, strength: 1, durationPolicy: "roundLimited", duration: 2, probability: 0.25, noMissDisplay: true } },
+      },
+    },
+    {
+      timing: "support",
+      turnType: "even",
+      grantBuff: {
+        targetScope: "allies",
+        buffs: { spellBarrier: { strength: 1 } },
+      },
+    },
+  ],
+  skuroko: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          isUnbreakable: { keepOnDeath: true, left: 3, isToukon: true, name: "とうこん" },
+          slashBarrier: { strength: 1 },
+        },
+      },
+    },
+  ],
   goddess: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          metal: { keepOnDeath: true, strength: 0.25, isMetalKillerTarget: true },
+          mpCostMultiplier: { strength: 2.5, keepOnDeath: true },
+          mindBarrier: { duration: 3 },
+        },
+      },
+    },
     {
       name: "スラ・ライトメタルガード",
       timing: "initial",
@@ -5814,6 +6354,16 @@ const monsterAbilities = {
   ],
   surahero: [
     {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          lightBreak: { keepOnDeath: true, strength: 2 },
+          isUnbreakable: { keepOnDeath: true, left: 1, name: "不屈の闘志" },
+        },
+      },
+    },
+    {
       name: "スライムの守り手",
       timing: "support",
       turns: [1],
@@ -5846,6 +6396,17 @@ const monsterAbilities = {
   ],
   suragirl: [
     {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          ioBreak: { keepOnDeath: true, strength: 1 },
+          thunderBreak: { keepOnDeath: true, strength: 1 },
+          damageLimit: { keepOnDeath: true, strength: 250, iconSrc: "none" },
+        },
+      },
+    },
+    {
       name: "スライダーヒール",
       timing: "initial",
       grantBuff: {
@@ -5864,6 +6425,17 @@ const monsterAbilities = {
     },
   ],
   surabura: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          metal: { keepOnDeath: true, strength: 0.33, isMetalKillerTarget: true },
+          mpCostMultiplier: { strength: 2, keepOnDeath: true },
+          ioBreak: { keepOnDeath: true, strength: 1 },
+        },
+      },
+    },
     {
       name: "空の要塞",
       timing: "initial",
@@ -5906,6 +6478,16 @@ const monsterAbilities = {
     },
   ],
   haguki: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          metal: { keepOnDeath: true, strength: 0.25, isMetalKillerTarget: true },
+          mpCostMultiplier: { strength: 2.5, keepOnDeath: true },
+        },
+      },
+    },
     {
       name: "ロイヤルのかがやき",
       timing: "support",
@@ -5953,6 +6535,17 @@ const monsterAbilities = {
   ],
   dorameta: [
     {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          metal: { keepOnDeath: true, strength: 0.75, isMetalKillerTarget: true },
+          mpCostMultiplier: { strength: 1.2, keepOnDeath: true },
+          autoRevive: { keepOnDeath: true, strength: 0.5 },
+        },
+      },
+    },
+    {
       name: "自動MP回復",
       timing: "afterActionHeal",
       act: async function (skillUser) {
@@ -5960,7 +6553,33 @@ const monsterAbilities = {
       },
     },
   ],
+  surakyan: [
+    {
+      timing: "support",
+      grantBuff: {
+        targetScope: "self",
+        buffs: { mindBarrier: { duration: 3, probability: 0.25, noMissDisplay: true } },
+      },
+    },
+  ],
+  bogu: [
+    {
+      timing: "support",
+      turns: [1],
+      grantBuff: {
+        targetScope: "self",
+        buffs: { slashReflection: { strength: 1.5, duration: 1, durationPolicy: "roundLimited" } },
+      },
+    },
+  ],
   weapon: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: { isUnbreakable: { keepOnDeath: true, left: 1, name: "不屈の闘志" } },
+      },
+    },
     {
       name: "ブーストアップ",
       timing: "support",
@@ -5983,7 +6602,34 @@ const monsterAbilities = {
       },
     },
   ],
+  him: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          fireBreak: { keepOnDeath: true, strength: 1 },
+          mindBarrier: { duration: 3 },
+        },
+      },
+    },
+    {
+      timing: "support",
+      turns: [2],
+      grantBuff: { targetScope: "self", buffs: { preemptiveAction: {} } },
+    },
+  ],
   hellclouder: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          windBreak: { keepOnDeath: true, strength: 2 },
+          dodgeBuff: { strength: 0.7, duration: 2, durationPolicy: "roundLimited" },
+        },
+      },
+    },
     {
       name: "退廃のかぜ",
       timing: "initialAttack",
@@ -6010,6 +6656,28 @@ const monsterAbilities = {
   ],
   castle: [
     {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          windBreak: { keepOnDeath: true, strength: 1 },
+          dodgeBuff: { strength: 1, duration: 99 },
+          mindBarrier: { keepOnDeath: true },
+          spdUp: { strength: 2 },
+        },
+      },
+    },
+    {
+      timing: "support",
+      turns: [2],
+      grantBuff: { targetScope: "self", buffs: { intUp: { strength: 2 } } },
+    },
+    {
+      timing: "support",
+      turns: [3],
+      grantBuff: { targetScope: "self", buffs: { manaBoost: { strength: 2 } } },
+    },
+    {
       name: "物質衆のよろい",
       timing: "support",
       unavailableIf: (skillUser) => !hasEnoughMonstersOfType(skillUser.allies, "物質", 3),
@@ -6021,6 +6689,13 @@ const monsterAbilities = {
     },
   ],
   golem: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: { defUp: { strength: 2, keepOnDeath: true } },
+      },
+    },
     {
       name: "物質衆のまもり",
       timing: "initial",
@@ -6040,7 +6715,45 @@ const monsterAbilities = {
       },
     },
   ],
+  typeG: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: { spdUp: { strength: 2 } },
+      },
+    },
+    {
+      timing: "support",
+      grantBuff: {
+        targetScope: "self",
+        buffs: { mindBarrier: { duration: 3, probability: 0.25, noMissDisplay: true } },
+      },
+    },
+    {
+      timing: "support",
+      turnType: "even",
+      grantBuff: {
+        targetScope: "self",
+        buffs: { matterBuffSpd: { strength: 0.5 } },
+      },
+    },
+  ],
   summergemma: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: { spellBarrier: { strength: 2 } },
+      },
+    },
+    {
+      timing: "support",
+      grantBuff: {
+        targetScope: "self",
+        buffs: { mindAndSealBarrier: { divineDispellable: true, duration: 3, probability: 0.25, noMissDisplay: true } },
+      },
+    },
     {
       name: "夕涼み",
       timing: "support",
@@ -6066,6 +6779,13 @@ const monsterAbilities = {
     },
   ],
   barazon: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: { ioBreak: { keepOnDeath: true, strength: 1 } },
+      },
+    },
     {
       name: "屍衆の怨霊",
       timing: "initial",
@@ -6099,6 +6819,16 @@ const monsterAbilities = {
   ],
   maentyo: [
     {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          fireBreak: { keepOnDeath: true, strength: 1 },
+          darkBreak: { keepOnDeath: true, strength: 1 },
+        },
+      },
+    },
+    {
       name: "魔炎のきせき",
       timing: "initial",
       act: async function (skillUser) {
@@ -6115,6 +6845,28 @@ const monsterAbilities = {
     },
   ],
   desuso: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          isUnbreakable: { keepOnDeath: true, left: 1, name: "不屈の闘志" },
+          spellBarrier: { strength: 2 },
+          mindBarrier: { keepOnDeath: true },
+        },
+      },
+    },
+    {
+      timing: "support",
+      turnType: "even",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          defUp: { strength: 1 },
+          intUp: { strength: 1 },
+        },
+      },
+    },
     {
       name: "死者のまねき",
       timing: "attack",
@@ -6154,6 +6906,13 @@ const monsterAbilities = {
   ],
   dokutama: [
     {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: { poisonedBreak: { keepOnDeath: true, strength: 2 } },
+      },
+    },
+    {
       name: "どくどくボディ",
       timing: "counter",
       grantBuff: {
@@ -6178,6 +6937,29 @@ const monsterAbilities = {
     },
   ],
   hazama: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          darkBreak: { keepOnDeath: true, strength: 3 },
+          mindBarrier: { keepOnDeath: true },
+        },
+      },
+    },
+    {
+      timing: "support",
+      turnType: "even",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          baiki: { strength: 1 },
+          defUp: { strength: 1 },
+          spdUp: { strength: 1 },
+          intUp: { strength: 1 },
+        },
+      },
+    },
     {
       name: "狭間変身条件flag付与",
       timing: "initial",
@@ -6235,6 +7017,29 @@ const monsterAbilities = {
   ],
   garumazard: [
     {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          darkBreak: { keepOnDeath: true, strength: 2, iconSrc: "darkBreakBoost" },
+          mindAndSealBarrier: { keepOnDeath: true },
+        },
+      },
+    },
+    {
+      timing: "support",
+      turnType: "even",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          baiki: { strength: 1 },
+          defUp: { strength: 1 },
+          spdUp: { strength: 1 },
+          intUp: { strength: 1 },
+        },
+      },
+    },
+    {
       name: "新たなる神眠り無効",
       timing: "initial",
       unavailableIf: (skillUser) => countBreakMonster(skillUser.allies) < 5,
@@ -6286,6 +7091,29 @@ const monsterAbilities = {
   ],
   buon: [
     {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          isUnbreakable: { keepOnDeath: true, name: "くじけぬ心" },
+          mindBarrier: { duration: 3 },
+        },
+      },
+    },
+    {
+      timing: "support",
+      turnType: "even",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          baiki: { strength: 2 },
+          intUp: { strength: 2 },
+          defUp: { strength: -1, probability: 0.8, noMissDisplay: true },
+          spellBarrier: { strength: -1, probability: 0.8, noMissDisplay: true },
+        },
+      },
+    },
+    {
       name: "ブレイクアーマー",
       timing: "support",
       grantBuff: {
@@ -6298,7 +7126,45 @@ const monsterAbilities = {
       },
     },
   ],
+  cursedesta: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          ioBreak: { keepOnDeath: true, strength: 2 },
+          demonKingBarrier: { divineDispellable: true },
+          protection: { strength: 0.5, duration: 3, noCrimsonMist: true },
+        },
+      },
+    },
+    {
+      timing: "support",
+      turnType: "even",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          baiki: { strength: 2 },
+          intUp: { strength: 2 },
+          defUp: { strength: -1 },
+          aiExtraAttacks: { keepOnDeath: true, strength: 1 },
+        },
+      },
+    },
+  ],
   ultrametakin: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          metal: { keepOnDeath: true, strength: 0.33, isMetalKillerTarget: true },
+          mpCostMultiplier: { strength: 2, keepOnDeath: true },
+          ioBreak: { keepOnDeath: true, strength: 1 },
+          mindBarrier: { duration: 3 },
+        },
+      },
+    },
     {
       name: "マ素供給",
       timing: "support",
@@ -6323,6 +7189,16 @@ const monsterAbilities = {
   ],
   smetakin: [
     {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          metal: { keepOnDeath: true, strength: 0.33, isMetalKillerTarget: true },
+          mpCostMultiplier: { strength: 2, keepOnDeath: true },
+        },
+      },
+    },
+    {
       name: "凶メタルボディ",
       timing: "counter",
       grantBuff: {
@@ -6335,6 +7211,45 @@ const monsterAbilities = {
 
 /** @type {Object.<string, Ability>} */
 const grantedAbilities = {
+  nerugeruTransformedBarriers: {
+    timing: "support",
+    grantBuff: {
+      targetScope: "self",
+      buffs: {
+        spellBarrier: { unDispellable: true, strength: 2, duration: 0 },
+        breathBarrier: { unDispellable: true, strength: 2, duration: 0 },
+      },
+    },
+  },
+  vearnTransformedBarriers: {
+    timing: "support",
+    grantBuff: {
+      targetScope: "self",
+      buffs: {
+        slashBarrier: { unDispellable: true, strength: 2, duration: 0 },
+        martialBarrier: { unDispellable: true, strength: 2, duration: 0 },
+      },
+    },
+  },
+  tyopiAwakenedPreemptive: {
+    timing: "support",
+    grantBuff: {
+      targetScope: "self",
+      buffs: { preemptiveAction: {} },
+    },
+  },
+  pharaohEvenTurnBuffs: {
+    timing: "support",
+    turnType: "even",
+    grantBuff: {
+      targetScope: "self",
+      buffs: {
+        baiki: { strength: 1 },
+        spdUp: { strength: 1 },
+        intUp: { strength: 1 },
+      },
+    },
+  },
   // エルギオス変身後：次ターン堕天使の理
   erugiFallenAngelLogic: {
     name: "堕天使の理発動",

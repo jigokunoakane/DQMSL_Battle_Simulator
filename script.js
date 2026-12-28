@@ -3008,8 +3008,6 @@ async function prepareBattle() {
       monster.currentAiType = monster.defaultAiType || "ガンガンいこうぜ";
       monster.buffs = {};
       monster.flags = { unavailableSkills: [], thisTurn: {} };
-      monster.attribute.additionalPermanentBuffs = {};
-      monster.attribute.additionalEvenTurnBuffs = {};
       // monsterAbilitiesとgearAbilitiesを初期化
       monster.abilities = [];
       if (monster.gear && gearAbilities[monster.gear.id]) {
@@ -3125,18 +3123,8 @@ async function startTurn() {
     displayMessage(`${parties[1][0].name}たちが あらわれた！`);
     await sleep(600);
     displayMessage("モンスターの特性が発動した！");
-    // 戦闘開始時にバフを付与するapplyInitialBuffs
     for (const party of parties) {
       for (const monster of party) {
-        // 戦闘開始時に付与するバフ
-        const initialBuffs = Object.assign(
-          {}, // 空のオブジェクトから始める
-          monster.gear?.initialBuffs || {}, // monster.gear?.initialBuffs を先にマージ
-          monster.attribute.initialBuffs || {}, // monster.attribute.initialBuffs を後でマージ（上書き）
-        );
-        // バフを適用 (間隔なし、skipMessageとskipSleep: trueを渡すことで付与時messageと付与間隔を削除)
-        await applyBuffsAsync(monster, initialBuffs, true, true);
-
         await runAbility(monster, "initial");
         updateMonsterBuffsDisplay(monster);
       }
@@ -3198,89 +3186,6 @@ async function startTurn() {
     }
   }
 
-  // 非同期処理でバフを適用
-  async function applyBuffsAsync(monster, buffs, skipMessage = false, skipSleep = false) {
-    // バフ対象の種類
-    const BuffTargetType = {
-      Self: "self",
-      Ally: "ally",
-      Enemy: "enemy",
-      All: "all",
-      Random: "random",
-    };
-    for (const buffName in buffs) {
-      const buffData = buffs[buffName];
-      // バフ対象の取得
-      const targetType = buffData.targetType || BuffTargetType.Self; // デフォルトは自分自身
-      const aliveAllies = monster.aliveAllies;
-      const aliveEnemies = monster.aliveEnemies;
-      // バフ対象に応じた処理
-      switch (targetType) {
-        case BuffTargetType.Self:
-          applyBuff(monster, { [buffName]: structuredClone(buffData) }, null, false, skipMessage);
-          break;
-        case BuffTargetType.Ally:
-          for (const ally of aliveAllies) {
-            // 自分除外時はally !== monster
-            applyBuff(ally, { [buffName]: structuredClone(buffData) }, null, false, skipMessage);
-            if (!skipSleep) await sleep(150); // skipSleep が false の場合のみ150ms待機
-          }
-          break;
-        case BuffTargetType.Enemy:
-          for (const enemy of aliveEnemies) {
-            applyBuff(enemy, { [buffName]: structuredClone(buffData) }, null, false, skipMessage);
-            if (!skipSleep) await sleep(150);
-          }
-          break;
-        case BuffTargetType.All:
-          for (const target of [...aliveAllies, ...aliveEnemies]) {
-            applyBuff(target, { [buffName]: structuredClone(buffData) }, null, false, skipMessage);
-            if (!skipSleep) await sleep(150);
-          }
-          break;
-        case BuffTargetType.Random:
-          const aliveMonsters = buffData.targetTeam ? (buffData.targetTeam === "ally" ? aliveAllies : aliveEnemies) : aliveAllies;
-          // 未指定時はランダムな味方を対象
-          const targetNum = buffData.targetNum || 1; // targetNumが指定されていない場合は1回
-
-          for (let i = 0; i < targetNum; i++) {
-            if (aliveMonsters.length > 0) {
-              const randomIndex = Math.floor(Math.random() * aliveMonsters.length);
-              const randomTarget = aliveMonsters[randomIndex];
-              applyBuff(randomTarget, { [buffName]: structuredClone(buffData) });
-              // 重複は許可
-              // aliveMonsters.splice(randomIndex, 1);
-              if (!skipSleep) await sleep(150);
-            }
-          }
-          break;
-      }
-      if (!skipSleep) await sleep(150); // バフ適用ごとの間隔
-    }
-  }
-
-  // バフ適用処理
-  const applyBuffsForMonster = async (monster) => {
-    if (monster.flags.isDead || monster.flags.isZombie) {
-      return;
-    }
-
-    // すべてのバフをまとめる
-    const allBuffs = {
-      ...(monster.attribute[turnNum] || {}),
-      ...(monster.attribute.permanentBuffs || {}),
-      ...(monster.attribute.additionalPermanentBuffs || {}),
-      ...(turnNum % 2 === 0 && monster.attribute.evenTurnBuffs ? monster.attribute.evenTurnBuffs : {}),
-      ...(turnNum % 2 === 0 && monster.attribute.additionalEvenTurnBuffs ? monster.attribute.additionalEvenTurnBuffs : {}),
-      ...(turnNum % 2 !== 0 && monster.attribute.oddTurnBuffs ? monster.attribute.oddTurnBuffs : {}),
-      ...(turnNum >= 2 && monster.attribute.buffsFromTurn2 ? monster.attribute.buffsFromTurn2 : {}),
-      ...(turnNum === 1 && monster.gear?.turn1buffs ? monster.gear.turn1buffs : {}),
-    };
-
-    // バフを適用
-    await applyBuffsAsync(monster, allBuffs);
-  };
-
   // カウントダウン処理
   async function executeCountDown(monster) {
     if (monster.buffs.countDown && !monster.flags.isDead && !monster.flags.isZombie) {
@@ -3315,7 +3220,6 @@ async function startTurn() {
   // partiesに順番にバフ適用・supportAbilities発動
   for (const party of parties) {
     for (const monster of party) {
-      await applyBuffsForMonster(monster);
       await runAbility(monster, "support");
       await executeCountDown(monster);
       await executeContinuousHealing(monster);
@@ -7954,8 +7858,7 @@ async function transformTyoma(monster) {
     delete monster.buffs.stoned;
     displayMessage("＊「憎悪のはげしさを…… 絶望の深さを…", "  今こそ 思いしらせてくれるわッ！！");
   } else if (monster.name === "死を統べる者ネルゲル") {
-    monster.attribute.additionalPermanentBuffs.spellBarrier = { unDispellable: true, strength: 2, duration: 0 };
-    monster.attribute.additionalPermanentBuffs.breathBarrier = { unDispellable: true, strength: 2, duration: 0 };
+grantAbility(monster, grantedAbilities.nerugeruTransformedBarriers);
     monster.skill[0] = "終の流星";
     monster.skill[1] = "暴獣の右ウデ";
     displayMessage("＊「……大いなる闇の根源よ。", "  我にチカラを 与えたまえ！");
@@ -8001,8 +7904,7 @@ async function transformTyoma(monster) {
     displayMessage("＊「さあッ！！！", "  刮目せよっ！！！！");
     monster.skill[0] = "極・天地魔闘の構え";
     monster.skill[1] = "真・カラミティエンド";
-    monster.attribute.additionalPermanentBuffs.slashBarrier = { unDispellable: true, strength: 2, duration: 0 };
-    monster.attribute.additionalPermanentBuffs.martialBarrier = { unDispellable: true, strength: 2, duration: 0 };
+   grantAbility(monster, grantedAbilities.vearnTransformedBarriers);
     // アタカン削除
     if (monster.buffs.slashReflection && monster.buffs.slashReflection.name === "光魔の杖") {
       delete monster.buffs.slashReflection;

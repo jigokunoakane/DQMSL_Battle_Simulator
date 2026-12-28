@@ -16,7 +16,6 @@
  * @property {string} [sameRaceSuccessBonus] - 同系統数に応じた確率変動の対象となる系統名
  * @property {string} [iconSrc] - アイコンパス
  * @property {boolean} [noMissDisplay] - ミス表示を行わないフラグ
- * @property {"ally" | "enemy" | "self"} [targetType] - 対象陣営・範囲
  */
 
 /**
@@ -83,6 +82,7 @@
  * @property {StatBuffEffect} [aiExtraAttacks]
  * @property {StatBuffEffect & {isMetalKillerTarget?: boolean}} [metal]
  * @property {StatBuffEffect} [goddessLightMetal]
+ * @property {StatBuffEffect} [metalKiller]
  * @property {StatBuffEffect} [mpCostMultiplier]
  * @property {StatBuffEffect} [allElementalBoost]
  * @property {StatBuffEffect} [allElementalBreak]
@@ -4021,12 +4021,7 @@ const skill = [
       hpRate: 0.5,
       onSuccess: async (skillTarget) => {
         skillTarget.buffs.pharaohPower = { keepOnDeath: true };
-        skillTarget.attribute.additionalEvenTurnBuffs = {
-          ...skillTarget.attribute.additionalEvenTurnBuffs,
-          baiki: { strength: 1 },
-          spdUp: { strength: 1 },
-          intUp: { strength: 1 },
-        };
+        grantAbility(skillTarget, grantedAbilities.pharaohEvenTurnBuffs);
       },
     },
   },

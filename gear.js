@@ -1,61 +1,100 @@
+// @ts-check
+
+/**
+ * 装備ステータス参照・補正対象キー
+ * @typedef {"HP" | "MP" | "atk" | "def" | "spd" | "int"} GearStatusKey
+ */
+
+/**
+ * 装備によるステータス倍率補正（リーダー特性等と加算）
+ * @typedef {Object} GearStatusMultiplier
+ * @property {number} [HP]
+ * @property {number} [MP]
+ * @property {number} [atk]
+ * @property {number} [def]
+ * @property {number} [spd]
+ * @property {number} [int]
+ */
+
+/**
+ * 条件付きステータス倍率補正（ハート・ブレイク錬金など）
+ * @typedef {Object} GearConditionalMultiplier
+ * @property {GearStatusKey} stat - 対象ステータス
+ * @property {number} value - 加算倍率（例: 0.05 = +5%）
+ * @property {Race} [targetRace] - 対象系統
+ * @property {boolean} [checkBreak] - ブレイク系統を対象とするか
+ */
+
+/**
+ * 条件付きステータス固定値加算（パラディンハート等）
+ * @typedef {Object} GearConditionalIncrement
+ * @property {GearStatusKey} stat - 対象ステータス
+ * @property {number} value - 固定加算値
+ * @property {Race} targetRace - 対象系統
+ */
+
+/**
+ * 装備データ定義
+ * @typedef {Object} Gear
+ * @property {string} name - 装備名
+ * @property {string} id - 装備識別ID
+ * @property {number} weight - ウェイト
+ * @property {string[]} [noWeightMonsters] - ウェイト0対象モンスター名リスト
+ * @property {SubRace} [noWeightSubRace] - ウェイト0対象サブ系統
+ * @property {MonsterStatus} status - 固定ステータス上昇値
+ * @property {GearStatusMultiplier} [statusMultiplier] - ステータス倍率補正（LSと加算）
+ * @property {boolean} [alchemy] - 特定4系統（魔獣・ドラゴン・ゾンビ・物質）の素早さ+5%錬金
+ * @property {number} [healBoost] - 回復量倍率錬金
+ * @property {string} [skillAlchemy] - 特技ダメージアップ錬金の対象特技名
+ * @property {number} [skillAlchemyStrength] - 特技ダメージアップ錬金の加算値
+ * @property {number} [fireGearResistance] - メラ耐性ランク補正
+ * @property {number} [iceGearResistance] - ヒャド耐性ランク補正
+ * @property {number} [thunderGearResistance] - ギラ耐性ランク補正
+ * @property {number} [windGearResistance] - バギ耐性ランク補正
+ * @property {number} [ioGearResistance] - イオ耐性ランク補正
+ * @property {number} [lightGearResistance] - デイン耐性ランク補正
+ * @property {number} [darkGearResistance] - ドルマ耐性ランク補正
+ * @property {GearConditionalMultiplier[]} [conditionalMultipliers] - 条件付き倍率補正リスト
+ * @property {GearConditionalIncrement[]} [conditionalIncrements] - 条件付き固定値加算リスト
+ */
+
+/** @type {Gear[]} */
 const gear = [
-  {
-    name: "hoge",
-    id: "hoge",
-    weight: 5,
-    noWeightMonsters: ["地獄の帝王エスターク"],
-    noWeightSubRace: "サマー",
-    status: { HP: 0, MP: 0, atk: 60, def: 0, spd: 15, int: 0 },
-    statusMultiplier: { atk: 0.08, spd: -0.1 }, // lsと加算
-    initialBuffs: { isUnbreakable: { keepOnDeath: true } }, // 戦闘開始時 演出なし
-    turn1buffs: { dodgeBuff: { strength: 1 } }, // 演出あり
-    alchemy: true, // 特定4系統の場合5%増加
-    healBoost: 1.2, // 回復錬金
-    skillAlchemy: "必殺の双撃", // 双撃は追撃の後半部分にも無理やり反映
-    skillAlchemyStrength: 0.3, // 加算
-    iceGearResistance: 2,
-  },
   {
     name: "系統爪パニバリ",
     id: "familyNail",
     weight: 0,
     status: { HP: 0, MP: 0, atk: 0, def: 15, spd: 50, int: 0 },
-    initialBuffs: { isUnbreakable: { keepOnDeath: true, left: 3, isToukon: true, name: "とうこん" }, confusionBarrier: { duration: 3 }, mindBarrier: { duration: 3 } },
   },
   {
     name: "系統爪暗夜",
     id: "familyNailBeast",
     weight: 0,
     status: { HP: 0, MP: 0, atk: 0, def: 15, spd: 50, int: 0 },
-    initialBuffs: { isUnbreakable: { keepOnDeath: true, left: 3, isToukon: true, name: "とうこん" }, sleepBarrier: { duration: 3 }, mindBarrier: { duration: 3 } },
   },
   {
     name: "系統爪ザキ",
     id: "familyNailZaki",
     weight: 0,
     status: { HP: 0, MP: 0, atk: 0, def: 15, spd: 50, int: 0 },
-    initialBuffs: { isUnbreakable: { keepOnDeath: true, left: 3, isToukon: true, name: "とうこん" } },
   },
   {
     name: "系統爪光の洗礼",
     id: "familyNailRadiantWave",
     weight: 0,
     status: { HP: 0, MP: 0, atk: 0, def: 15, spd: 50, int: 0 },
-    initialBuffs: { isUnbreakable: { keepOnDeath: true, left: 3, isToukon: true, name: "とうこん" } },
   },
   {
     name: "系統爪会心完全ガード",
     id: "familyNailCriticalGuard",
     weight: 0,
     status: { HP: 0, MP: 0, atk: 0, def: 15, spd: 50, int: 0 },
-    initialBuffs: { isUnbreakable: { keepOnDeath: true, left: 3, isToukon: true, name: "とうこん" }, criticalGuard: { unDispellable: true, duration: 3 } },
   },
   {
     name: "系統爪超魔王錬金",
     id: "familyNailTyoma",
     weight: 0,
     status: { HP: 0, MP: 0, atk: 0, def: 15, spd: 50, int: 0 },
-    initialBuffs: { isUnbreakable: { keepOnDeath: true, left: 3, isToukon: true, name: "とうこん" } },
   },
   {
     name: "系統爪ザキ&防御力20%",
@@ -89,7 +128,6 @@ const gear = [
     id: "metalNail",
     weight: 5,
     status: { HP: 0, MP: 0, atk: 15, def: 0, spd: 56, int: 0 },
-    initialBuffs: { metalKiller: { keepOnDeath: true, strength: 1.5 } },
     alchemy: true,
   },
   {
@@ -133,7 +171,6 @@ const gear = [
     id: "hunkiNail",
     weight: 1,
     status: { HP: 0, MP: 0, atk: 0, def: 0, spd: 34, int: 0 },
-    turn1buffs: { powerCharge: { strength: 1.1 } },
     alchemy: true,
   },
   {
@@ -141,8 +178,6 @@ const gear = [
     id: "daikengou",
     weight: 20,
     status: { HP: 0, MP: 0, atk: 90, def: 30, spd: 0, int: 0 },
-    initialBuffs: { slashReflection: { unDispellable: true, strength: 1, durationPolicy: "roundLimited", duration: 3, isKanta: true } },
-    //"hoge.nameは かまえをといた！"
   },
   {
     name: "かがやく魔神剣", //+10 絶技8
@@ -168,27 +203,12 @@ const gear = [
     id: "tririon",
     weight: 5,
     status: { HP: 0, MP: 0, atk: 17, def: 0, spd: 30, int: 0 },
-    initialBuffs: { spdUp: { keepOnDeath: true, strength: 1 } },
   },
   {
     name: "ロトのつるぎ", //+10
     id: "rotoSword",
     weight: 5,
     status: { HP: 0, MP: 0, atk: 45, def: 0, spd: 20, int: 0 },
-    initialBuffs: {
-      autoRevive: {
-        keepOnDeath: true, // ロトの加護
-        unDispellable: true,
-        strength: 0.05,
-        iconSrc: "autoRevivedivineDispellable",
-        reviveBuffs: {
-          baiki: { strength: 1 },
-          defUp: { strength: 1 },
-          spdUp: { strength: 1 },
-          intUp: { strength: 1 },
-        },
-      },
-    },
   },
   {
     name: "勇者のつるぎ", //+10 会心5はない
@@ -196,7 +216,6 @@ const gear = [
     weight: 5,
     status: { HP: 0, MP: 0, atk: 45, def: 0, spd: 20, int: 0 },
     statusMultiplier: { atk: 0.08 },
-    initialBuffs: { lightBreak: { keepOnDeath: true, strength: 1, durationPolicy: "roundLimited", duration: 3, iconSrc: "lightBreakBoost" } },
   },
   {
     name: "キラーピアス", //+10
@@ -224,7 +243,6 @@ const gear = [
     noWeightMonsters: ["りゅうおう", "竜王"],
     status: { HP: 0, MP: 0, atk: 0, def: 0, spd: 0, int: 116 },
     statusMultiplier: { spd: -0.2 },
-    initialBuffs: { autoRevive: { strength: 1, keepOnDeath: true, unDispellable: true, iconSrc: "autoRevivedivineDispellable" } },
     skillAlchemy: "咆哮",
     skillAlchemyStrength: 0.25,
   },
@@ -234,7 +252,6 @@ const gear = [
     weight: 5,
     noWeightMonsters: ["りゅうおう", "竜王"],
     status: { HP: 0, MP: 0, atk: 0, def: 0, spd: 0, int: 116 },
-    initialBuffs: { autoRevive: { strength: 1, keepOnDeath: true, unDispellable: true, iconSrc: "autoRevivedivineDispellable" } },
     skillAlchemy: "咆哮",
     skillAlchemyStrength: 0.25,
     healBoost: 1.2,
@@ -326,7 +343,6 @@ const gear = [
     weight: 5,
     noWeightMonsters: ["氷炎の化身", "降臨しんりゅう", "狂える賢者ベヒーモス", "幻獣バハムート", "幻獣オーディン", "降臨オメガ"],
     status: { HP: 0, MP: 0, atk: 0, def: 105, spd: 0, int: 0 },
-    initialBuffs: { spellBarrier: { strength: 2 } },
   },
   {
     name: "聖王の大盾", //+10 デイン5軽減
@@ -392,14 +408,12 @@ const gear = [
     id: "flute",
     weight: 5,
     status: { HP: 0, MP: 0, atk: 30, def: 60, spd: 0, int: 0 },
-    turn1buffs: { dodgeBuff: { strength: 1 } },
   },
   {
     name: "天空の衣", //+10
     id: "heavenlyClothes",
     weight: 5,
     status: { HP: 0, MP: 0, atk: 0, def: 105, spd: 0, int: 0 },
-    turn1buffs: { danceEvasion: { unDispellable: true, duration: 1, durationPolicy: "roundLimited" } },
   },
   {
     name: "あぶない水着", //+10
@@ -434,7 +448,6 @@ const gear = [
     id: "hazamaClothes",
     weight: 10,
     status: { HP: 0, MP: 0, atk: 0, def: 95, spd: 0, int: 0 },
-    initialBuffs: { allElementalBreak: { strength: 1, keepOnDeath: true, iconSrc: "none" } },
   },
   {
     name: "ピエロの帽子", //+10
@@ -610,7 +623,259 @@ const gear = [
   },
 ];
 
+/** @type {Object.<string, Ability[]>} */
 const gearAbilities = {
+  familyNail: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          isUnbreakable: { keepOnDeath: true, left: 3, isToukon: true, name: "とうこん" },
+          confusionBarrier: { duration: 3 },
+          mindBarrier: { duration: 3 },
+        },
+      },
+    },
+  ],
+  familyNailBeast: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          isUnbreakable: { keepOnDeath: true, left: 3, isToukon: true, name: "とうこん" },
+          sleepBarrier: { duration: 3 },
+          mindBarrier: { duration: 3 },
+        },
+      },
+    },
+  ],
+  familyNailZaki: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: { isUnbreakable: { keepOnDeath: true, left: 3, isToukon: true, name: "とうこん" } },
+      },
+    },
+  ],
+  familyNailRadiantWave: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: { isUnbreakable: { keepOnDeath: true, left: 3, isToukon: true, name: "とうこん" } },
+      },
+    },
+    {
+      name: "光の洗礼",
+      timing: "support",
+      turnType: "even",
+      message: function () {
+        displayMessage("そうびの特性により", "光の洗礼 が発動！");
+      },
+      act: async function (skillUser) {
+        await executeRadiantWave(skillUser, false, true); // マソも解除
+      },
+    },
+  ],
+  familyNailCriticalGuard: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          isUnbreakable: { keepOnDeath: true, left: 3, isToukon: true, name: "とうこん" },
+          criticalGuard: { unDispellable: true, duration: 3 },
+        },
+      },
+    },
+  ],
+  familyNailTyoma: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: { isUnbreakable: { keepOnDeath: true, left: 3, isToukon: true, name: "とうこん" } },
+      },
+    },
+  ],
+  metalNail: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: { metalKiller: { keepOnDeath: true, strength: 1.5 } },
+      },
+    },
+  ],
+  daikengou: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: { slashReflection: { unDispellable: true, strength: 1, durationPolicy: "roundLimited", duration: 3, isKanta: true } }, // 解除:"monster.nameは かまえをといた！"
+      },
+    },
+  ],
+  tririon: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: { spdUp: { keepOnDeath: true, strength: 1 } },
+      },
+    },
+  ],
+  rotoSword: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: {
+          autoRevive: {
+            keepOnDeath: true,
+            unDispellable: true,
+            strength: 0.05,
+            iconSrc: "autoRevivedivineDispellable",
+            reviveBuffs: {
+              baiki: { strength: 1 },
+              defUp: { strength: 1 },
+              spdUp: { strength: 1 },
+              intUp: { strength: 1 },
+            },
+          },
+        },
+      },
+    },
+  ],
+  yuushaken: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: { lightBreak: { keepOnDeath: true, strength: 1, durationPolicy: "roundLimited", duration: 3, iconSrc: "lightBreakBoost" } },
+      },
+    },
+  ],
+  dragonCane: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: { autoRevive: { strength: 1, keepOnDeath: true, unDispellable: true, iconSrc: "autoRevivedivineDispellable" } },
+      },
+    },
+  ],
+  dragonCaneWithoutSpd: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: { autoRevive: { strength: 1, keepOnDeath: true, unDispellable: true, iconSrc: "autoRevivedivineDispellable" } },
+      },
+    },
+  ],
+  genjiShield: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: { spellBarrier: { strength: 2 } },
+      },
+    },
+  ],
+  hazamaClothes: [
+    {
+      timing: "initial",
+      grantBuff: {
+        targetScope: "self",
+        buffs: { allElementalBreak: { strength: 1, keepOnDeath: true, iconSrc: "none" } },
+      },
+    },
+  ],
+  hunkiNail: [
+    {
+      timing: "support",
+      turns: [1],
+      grantBuff: {
+        targetScope: "self",
+        buffs: { powerCharge: { strength: 1.1 } },
+      },
+    },
+  ],
+  flute: [
+    {
+      timing: "support",
+      turns: [1],
+      grantBuff: {
+        targetScope: "self",
+        buffs: { dodgeBuff: { strength: 1 } },
+      },
+    },
+  ],
+  heavenlyClothes: [
+    {
+      timing: "support",
+      turns: [1],
+      grantBuff: {
+        targetScope: "self",
+        buffs: { danceEvasion: { unDispellable: true, duration: 1, durationPolicy: "roundLimited" } },
+      },
+    },
+  ],
+  pharaohBracelet: [
+    {
+      name: "ファラオの腕輪",
+      timing: "initial",
+      unavailableIf: (skillUser) => !skillUser.race.includes("ゾンビ"),
+      act: async function (skillUser) {
+        skillUser.buffs.pharaohPower = { keepOnDeath: true };
+        grantAbility(skillUser, grantedAbilities.pharaohEvenTurnBuffs);
+      },
+    },
+  ],
+  pharaohBelt: [
+    {
+      name: "ファラオのベルト",
+      timing: "initial",
+      act: async function (skillUser) {
+        skillUser.buffs.pharaohPower = { keepOnDeath: true };
+        grantAbility(skillUser, grantedAbilities.pharaohEvenTurnBuffs);
+      },
+    },
+  ],
+  sandals: [
+    {
+      name: "りせいのサンダル",
+      timing: "support",
+      grantBuff: {
+        targetScope: "self",
+        buffs: { dodgeBuff: { strength: 1, probability: 0.05, noMissDisplay: true } },
+      },
+    },
+  ],
+  clubOrb: [
+    {
+      name: "クラブオーブ",
+      timing: "support",
+      grantBuff: {
+        targetScope: "self",
+        buffs: { martialBarrier: { strength: 1, probability: 0.25, noMissDisplay: true } },
+      },
+    },
+  ],
+  heartOrb: [
+    {
+      name: "ハートのオーブ",
+      timing: "support",
+      grantBuff: {
+        targetScope: "self",
+        buffs: { autoRevive: { keepOnDeath: true, strength: 0.5, probability: 0.1, noMissDisplay: true } },
+      },
+    },
+  ],
   waveNail: [
     {
       name: "プチ神のはどう",
@@ -645,50 +910,6 @@ const gearAbilities = {
       },
     },
   ],
-  pharaohBracelet: [
-    {
-      name: "ファラオの腕輪",
-      timing: "initial",
-      unavailableIf: (skillUser) => !skillUser.race.includes("ゾンビ"),
-      act: async function (skillUser) {
-        skillUser.buffs.pharaohPower = { keepOnDeath: true }; // 直接挿入
-        skillUser.attribute.additionalEvenTurnBuffs = {
-          ...skillUser.attribute.additionalEvenTurnBuffs,
-          baiki: { strength: 1 },
-          spdUp: { strength: 1 },
-          intUp: { strength: 1 },
-        };
-      },
-    },
-  ],
-  pharaohBelt: [
-    {
-      name: "ファラオのベルト",
-      timing: "initial",
-      act: async function (skillUser) {
-        skillUser.buffs.pharaohPower = { keepOnDeath: true }; // 直接挿入
-        skillUser.attribute.additionalEvenTurnBuffs = {
-          ...skillUser.attribute.additionalEvenTurnBuffs,
-          baiki: { strength: 1 },
-          spdUp: { strength: 1 },
-          intUp: { strength: 1 },
-        };
-      },
-    },
-  ],
-  familyNailRadiantWave: [
-    {
-      name: "光の洗礼",
-      timing: "support",
-      turnType: "even",
-      message: function () {
-        displayMessage("そうびの特性により", "光の洗礼 が発動！");
-      },
-      act: async function (skillUser) {
-        await executeRadiantWave(skillUser, false, true); // マソも解除
-      },
-    },
-  ],
   silverFeather: [
     {
       name: "シルバーフェザー",
@@ -699,33 +920,6 @@ const gearAbilities = {
       },
       act: async function (skillUser) {
         applyHeal(skillUser, 60, true);
-      },
-    },
-  ],
-  sandals: [
-    {
-      name: "りせいのサンダル",
-      timing: "initial",
-      act: async function (skillUser) {
-        skillUser.attribute.additionalPermanentBuffs.dodgeBuff = { strength: 1, probability: 0.05, noMissDisplay: true };
-      },
-    },
-  ],
-  clubOrb: [
-    {
-      name: "クラブオーブ",
-      timing: "initial",
-      act: async function (skillUser) {
-        skillUser.attribute.additionalPermanentBuffs.martialBarrier = { strength: 1, probability: 0.25, noMissDisplay: true };
-      },
-    },
-  ],
-  heartOrb: [
-    {
-      name: "ハートのオーブ",
-      timing: "initial",
-      act: async function (skillUser) {
-        skillUser.attribute.additionalPermanentBuffs.autoRevive = { keepOnDeath: true, strength: 0.5, probability: 0.1, noMissDisplay: true };
       },
     },
   ],
