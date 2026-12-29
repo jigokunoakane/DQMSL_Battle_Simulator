@@ -2233,6 +2233,15 @@ const monsters = [
   },
 ];
 
+const monsterMap = new Map(monsters.map((m) => [m.id, m]));
+
+/**
+ * @param {string} monsterId
+ */
+function findMonsterById(monsterId) {
+  return monsterMap.get(monsterId);
+}
+
 /**
  * 特性の発動タイミング
  * @typedef {(
@@ -6926,10 +6935,7 @@ const monsterAbilities = {
       isOneTimeUse: true,
       act: async function (skillUser) {
         for (const tempTarget of skillUser.enemies) {
-          let skillTarget = tempTarget;
-          if (skillTarget.flags.hasSubstitute) {
-            skillTarget = parties.flat().find((monster) => monster.monsterId === skillTarget.flags.hasSubstitute.targetMonsterId);
-          }
+          const skillTarget = getSubstituteTarget(tempTarget);
           const poisonBuff = hasEnoughMonstersOfType(skillUser.allies, "ゾンビ", 5) ? { poisoned: { unDispellableByRadiantWave: true } } : { poisoned: {} };
           applyBuff(skillTarget, poisonBuff, skillUser);
         }
@@ -7321,7 +7327,7 @@ const grantedAbilities = {
     },
     unavailableIf: (skillUser) => !skillUser.flags.buffKeysOnDeath.includes("boogieCurseSubstituting"),
     act: async function (skillUser) {
-      const aliveAllies = skillUser.allies.filter((monster) => !monster.flags.isDead && !monster.flags.isZombie && monster.monsterId !== skillUser.monsterId);
+      const aliveAllies = skillUser.allies.filter((monster) => !monster.flags.isDead && !monster.flags.isZombie && monster !== skillUser);
       if (aliveAllies.length > 0) {
         const randomTarget = aliveAllies[Math.floor(Math.random() * aliveAllies.length)];
         await sleep(130);

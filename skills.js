@@ -2056,7 +2056,7 @@ const skill = [
     targetTeam: "ally",
     MPcost: 60,
     act: function (skillUser, skillTarget) {
-      if (skillTarget.monsterId !== skillUser.monsterId) {
+      if (skillTarget !== skillUser) {
         applyDamage(skillTarget, 60, 1, true, false, false, false, null);
       }
     },
@@ -2084,7 +2084,7 @@ const skill = [
     targetTeam: "ally",
     MPcost: 50,
     act: function (skillUser, skillTarget) {
-      if (skillTarget.monsterId !== skillUser.monsterId) {
+      if (skillTarget !== skillUser) {
         applyDamage(skillTarget, 50, 1, true, false, false, false, null);
       }
     },
@@ -5090,7 +5090,7 @@ const skill = [
     order: "preemptive",
     preemptiveGroup: 1,
     act: function (skillUser, skillTarget) {
-      if (skillUser.monsterId !== skillTarget.monsterId) {
+      if (skillTarget !== skillUser) {
         applyBuff(skillTarget, { powerCharge: { strength: 1.5 }, manaBoost: { strength: 1.5 }, dotDamage: { ratio: 0.33, isTabooAwakening: true } });
       }
     },

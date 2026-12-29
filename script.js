@@ -2,58 +2,22 @@
 // MARK: グローバル状態・定数・環境設定
 // ==========================================
 
-const allParties = Array.from({ length: 10 }, () => Array.from({ length: 5 }, () => ({})));
-const parties = [];
+const PARTY_COUNT = 10;
+const PARTIES_PER_PLAYER = PARTY_COUNT / 2;
+const PARTY_SIZE = 5;
+const SKILL_SLOT_COUNT = 4;
+const DEFAULT_SEED_LIMIT = 120;
+const DEFAULT_AI_TYPE = "ガンガンいこうぜ";
 
-let selectingPartyNum = 0;
-let playerASelectedPartyNumber = 0;
-let playerBSelectedPartyNumber = 5;
-let selectingParty = allParties[0];
-let currentPlayer = "A";
-// モンスター・装備選択時、選択中のmonster番号を記録する変数
-let selectingMonsterNum = 0;
-let selectingGearNum = 0;
-// 主に操作対象となるmonster selectingParty[currentTab]
-let currentTab = 0;
-
-// コマンド選択
-let currentMonsterIndex = 0;
-let currentTeamIndex = 0;
-
-// プリセットコマンドを記録
-const presetCommands = [];
-
-// 戦闘中に使用
-let gameRule = [];
-let fieldState = {};
-let turnOrder = [];
-// 死亡時発動能力のキュー
-let deathActionQueue = [];
-// processDeathActionの実行中かどうかを示すフラグ
-let isProcessingDeathAction = false;
-
-const imageCache = {};
-// 各モンスターのバフ表示を管理するオブジェクト
-let buffDisplayTimers = {};
-// あとはmonster dataとskill dataと装備data および各種特性関数
-
-// アクティブなsleep関数のresolve関数を格納する配列
-let sleepResolvers = [];
-let isSkipMode = false;
-// sleep関数にかける倍率
-let waitMultiplier = 1;
-
-// preloadしたかどうかのフラグ
-let hasPreloadedImages = false;
-
-let YTplayer;
-// iframe要素への参照を保持
-let iframe;
-
-// マスタデータ
 const STAT_KEYS = ["HP", "MP", "atk", "def", "spd", "int"];
 const SEED_KEYS = ["atk", "def", "spd", "int"];
-const ALL_ELEMENTS = ["fire", "ice", "thunder", "wind", "io", "light", "dark"];
+const SEED_TABLES = {
+  atkMain: [4, 0, 10, 0, 10, 0, 10, 0, 6, 0, 6, 0, 6, 0, 4, 0, 2, 0, 2, 0],
+  atkHP: [0, 4, 0, 4, 0, 4, 0, 3, 0, 3, 0, 2, 0, 2, 0, 2, 0, 1, 0, 1],
+  defMain: [8, 0, 20, 0, 20, 0, 20, 0, 12, 0, 12, 0, 12, 0, 8, 0, 4, 0, 4, 0],
+  defHP: [0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 2],
+  defMP: [0, 4, 0, 0, 0, 4, 0, 0, 0, 3, 0, 0, 0, 3, 0, 0, 0, 2, 0, 0],
+};
 
 const ELEMENTS = [
   { id: "fire", name: "メラ" },
@@ -64,6 +28,94 @@ const ELEMENTS = [
   { id: "light", name: "デイン" },
   { id: "dark", name: "ドルマ" },
 ];
+const ALL_ELEMENTS = ELEMENTS.map((element) => element.id);
+const ELEMENT_NAMES = Object.fromEntries(ELEMENTS.map(({ id, name }) => [id, name]));
+
+const FAMILY_SKILLS = {
+  ドラゴン: ["テンペストブレス", "ほとばしる暗闇", "竜の呪文見切り"],
+  ゾンビ: ["ヴェレマータ", "防壁反転"],
+  悪魔: ["イオナルーン", "冷酷な氷撃"],
+  スライム: ["アイアンゲイザー", "ふしぎなとばり"],
+  魔獣: ["ラピッドショット", "聖なる息吹"],
+  自然: ["やすらぎの光", "天光の裁き"],
+  物質: ["れっぱの息吹", "氷撃波", "リベンジアーツ"],
+};
+
+const FAMILY_SKILLS_RANK_S = {
+  ゾンビ: ["ポイズンバースト", "ザラキーマ"],
+  悪魔: ["ギラマータ"],
+  魔獣: ["一刀両断"],
+  物質: ["プロト・スターフレア", "ピオラ"],
+};
+
+const SUPER_SKILLS = [
+  "メゾラゴン",
+  "メラゾロス",
+  "バギラ",
+  "昇天斬り",
+  "おぞましいおたけび",
+  "天の裁き",
+  "ダイヤモンドダスト",
+  "スパークふんしゃ",
+  "体技封じの息",
+  "キャンセルステップ",
+  "体砕きの斬舞",
+  "ミラクルムーン",
+  "ダメージバリア",
+  "防刃の守り",
+  "精霊の守り・強",
+  "タップダンス",
+  "マインドバリア",
+  "メラシールド",
+  "ピオリム",
+  "バイシオン",
+  "バイキルト",
+  "インテラ",
+  "スクルト",
+  "マジックバリア",
+  "フバーハ",
+  "ベホマラー",
+  "ベホマ",
+  "ザオリク",
+  "ザオラル",
+  "リザオラル",
+  "光のはどう",
+  "斬撃よそく",
+  "体技よそく",
+  "踊りよそく",
+  "マホカンタ",
+  "おいかぜ",
+  "イオナズン",
+  "ジゴデイン",
+  "サイコキャノン",
+  "パンプキンタイフーン",
+  "しゃくねつ",
+  "ボイドブレス",
+  "パニッシュメント",
+  "ジゴスパーク",
+  "スパークショット",
+  "聖魔拳",
+  "聖魔斬",
+  "閃光斬",
+  "ギガブレイク",
+  "炸裂斬",
+  "獄炎斬り",
+  "氷獄斬り",
+  "轟雷斬り",
+  "暴風斬り",
+  "爆砕斬り",
+  "極光斬り",
+  "暗獄斬り",
+];
+
+const COLLAB_SKILLS = {
+  DQMAS: ["竜の眼光", "カオスストーム", "ゆうきの旋風", "ほうしの嵐", "息よそく", "クラスマダンテ", "がんせきおとし", "ステテコダンス", "ベホイマ", "封印の光"],
+  ダイの大冒険: ["息よそく", "ミナカトール", "いやしの光", "黒くかがやく闇", "一刀両断", "ギラマータ", "イオマータ", "バギマータ", "極大消滅呪文", "ボイドブレス"],
+  FFBE: ["メテオ", "アレイズ", "レイズ", "カウンター", "エスナガ", "プリズムヴェール", "ヘイスト", "雷電波", "ブラスター", "ホーリー", "フレア"],
+};
+
+const NO_FAMILY_SKILL_MONSTERS = ["ルバンカ", "タイプG"];
+const NO_SUPER_OPT_MONSTERS = ["タイプG"];
 
 const ABNORMALITY_MESSAGES = {
   stoned: "鉄のようになり みがまえている！",
@@ -76,13 +128,12 @@ const ABNORMALITY_MESSAGES = {
   boogieCurseSubstituting: "動きを ふうじられている！",
 };
 
-const abnormalityBuffNameList = {
+const ABNORMALITY_BUFF_NAMES = {
   // powerChargeなど
   // damageLimit: `被ダメージ上限値${buffData.strength}`
   // statusLock: "状態変化を封じる",
   // familybuff
   // dodgeBuff
-
   spellSeal: "呪文封じ",
   breathSeal: "息封じ",
   slashSeal: "斬撃封じ",
@@ -106,12 +157,10 @@ const abnormalityBuffNameList = {
   murakumo: "息被ダメージ上昇",
   manaReduction: "呪文ダメージ50%減少", // 浸食 闇討ち 宵 深淵の儀式
   powerWeaken: "攻撃ダメージ50%減少", // 浸食 邪悪な灯火
-
   autoRevive: "自動復活",
   sacredBarrier: "状態異常無効",
   confusionBarrier: "混乱無効",
   mindBarrier: "行動停止無効",
-
   spellEvasion: "呪文無効",
   slashEvasion: "斬撃無効",
   martialEvasion: "体技無効",
@@ -129,6 +178,48 @@ const abnormalityBuffNameList = {
   continuousMPHealing: "MP継続回復",
 };
 
+const allParties = Array.from({ length: PARTY_COUNT }, () => Array.from({ length: PARTY_SIZE }, () => ({})));
+
+// --- 編成画面の一時状態 ---
+let selectingPartyNum = 0;
+let playerASelectedPartyNumber = 0;
+let playerBSelectedPartyNumber = PARTIES_PER_PLAYER;
+let selectingParty = allParties[0];
+let currentPlayer = "A";
+// モンスター・装備選択時、選択中のmonster番号を記録
+let selectingMonsterNum = 0;
+let selectingGearNum = 0;
+let currentTab = 0;
+
+// --- 戦闘画面の一時状態 ---
+const parties = [];
+let currentMonsterIndex = 0;
+let currentTeamIndex = 0;
+const presetCommands = [];
+let gameRule = [];
+let fieldState = {};
+let turnOrder = [];
+let deathActionQueue = [];
+let isProcessingDeathAction = false;
+
+const imageCache = {};
+// 各モンスターのバフ表示を管理するオブジェクト
+const buffDisplayTimers = new Map();
+// あとはmonster dataとskill dataと装備data および各種特性関数
+
+// アクティブなsleep関数のresolve関数を格納する配列
+let sleepResolvers = [];
+let isSkipMode = false;
+// sleep関数にかける倍率
+let waitMultiplier = 1;
+
+// preloadしたかどうかのフラグ
+let hasPreloadedImages = false;
+
+let YTplayer;
+// iframe要素への参照を保持
+let iframe;
+
 const gameRuleData = [
   {
     name: "毎ターン特技シャッフル",
@@ -139,7 +230,7 @@ const gameRuleData = [
           const availableSkills = getAvailableSkillsForOthers();
           const selectedSkills = new Set(); // 重複を許さない集合
           // 4つ選ばれるまで繰り返す
-          while (selectedSkills.size < 4) {
+          while (selectedSkills.size < SKILL_SLOT_COUNT) {
             const randomIndex = Math.floor(Math.random() * availableSkills.length);
             selectedSkills.add(availableSkills[randomIndex].name);
           }
@@ -541,6 +632,17 @@ function getNormalAttackName(skillUser) {
   return NormalAttackName;
 }
 
+function getCooperationMultiplier(count) {
+  if (!count || count < 1) return 1;
+  return {
+    1: 1,
+    2: 1.2,
+    3: 1.3,
+    4: 1.4,
+    5: 1.5,
+  }[Math.min(count, 5)];
+}
+
 // isDeadもZombieも持たないランダムな味方を返す
 function getRandomLivingPartyMember(skillUser) {
   const livingMembers = skillUser.allies.filter((member) => !member.flags.isDead && !member.flags.isZombie);
@@ -619,7 +721,7 @@ function switchParty() {
   switchTab(0);
 
   // selectingPartyの中身からアイコンを展開
-  for (let i = 0; i <= 4; i++) {
+  for (let i = 0; i < PARTY_SIZE; i++) {
     updatePartyIcon(i);
   }
 }
@@ -670,7 +772,6 @@ document.querySelectorAll(".eachTab").forEach((button, index) => {
   });
 });
 
-// global: currentTabを使用
 function switchTab(tabNumber) {
   // 性能詳細の表示初期化
   document.getElementById("monsterDescriptionButton").style.display = "none";
@@ -693,7 +794,7 @@ function switchTab(tabNumber) {
     addTabClass(tabNumber);
     // 各種表示reset
     // skill表示を空に
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < SKILL_SLOT_COUNT; i++) {
       document.getElementById(`skill${i}`).value = "";
     }
     document.querySelectorAll(".skillEnabledCheckBox").forEach((checkbox) => {
@@ -711,7 +812,7 @@ function switchTab(tabNumber) {
     });
     // 素早さ予測値reset
     document.getElementById("predictedSpeed").textContent = "";
-    document.getElementById("changeDefaultAiType").value = "ガンガンいこうぜ";
+    document.getElementById("changeDefaultAiType").value = DEFAULT_AI_TYPE;
     // ウェイトresetは関数 空ではないpartyでswitchTab(0)した場合に0表示にならないよう
     calculateWeight();
     // 装備増分表示reset adjustStatusAndSkillDisplayを実行しない分ここで
@@ -756,15 +857,15 @@ document.getElementById("selectMonsterOverlay").addEventListener("click", functi
 document.querySelectorAll(".monsterListIcon").forEach((img) => {
   img.addEventListener("click", () => {
     const imgSrc = img.getAttribute("src");
-    const selectedMonsterName = imgSrc.replace("images/icons/", "").replace(".jpeg", "");
-    selectMonster(selectedMonsterName);
+    const selectedMonsterId = imgSrc.replace("images/icons/", "").replace(".jpeg", "");
+    selectMonster(selectedMonsterId);
   });
 });
 
 // ポップアップ内各画像クリックで、そのモンスターを代入してウィンドウを閉じる
-function selectMonster(monsterName) {
+function selectMonster(monsterId) {
   // 選択中partyの該当monsterに引数monsterNameとidが等しいmonsterのデータの配列を丸ごと代入
-  selectingParty[selectingMonsterNum] = structuredClone(monsters.find((monster) => monster.id === monsterName));
+  selectingParty[selectingMonsterNum] = structuredClone(findMonsterById(monsterId));
   // 新規生成したselectingMonster内に、initialからdefaultを作成、以下defaultを操作する
   selectingParty[selectingMonsterNum].defaultSkill = [...selectingParty[selectingMonsterNum].initialSkill];
   // disabledSkillsByPlayer配列を生成
@@ -818,13 +919,13 @@ document.getElementById("selectGearOverlay").addEventListener("click", function 
 document.querySelectorAll(".gearList").forEach((img) => {
   img.addEventListener("click", () => {
     const imgSrc = img.getAttribute("src");
-    const selectedGearName = imgSrc.replace("images/gear/", "").replace(".jpeg", "");
-    selectGear(selectedGearName);
+    const selectedGearId = imgSrc.replace("images/gear/", "").replace(".jpeg", "");
+    selectGear(selectedGearId);
   });
 });
 
 // ポップアップ内各画像クリックで、その装備を代入してウィンドウを閉じる
-function selectGear(gearName, newSelectingGearNum = null) {
+function selectGear(gearId, newSelectingGearNum = null) {
   // 引数存在時は更新
   if (newSelectingGearNum !== null) {
     selectingGearNum = newSelectingGearNum;
@@ -832,7 +933,7 @@ function selectGear(gearName, newSelectingGearNum = null) {
   // 表示値計算などはcurrentTabを元に情報を取得するため、タブ遷移しておく
   switchTab(selectingGearNum);
   // 選択中partyの該当monsterの装備を変更
-  const foundGear = gear.find((gear) => gear.id === gearName);
+  const foundGear = findGearById(gearId);
   selectingParty[selectingGearNum].gear = { ...foundGear };
   // 表示更新
   updatePartyIcon(selectingGearNum);
@@ -872,108 +973,25 @@ function adjustStatusAndSkillDisplay() {
   });
   displayGearIncrement();
   changeSeedSelect();
-  document.getElementById("changeDefaultAiType").value = selectingParty[currentTab].defaultAiType || "ガンガンいこうぜ";
+  document.getElementById("changeDefaultAiType").value = selectingParty[currentTab].defaultAiType || DEFAULT_AI_TYPE;
 }
 
 function addSkillOptions() {
   const monster = selectingParty[currentTab];
   const initialSkills = monster.initialSkill;
   const anotherSkills = monster.anotherSkills;
-  const familySkills = {
-    ドラゴン: ["テンペストブレス", "ほとばしる暗闇", "竜の呪文見切り"],
-    ゾンビ: ["ヴェレマータ", "防壁反転"],
-    悪魔: ["イオナルーン", "冷酷な氷撃"],
-    スライム: ["アイアンゲイザー", "ふしぎなとばり"],
-    魔獣: ["ラピッドショット", "聖なる息吹"],
-    自然: ["やすらぎの光", "天光の裁き"],
-    物質: ["れっぱの息吹", "氷撃波", "リベンジアーツ"],
-  }[monster.race[0]];
-  const familySkillsAvailableForRankS = {
-    // ドラゴン: [],
-    ゾンビ: ["ポイズンバースト", "ザラキーマ"],
-    悪魔: ["ギラマータ"],
-    // スライム: [],
-    魔獣: ["一刀両断"],
-    // 自然: [],
-    物質: ["プロト・スターフレア", "ピオラ"],
-  }[monster.race[0]];
-  const superSkills = [
-    "メゾラゴン",
-    "メラゾロス",
-    "バギラ",
-    "昇天斬り",
-    "おぞましいおたけび",
-    "天の裁き",
-    "ダイヤモンドダスト",
-    "スパークふんしゃ",
-    "体技封じの息",
-    "キャンセルステップ",
-    "体砕きの斬舞",
-    "ミラクルムーン",
-    "ダメージバリア",
-    "防刃の守り",
-    "精霊の守り・強",
-    "タップダンス",
-    "マインドバリア",
-    "メラシールド",
-    "ピオリム",
-    "バイシオン",
-    "バイキルト",
-    "インテラ",
-    "スクルト",
-    "マジックバリア",
-    "フバーハ",
-    "ベホマラー",
-    "ベホマ",
-    "ザオリク",
-    "ザオラル",
-    "リザオラル",
-    "光のはどう",
-    "斬撃よそく",
-    "体技よそく",
-    "踊りよそく",
-    "マホカンタ",
-    "おいかぜ",
-    "イオナズン",
-    "ジゴデイン",
-    "サイコキャノン",
-    "パンプキンタイフーン",
-    "しゃくねつ",
-    "ボイドブレス",
-    "パニッシュメント",
-    "ジゴスパーク",
-    "スパークショット",
-    "聖魔拳",
-    "聖魔斬",
-    "閃光斬",
-    "ギガブレイク",
-    "炸裂斬",
-    "獄炎斬り",
-    "氷獄斬り",
-    "轟雷斬り",
-    "暴風斬り",
-    "爆砕斬り",
-    "極光斬り",
-    "暗獄斬り",
-  ];
+  const familySkills = FAMILY_SKILLS[monster.race[0]];
+  const familySkillsAvailableForRankS = FAMILY_SKILLS_RANK_S[monster.race[0]];
 
   let targetCollabSkills = null;
   if (!monster.race.includes("超魔王") && !monster.race.includes("超伝説")) {
-    if (monster.subRace.includes("DQMAS")) {
-      const hosigoronSkills = ["竜の眼光", "カオスストーム", "ゆうきの旋風", "ほうしの嵐", "息よそく", "クラスマダンテ", "がんせきおとし", "ステテコダンス", "ベホイマ", "封印の光"];
-      targetCollabSkills = hosigoronSkills;
-    }
-    if (monster.subRace.includes("ダイの大冒険")) {
-      const daikoraSkills = ["息よそく", "ミナカトール", "いやしの光", "黒くかがやく闇", "一刀両断", "ギラマータ", "イオマータ", "バギマータ", "極大消滅呪文", "ボイドブレス"];
-      targetCollabSkills = daikoraSkills;
-    }
-    if (monster.subRace.includes("FFBE")) {
-      const FFBESkills = ["メテオ", "アレイズ", "レイズ", "カウンター", "エスナガ", "プリズムヴェール", "ヘイスト", "雷電波", "ブラスター", "ホーリー", "フレア"];
-      targetCollabSkills = FFBESkills;
+    const matchedSubRace = Object.keys(COLLAB_SKILLS).find((subRace) => monster.subRace.includes(subRace));
+    if (matchedSubRace) {
+      targetCollabSkills = COLLAB_SKILLS[matchedSubRace];
     }
   }
 
-  for (let j = 0; j < 4; j++) {
+  for (let j = 0; j < SKILL_SLOT_COUNT; j++) {
     const selectElement = document.getElementById(`skill${j}`);
     selectElement.innerHTML = "";
 
@@ -1008,12 +1026,10 @@ function addSkillOptions() {
       selectElement.appendChild(anotherOptGroup);
     }
 
-    // 系統特技を追加 (狭間を除く)
-    const noFamilySkillMonsters = ["ルバンカ", "タイプG"];
     if (
       monster.race.length < 2 &&
       ((monster.rank === 10 && familySkills) || familySkillsAvailableForRankS) &&
-      !noFamilySkillMonsters.includes(monster.name) &&
+      !NO_FAMILY_SKILL_MONSTERS.includes(monster.name) &&
       !monster.subRace.includes("魔童子") &&
       !monster.subRace.includes("FFBE")
     ) {
@@ -1052,9 +1068,8 @@ function addSkillOptions() {
     }
 
     // 超マス特技を追加
-    const noSuperOptMonsters = ["タイプG"];
     if (
-      !noSuperOptMonsters.includes(monster.name) &&
+      !NO_SUPER_OPT_MONSTERS.includes(monster.name) &&
       !monster.race.includes("超魔王") &&
       !monster.race.includes("超伝説") &&
       !monster.subRace.includes("魔童子") &&
@@ -1063,7 +1078,7 @@ function addSkillOptions() {
     ) {
       const superOptGroup = document.createElement("optgroup");
       superOptGroup.label = "超マス特技";
-      for (const skill of superSkills) {
+      for (const skill of SUPER_SKILLS) {
         const option = document.createElement("option");
         option.value = skill;
         option.text = skill;
@@ -1095,7 +1110,7 @@ function addSkillOptions() {
 }
 
 function adjustCheckBox() {
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < SKILL_SLOT_COUNT; i++) {
     const targetSkillName = selectingParty[currentTab].defaultSkill[i];
     // タブ遷移や初期選択で挿入されたそれぞれのskillに応じてcheckBoxを変更
     if (isSkillUnavailableForAI(targetSkillName)) {
@@ -1116,7 +1131,7 @@ function adjustCheckBox() {
 }
 
 // skill select変更
-for (let i = 0; i < 4; i++) {
+for (let i = 0; i < SKILL_SLOT_COUNT; i++) {
   document.getElementById(`skill${i}`).addEventListener("change", function (event) {
     const skillIndex = parseInt(event.target.id.replace("skill", ""), 10);
     const newSkillName = event.target.value;
@@ -1141,7 +1156,7 @@ function changeDefaultSkill(monster, skillIndex, newSkillName) {
 }
 
 // skillEnabled0 から skillEnabled3 までの checkbox の変更イベントリスナーを設定
-for (let i = 0; i < 4; i++) {
+for (let i = 0; i < SKILL_SLOT_COUNT; i++) {
   const checkbox = document.getElementById(`skillEnabled${i}`);
   checkbox.addEventListener("change", function (event) {
     const skillIndex = parseInt(event.target.id.replace("skillEnabled", ""), 10);
@@ -1182,7 +1197,7 @@ function changeSeedSelect() {
   seedIncrementCalc();
 
   // 上限120を超えて種を振れないよう無効化
-  const seedLimit = monster.seedLimit || 120;
+  const seedLimit = monster.seedLimit || DEFAULT_SEED_LIMIT;
   const remainingSelectSeedSum = seedLimit - totalSeed;
 
   document.querySelectorAll(".selectSeed").forEach(function (element) {
@@ -1202,45 +1217,36 @@ document.querySelectorAll(".selectSeed").forEach((select) => {
   select.addEventListener("change", changeSeedSelect);
 });
 
-// 種の増分を計算し、selectingParty[currentTab].seedIncrementに格納、表示を更新する
-function seedIncrementCalc() {
-  function seedCalc(limit, targetArray) {
-    let sum = 0;
-    for (let i = 0; i < limit; i++) {
-      sum += targetArray[i];
-    }
-    return sum;
-  }
-
-  const atkSeedArrayAtk = [4, 0, 10, 0, 10, 0, 10, 0, 6, 0, 6, 0, 6, 0, 4, 0, 2, 0, 2, 0];
-  const atkSeedArrayHP = [0, 4, 0, 4, 0, 4, 0, 3, 0, 3, 0, 2, 0, 2, 0, 2, 0, 1, 0, 1];
-  const defSeedArrayDef = [8, 0, 20, 0, 20, 0, 20, 0, 12, 0, 12, 0, 12, 0, 8, 0, 4, 0, 4, 0];
-  const defSeedArrayHP = [0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 2];
-  const defSeedArrayMP = [0, 4, 0, 0, 0, 4, 0, 0, 0, 3, 0, 0, 0, 3, 0, 0, 0, 2, 0, 0];
-
-  const seed = selectingParty[currentTab].seed;
+// 種の増分を計算
+function calcSeedIncrement(seed) {
+  const sum = (limit, arr) => {
+    let total = 0;
+    for (let i = 0; i < limit; i++) total += arr[i];
+    return total;
+  };
   const limits = {
     atk: seed.atk / 5,
     def: seed.def / 5,
     spd: seed.spd / 5,
     int: seed.int / 5,
   };
-
-  // 各増分をまとめて格納
-  selectingParty[currentTab].seedIncrement = {
-    HP: seedCalc(limits.atk, atkSeedArrayHP) + seedCalc(limits.def, defSeedArrayHP) + seedCalc(limits.spd, defSeedArrayMP),
-    MP: seedCalc(limits.def, defSeedArrayMP) + seedCalc(limits.spd, defSeedArrayHP) + seedCalc(limits.int, atkSeedArrayHP),
-    atk: seedCalc(limits.atk, atkSeedArrayAtk),
-    def: seedCalc(limits.def, defSeedArrayDef),
-    spd: seedCalc(limits.spd, atkSeedArrayAtk),
-    int: seedCalc(limits.int, defSeedArrayDef),
+  return {
+    HP: sum(limits.atk, SEED_TABLES.atkHP) + sum(limits.def, SEED_TABLES.defHP) + sum(limits.spd, SEED_TABLES.defMP),
+    MP: sum(limits.def, SEED_TABLES.defMP) + sum(limits.spd, SEED_TABLES.defHP) + sum(limits.int, SEED_TABLES.atkHP),
+    atk: sum(limits.atk, SEED_TABLES.atkMain),
+    def: sum(limits.def, SEED_TABLES.defMain),
+    spd: sum(limits.spd, SEED_TABLES.atkMain),
+    int: sum(limits.int, SEED_TABLES.defMain),
   };
+}
 
-  // 増分表示（既存のループ処理）
+// selectingParty[currentTab].seedIncrementに格納、表示を更新する
+function seedIncrementCalc() {
+  const monster = selectingParty[currentTab];
+  monster.seedIncrement = calcSeedIncrement(monster.seed);
   STAT_KEYS.forEach((key) => {
-    document.getElementById(`statusInfoSeedIncrement${key}`).textContent = `(+${selectingParty[currentTab].seedIncrement[key]})`;
+    document.getElementById(`statusInfoSeedIncrement${key}`).textContent = `(+${monster.seedIncrement[key]})`;
   });
-
   calcAndAdjustDisplayStatus();
 }
 
@@ -1316,7 +1322,7 @@ document.getElementById("randomParty").addEventListener("click", function () {
       .slice(0, count)
       .map((m) => m.id);
   }
-  selectAllPartyMembers(getRandomUniqueMonsterIds(5));
+  selectAllPartyMembers(getRandomUniqueMonsterIds(PARTY_SIZE));
 });
 
 // 装備変更がある場合はswitchTab(0);
@@ -1416,7 +1422,7 @@ document.getElementById("decideParty").addEventListener("click", function () {
     document.getElementById("playerAorB").textContent = "player B";
 
     // パーティ6〜10（value: 5〜9, ラベル: パーティ1〜5）を生成
-    updatePartySelectOptions(switchPartyElement, 6, 10, 5);
+    updatePartySelectOptions(switchPartyElement, PARTIES_PER_PLAYER + 1, PARTY_COUNT, PARTIES_PER_PLAYER);
     switchPartyElement.value = playerBSelectedPartyNumber;
     switchParty();
     preloadBuffImages();
@@ -1426,7 +1432,7 @@ document.getElementById("decideParty").addEventListener("click", function () {
     document.getElementById("playerAorB").textContent = "player A";
 
     // パーティ1〜5（value: 0〜4, ラベル: パーティ1〜5）を生成
-    updatePartySelectOptions(switchPartyElement, 1, 5, 0);
+    updatePartySelectOptions(switchPartyElement, 1, PARTIES_PER_PLAYER, 0);
     switchPartyElement.value = playerASelectedPartyNumber;
     switchParty();
 
@@ -1887,7 +1893,7 @@ function selectCommand(selectedSkillNum) {
 
 function selectSkillTargetToggler(targetTeamNum, selectedSkillTargetType, selectedSkillTargetTeam, selectedSkill) {
   // target選択、敵画像か味方画像か 通常攻撃かsingle, randomで起動
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < PARTY_SIZE; i++) {
     const targetMonsterElement = document.getElementById(`selectSkillTarget${i}`);
     const targetMonsterWrapper = targetMonsterElement.parentNode; // wrapper要素を取得
     const targetMonster = parties[targetTeamNum][i];
@@ -2063,7 +2069,7 @@ document.getElementById("commandSelectSkillBtn").addEventListener("click", funct
   disableCommandBtn(true);
   const skillUser = parties[currentTeamIndex][currentMonsterIndex];
 
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < SKILL_SLOT_COUNT; i++) {
     const selectSkillBtn = document.getElementById(`selectSkillBtn${i}`);
     const skillName = skillUser.skill[i];
     const skillInfo = findSkillByName(skillName);
@@ -2246,7 +2252,7 @@ document.getElementById("howToCommandEnemyBtnImprovedAI").addEventListener("clic
 // MARK: プリセットコマンド
 // ==========================================
 
-// global: presetCommands = []を使用 1ラウンド目のコマンド決定時に自動更新
+// 1ラウンド目のコマンド決定時に自動更新
 function recordPresetCommands() {
   presetCommands.length = 0;
   for (const party of parties) {
@@ -2696,7 +2702,7 @@ function resolveGrantTargets(caster, grantConfig, args = []) {
     case "randomAlly":
     case "randomEnemy": {
       const source = targetScope === "randomAlly" ? caster.allies : caster.enemies;
-      const candidates = source.filter((m) => !m.flags?.isDead && !m.flags?.isZombie && (!excludeSelf || m.monsterId !== caster.monsterId));
+      const candidates = source.filter((m) => !m.flags?.isDead && !m.flags?.isZombie && (!excludeSelf || m !== caster));
       if (candidates.length === 0) return [];
       const resolvedCount = typeof rawRandomCount === "function" ? rawRandomCount(caster, ...args) : (rawRandomCount ?? 1);
       const count = Math.max(0, resolvedCount);
@@ -2707,7 +2713,7 @@ function resolveGrantTargets(caster, grantConfig, args = []) {
   }
 
   if (excludeSelf) {
-    targets = targets.filter((m) => m.monsterId !== caster.monsterId);
+    targets = targets.filter((m) => m !== caster);
   }
   return targets;
 }
@@ -2942,6 +2948,11 @@ async function prepareBattle() {
   fieldState = { turnNum: 0, deathCount: { 0: 0, 1: 0 }, completeDeathCount: { 0: 0, 1: 0 } };
   currentTeamIndex = 0;
   currentMonsterIndex = 0;
+  turnOrder = [];
+  deathActionQueue = [];
+  isProcessingDeathAction = false;
+  buffDisplayTimers.forEach((timerId) => clearTimeout(timerId));
+  buffDisplayTimers.clear();
 
   // 初期生成
   for (let i = 0; i < parties.length; i++) {
@@ -2986,7 +2997,7 @@ async function prepareBattle() {
 
       // 各要素のIDを作成
       monster.index = j;
-      monster.monsterId = `parties[${i}][${j}]`;
+      monster.slotId = `parties[${i}][${j}]`;
       monster.iconElementId = `${prefix}BattleIcon${j}`;
       monster.reversedIconElementId = `${reversedPrefix}BattleIcon${j}`;
       monster.iconSrc = `images/icons/${monster.id}.jpeg`;
@@ -3005,7 +3016,7 @@ async function prepareBattle() {
       // 初期化
       monster.commandInput = "";
       monster.commandTargetInput = null;
-      monster.currentAiType = monster.defaultAiType || "ガンガンいこうぜ";
+      monster.currentAiType = monster.defaultAiType || DEFAULT_AI_TYPE;
       monster.buffs = {};
       monster.flags = { unavailableSkills: [], thisTurn: {} };
       // monsterAbilitiesとgearAbilitiesを初期化
@@ -3494,7 +3505,7 @@ async function startBattle() {
 // 各monsterの行動を実行する関数
 async function processMonsterAction(skillUser) {
   // damagedMonstersを用意
-  const damagedMonsters = {};
+  const damagedMonsters = new Map();
   // 1. バフ持続時間のデクリメント（行動後）
   await cleanupMonsterBuffs(skillUser, "beforeAction");
 
@@ -3875,9 +3886,10 @@ async function postActionProcess(skillUser, executingSkill = null, executedSkill
 
   // 7-14. 被ダメージ時発動skill処理 装備 特性 特技の順で一つだけ実行 反撃はリザオ等で蘇生しても発動するし、反射や死亡時で死んでも他に飛んでいくので制限はなし 敵限定で左から順に発動
   for (const monster of skillUser.enemies) {
-    if (!isBattleOver() && damagedMonsters[monster.monsterId]) {
+    const receivedSkills = damagedMonsters.get(monster);
+    if (!isBattleOver() && receivedSkills) {
       await runAbility(monster, "counter", {
-        args: [skillUser, damagedMonsters[monster.monsterId]],
+        args: [skillUser, receivedSkills],
       });
     }
   }
@@ -4174,7 +4186,7 @@ function determineRandomTarget(target, skillUser, executingSkill, excludedTarget
 // みがわり処理
 function getSubstituteTarget(target) {
   if (!target?.flags?.hasSubstitute) return target;
-  return parties.flat().find((m) => m.monsterId === target.flags.hasSubstitute.targetMonsterId) ?? target;
+  return parties.flat().find((m) => m.slotId === target.flags.hasSubstitute.targetSlotId) ?? target;
 }
 
 function resolveSubstituteTarget(target, executingSkill) {
@@ -4322,11 +4334,15 @@ async function processHit(assignedSkillUser, executingSkill, assignedSkillTarget
     await processAppliedEffect(skillTarget, executingSkill, skillUserForAppliedEffect, true, isReflection);
   }
 
-  // monsterActionまたはAI追撃のとき、反撃対象にする monsterIdがkey, 受けたskillInfoがvalue
+  // monsterActionまたはAI追撃のとき、反撃対象にする
   if ((isProcessMonsterAction || isAIattack) && hasHitDamage) {
-    damagedMonsters[skillTarget.monsterId] = damagedMonsters[skillTarget.monsterId] || [];
-    if (!damagedMonsters[skillTarget.monsterId].includes(executingSkill)) {
-      damagedMonsters[skillTarget.monsterId].push(executingSkill);
+    let receivedSkills = damagedMonsters.get(skillTarget);
+    if (!receivedSkills) {
+      receivedSkills = [];
+      damagedMonsters.set(skillTarget, receivedSkills);
+    }
+    if (!receivedSkills.includes(executingSkill)) {
+      receivedSkills.push(executingSkill);
     }
   }
 
@@ -4842,16 +4858,7 @@ function calculateDamage(
 
   // 連携
   if (!isSimulatedCalculation && isProcessMonsterAction && executingSkill.scalingStat !== "MP") {
-    const cooperationDamageMultiplier = {
-      1: 1,
-      2: 1.2,
-      3: 1.3,
-      4: 1.4,
-      5: 1.5,
-      6: 1.5,
-    };
-    const multiplier = cooperationDamageMultiplier[fieldState.cooperation.count] || 1;
-    damage *= multiplier;
+    damage *= getCooperationMultiplier(fieldState.cooperation.count);
   }
 
   // 乗算バフ
@@ -5933,7 +5940,7 @@ function checkRecentlyKilledFlag(skillUser, executingSkill, skillTarget, exclude
       // エルギ判定 自分以外の味方のエルギのカウントを増やす
       // 通常ダメージ 供物(ダメージなしact) ザキ 反射でカウント増加 カウント刻印毒継続は対象外
       const targetMonsters = skillTarget.allies.filter(
-        (monster) => monster.name === "憎悪のエルギオス" && !monster.flags.hasTransformed && !monster.flags.isDead && !monster.flags.isZombie && monster.monsterId !== skillTarget.monsterId,
+        (monster) => monster.name === "憎悪のエルギオス" && !monster.flags.hasTransformed && !monster.flags.isDead && !monster.flags.isZombie && monster !== skillTarget,
       );
       for (const targetErugi of targetMonsters) {
         targetErugi.flags.transformationCount = Math.min((targetErugi.flags.transformationCount || 0) + 1, 2);
@@ -6288,7 +6295,7 @@ function processSubstitute(skillUser, skillTarget, isAll, isCover, isBoogie) {
     skillTarget.flags.isZombie ||
     skillUser.flags.isDead ||
     skillUser.flags.isZombie ||
-    skillUser.monsterId === skillTarget.monsterId // 自分自身は仁王立ちの対象にしない
+    skillUser === skillTarget // 自分自身は仁王立ちの対象にしない
   ) {
     return;
   }
@@ -6299,14 +6306,14 @@ function processSubstitute(skillUser, skillTarget, isAll, isCover, isBoogie) {
   }
   // みがわり仁王成功時
   skillTarget.flags.hasSubstitute = {};
-  skillTarget.flags.hasSubstitute.targetMonsterId = skillUser.monsterId;
+  skillTarget.flags.hasSubstitute.targetSlotId = skillUser.slotId;
   // 初回のみ生成
   if (!skillUser.flags.hasOwnProperty("isSubstituting")) {
     skillUser.flags.isSubstituting = {};
-    skillUser.flags.isSubstituting.targetMonsterId = [];
+    skillUser.flags.isSubstituting.targetSlotId = [];
   }
   // みがわり先をpush
-  skillUser.flags.isSubstituting.targetMonsterId.push(skillTarget.monsterId);
+  skillUser.flags.isSubstituting.targetSlotId.push(skillTarget.slotId);
   // 覆う
   if (isCover) {
     skillTarget.flags.hasSubstitute.cover = true;
@@ -6330,7 +6337,7 @@ function deleteSubstitute(target) {
   if (target.flags.isSubstituting) {
     // targetがみがわり中の場合 targetがみがわっている相手(hasSubstituteのtargetが死亡者と一致)からみがわり所持を削除 その後targetのみがわり中も削除
     for (const monster of allMonsters) {
-      if (monster.flags.hasSubstitute && monster.flags.hasSubstitute.targetMonsterId === target.monsterId) {
+      if (monster.flags.hasSubstitute && monster.flags.hasSubstitute.targetSlotId === target.slotId) {
         delete monster.flags.hasSubstitute;
         updateMonsterBuffsDisplay(monster);
       }
@@ -6342,10 +6349,10 @@ function deleteSubstitute(target) {
     // targetがみがわられ中の場合 みがわり中の相手のみがわり先一覧からtargetを削除 もし空になったら完全削除 その後targetのみがわられ中を削除
     const substitutingMonster = getSubstituteTarget(target);
     if (substitutingMonster && substitutingMonster !== target) {
-      // その要素のflags.isSubstituting.targetMonsterIdの配列内から、target.monsterIdと等しい文字列を削除する。
-      substitutingMonster.flags.isSubstituting.targetMonsterId = substitutingMonster.flags.isSubstituting.targetMonsterId.filter((id) => id !== target.monsterId);
+      // その要素のflags.isSubstituting.targetSlotIdの配列内から、target.slotIdと等しい文字列を削除する。
+      substitutingMonster.flags.isSubstituting.targetSlotId = substitutingMonster.flags.isSubstituting.targetSlotId.filter((id) => id !== target.slotId);
       // 空になったら削除・みがわり表示更新
-      if (substitutingMonster.flags.isSubstituting.targetMonsterId.length === 0) {
+      if (substitutingMonster.flags.isSubstituting.targetSlotId.length === 0) {
         delete substitutingMonster.flags.isSubstituting;
         updateMonsterBuffsDisplay(substitutingMonster);
       }
@@ -7858,7 +7865,7 @@ async function transformTyoma(monster) {
     delete monster.buffs.stoned;
     displayMessage("＊「憎悪のはげしさを…… 絶望の深さを…", "  今こそ 思いしらせてくれるわッ！！");
   } else if (monster.name === "死を統べる者ネルゲル") {
-grantAbility(monster, grantedAbilities.nerugeruTransformedBarriers);
+    grantAbility(monster, grantedAbilities.nerugeruTransformedBarriers);
     monster.skill[0] = "終の流星";
     monster.skill[1] = "暴獣の右ウデ";
     displayMessage("＊「……大いなる闇の根源よ。", "  我にチカラを 与えたまえ！");
@@ -7904,7 +7911,7 @@ grantAbility(monster, grantedAbilities.nerugeruTransformedBarriers);
     displayMessage("＊「さあッ！！！", "  刮目せよっ！！！！");
     monster.skill[0] = "極・天地魔闘の構え";
     monster.skill[1] = "真・カラミティエンド";
-   grantAbility(monster, grantedAbilities.vearnTransformedBarriers);
+    grantAbility(monster, grantedAbilities.vearnTransformedBarriers);
     // アタカン削除
     if (monster.buffs.slashReflection && monster.buffs.slashReflection.name === "光魔の杖") {
       delete monster.buffs.slashReflection;
@@ -8124,7 +8131,6 @@ async function applyDragonPreemptiveAction(skillUser, executingSkill) {
 // ==========================================
 
 // 指定 milliseconds だけ処理を一時停止する関数
-// global: waitMultiplierを使用
 function sleep(milliseconds) {
   if (fieldState.isBattleOver || isSkipMode) {
     return Promise.resolve(); // 戦闘終了時とskipSleep設定時は即時解決
@@ -8480,18 +8486,9 @@ function createSDmain(skillInfo) {
       skillDescriptionText += `敵の現在HPの約${Math.round(skillInfo.hpDamageRatio * 100)}%の　`;
     }
 
-    const elementName = {
-      fire: "メラ系の",
-      ice: "ヒャド系の",
-      thunder: "ギラ系の",
-      wind: "バギ系の",
-      io: "イオ系の",
-      light: "デイン系の",
-      dark: "ドルマ系の",
-      none: "無属性の",
-    }[skillInfo.element];
+    const elementName = skillInfo.element === "none" ? "無属性の" : ELEMENT_NAMES[skillInfo.element] ? `${ELEMENT_NAMES[skillInfo.element]}系の` : "";
     if (elementName) {
-      skillDescriptionText += `${elementName}`;
+      skillDescriptionText += elementName;
     }
     const skillTypeName = getSkillTypeName(skillInfo.type);
     if (skillTypeName) {
@@ -8582,7 +8579,7 @@ function createSDappliedEffect(skillInfo) {
     const multiplierGroups = {};
     if (skillInfo.abnormalityMultiplier) {
       Object.entries(skillInfo.abnormalityMultiplier).forEach(([key, mult]) => {
-        (multiplierGroups[mult] ??= []).push(abnormalityBuffNameList[key] || key);
+        (multiplierGroups[mult] ??= []).push(ABNORMALITY_BUFF_NAMES[key] || key);
       });
     }
     if (skillInfo.masoMultiplier?.[1]) {
@@ -8724,8 +8721,8 @@ function getBuffName(appliedEffect) {
       let text;
       if (specialBuffHandlers[buffName]) {
         text = specialBuffHandlers[buffName](buffData);
-      } else if (abnormalityBuffNameList[buffName]) {
-        text = abnormalityBuffNameList[buffName];
+      } else if (ABNORMALITY_BUFF_NAMES[buffName]) {
+        text = ABNORMALITY_BUFF_NAMES[buffName];
       }
       if (text) {
         // 毒を猛毒に変更
@@ -8931,15 +8928,7 @@ function displaySkillResistances(skillUser, originalSkillInfo) {
     wrapper.appendChild(container);
 
     // 属性表示
-    const elementName = {
-      fire: "メラ",
-      ice: "ヒャド",
-      thunder: "ギラ",
-      wind: "バギ",
-      io: "イオ",
-      light: "デイン",
-      dark: "ドルマ",
-    }[targetElement];
+    const elementName = ELEMENT_NAMES[targetElement];
 
     if (elementName && resistanceText !== "反射") {
       const elementTextElement = document.createElement("div");
@@ -8977,7 +8966,7 @@ function displaySkillResistances(skillUser, originalSkillInfo) {
 
 // 耐性表示を全てクリア preparebattleでも実行して初期化
 function clearAllSkillResistance() {
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < PARTY_SIZE; i++) {
     const iconElement = document.getElementById(`enemyBattleIcon${i}`);
     const existingResistance = iconElement.parentNode.querySelector(".resistance-container");
     if (existingResistance) {
@@ -9131,7 +9120,7 @@ function createArrows(count, color, direction = "down") {
 // 敵コマンド入力時に引数にtrueを渡して一時的に反転 反転戻す時と初期処理では引数なしで通常表示
 function prepareBattlePageIcons(reverseDisplay = false) {
   // 初期化で全て非表示にする 対面は削除できるが、両方ともに2体の場合残り3体の表示が残るのを防止
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < PARTY_SIZE; i++) {
     deleteIconAndBuffDisplay(`allyBattleIcon${i}`);
     deleteIconAndBuffDisplay(`enemyBattleIcon${i}`);
   }
@@ -9327,7 +9316,6 @@ function adjustMonsterIconStickOut() {
 // MARK: 演出 - バフアイコン
 // ==========================================
 
-// global: buffDisplayTimers = {};を使用
 async function updateMonsterBuffsDisplay(monster, isReversed = false) {
   // 前回のタイマーをクリア
   stopBuffDisplayLoop(monster);
@@ -9479,10 +9467,10 @@ async function updateMonsterBuffsDisplay(monster, isReversed = false) {
 
     if (activeBuffs.length > 3) {
       // タイマーを設定する前に、既存のタイマーをクリア
-      if (buffDisplayTimers[monster.monsterId]) {
-        clearTimeout(buffDisplayTimers[monster.monsterId]);
+      if (buffDisplayTimers.has(monster)) {
+        clearTimeout(buffDisplayTimers.get(monster));
       }
-      buffDisplayTimers[monster.monsterId] = setTimeout(showNextBuffs, 600);
+      buffDisplayTimers.set(monster, setTimeout(showNextBuffs, 600));
     }
   }
 
@@ -9563,9 +9551,10 @@ function adjustBuffSize(buffSrc) {
 }
 
 function stopBuffDisplayLoop(monster) {
-  if (buffDisplayTimers[monster.monsterId]) {
-    clearTimeout(buffDisplayTimers[monster.monsterId]);
-    buffDisplayTimers[monster.monsterId] = null;
+  const timerId = buffDisplayTimers.get(monster);
+  if (timerId) {
+    clearTimeout(timerId);
+    buffDisplayTimers.delete(monster);
   }
 }
 
@@ -9884,14 +9873,7 @@ function showCooperationEffect(currentTeamID, cooperationAmount) {
 
   // 連携数、倍率を設定
   cooperationAmountSpan.textContent = cooperationAmount;
-  cooperationMultiplierSpan.textContent = {
-    1: 1,
-    2: 1.2,
-    3: 1.3,
-    4: 1.4,
-    5: 1.5,
-    6: 1.5,
-  }[cooperationAmount];
+  cooperationMultiplierSpan.textContent = getCooperationMultiplier(cooperationAmount);
 
   // 敵の場合色変更
   if (currentTeamID === 0) {
@@ -9932,7 +9914,6 @@ function showCooperationEffect(currentTeamID, cooperationAmount) {
 // MARK: 演出 - 画像プリロード
 // ==========================================
 
-// global: imageCache = {};を使用
 async function imageExists(imageUrl) {
   // 画像のURLごとにキャッシュを保持
   if (!(imageUrl in imageCache)) {

@@ -623,6 +623,15 @@ const gear = [
   },
 ];
 
+const gearMap = new Map(gear.map((g) => [g.id, g]));
+
+/**
+ * @param {string} gearId
+ */
+function findGearById(gearId) {
+  return gearMap.get(gearId);
+}
+
 /** @type {Object.<string, Ability[]>} */
 const gearAbilities = {
   familyNail: [
