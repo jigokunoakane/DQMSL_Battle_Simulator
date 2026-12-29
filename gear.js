@@ -168,7 +168,7 @@ const gear = [
   },
   {
     name: "奮起のツメ", //+2
-    id: "hunkiNail",
+    id: "funkiNail",
     weight: 1,
     status: { HP: 0, MP: 0, atk: 0, def: 0, spd: 34, int: 0 },
     alchemy: true,
@@ -200,7 +200,7 @@ const gear = [
   },
   {
     name: "トリリオンダガー", //+7 斬撃3%
-    id: "tririon",
+    id: "trillionDagger",
     weight: 5,
     status: { HP: 0, MP: 0, atk: 17, def: 0, spd: 30, int: 0 },
   },
@@ -219,7 +219,7 @@ const gear = [
   },
   {
     name: "キラーピアス", //+10
-    id: "killerEarrings",
+    id: "killerPierce",
     weight: 2,
     status: { HP: 0, MP: 0, atk: 40, def: 0, spd: 10, int: 0 },
     alchemy: true,
@@ -258,7 +258,7 @@ const gear = [
   },
   {
     name: "しゅくふくの杖", //+10
-    id: "shukuhuku",
+    id: "shukufukuCane",
     weight: 2,
     status: { HP: 0, MP: 0, atk: 0, def: 0, spd: 0, int: 84 },
     healBoost: 1.32,
@@ -283,7 +283,7 @@ const gear = [
   },
   {
     name: "にちりんのこん", //+10
-    id: "nitirin",
+    id: "nichirinRod",
     weight: 2,
     status: { HP: 0, MP: 0, atk: 38, def: 0, spd: 0, int: 24 },
   },
@@ -313,7 +313,7 @@ const gear = [
   },
   {
     name: "獣王グレイトアックス", //+10
-    id: "ioCounter",
+    id: "greatAxe",
     weight: 5,
     noWeightMonsters: ["獣王クロコダイン"],
     status: { HP: 0, MP: 0, atk: 45, def: 40, spd: 0, int: 0 },
@@ -333,7 +333,7 @@ const gear = [
   },
   {
     name: "ボーンクラッシャー", //+10
-    id: "bonecrasher",
+    id: "boneCrusher",
     weight: 1,
     status: { HP: 0, MP: 0, atk: 28, def: 24, spd: 0, int: 0 },
   },
@@ -530,7 +530,7 @@ const gear = [
   },
   {
     name: "闇の覇者ハート",
-    id: "tyoryuHeart",
+    id: "choRyuouHeart",
     weight: 0,
     status: { HP: 0, MP: 0, atk: 0, def: 0, spd: 10, int: 0 },
   },
@@ -597,7 +597,7 @@ const gear = [
   },
   {
     name: "凶帝王のつるぎ", //+15 イオ25% 双閃追加
-    id: "cursedestaSword",
+    id: "cursedEstaSword",
     weight: 5,
     noWeightMonsters: ["凶帝王エスターク"],
     status: { HP: 0, MP: 0, atk: 70, def: 0, spd: 0, int: 0 },
@@ -615,7 +615,7 @@ const gear = [
   },
   {
     name: "パラディンハート・蒼",
-    id: "slimeHeart",
+    id: "slimePaladinHeart",
     weight: 0,
     status: { HP: 0, MP: 0, atk: 0, def: 0, spd: 0, int: 0 },
     // 固定値加算+30
@@ -728,7 +728,7 @@ const gearAbilities = {
       },
     },
   ],
-  tririon: [
+  trillionDagger: [
     {
       timing: "initial",
       grantBuff: {
@@ -804,7 +804,7 @@ const gearAbilities = {
       },
     },
   ],
-  hunkiNail: [
+  funkiNail: [
     {
       timing: "support",
       turns: [1],
@@ -907,7 +907,7 @@ const gearAbilities = {
       },
     },
   ],
-  ioCounter: [
+  greatAxe: [
     {
       name: "グレイトアックス反撃",
       timing: "counter",

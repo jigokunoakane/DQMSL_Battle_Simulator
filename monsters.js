@@ -113,7 +113,7 @@ const monsters = [
   },
   {
     name: "宵の華シンリ", //44
-    id: "sinri",
+    id: "summerShinri",
     rank: 10,
     race: ["ドラゴン"],
     subRace: ["サマー"],
@@ -129,7 +129,7 @@ const monsters = [
   },
   {
     name: "魔夏姫アンルシア", //44
-    id: "rusia",
+    id: "summerAnlucia",
     rank: 10,
     race: ["ドラゴン"],
     subRace: ["サマー"],
@@ -180,7 +180,7 @@ const monsters = [
   },
   {
     name: "降臨しんりゅう", //44
-    id: "sinryu",
+    id: "shinryu",
     rank: 10,
     race: ["ドラゴン"],
     subRace: ["FFBE"],
@@ -230,7 +230,7 @@ const monsters = [
   },
   {
     name: "アバンの使徒ダイ", //4
-    id: "sdai",
+    id: "daiS",
     rank: 9,
     race: ["ドラゴン"],
     subRace: ["ダイの大冒険"],
@@ -246,7 +246,7 @@ const monsters = [
   },
   {
     name: "凶スカルゴン", //4??
-    id: "cursedskull",
+    id: "cursedSkull",
     rank: 8,
     race: ["ドラゴン"],
     subRace: ["ブレイク"],
@@ -279,7 +279,7 @@ const monsters = [
   },
   {
     name: "死を統べる者ネルゲル", //44
-    id: "nerugeru",
+    id: "choNerugeru",
     rank: 10,
     race: ["超魔王"],
     subRace: [],
@@ -287,7 +287,7 @@ const monsters = [
     status: { HP: 921, MP: 379, atk: 666, def: 573, spd: 587, int: 372 },
     initialSkill: ["ソウルハーベスト", "黄泉の封印", "暗黒閃", "冥王の奪命鎌"],
     anotherSkills: ["冥王の構え"],
-    defaultGear: "hunkiNail",
+    defaultGear: "funkiNail",
     seed: { atk: 25, def: 0, spd: 95, int: 0 },
     ls: { HP: 1 },
     lsTarget: "all",
@@ -296,7 +296,7 @@ const monsters = [
   },
   {
     name: "憎悪のエルギオス", //44
-    id: "erugi",
+    id: "choErugi",
     rank: 10,
     race: ["超魔王"],
     subRace: [],
@@ -313,7 +313,7 @@ const monsters = [
   },
   {
     name: "氷炎の化身", //44
-    id: "ifshiba",
+    id: "ifShiva",
     rank: 10,
     race: ["???"],
     subRace: ["FFBE"],
@@ -329,7 +329,7 @@ const monsters = [
   },
   {
     name: "そして伝説へ",
-    id: "sosiden",
+    id: "soshiden",
     rank: 10,
     race: ["超伝説"],
     subRace: [],
@@ -370,7 +370,7 @@ const monsters = [
     weight: 30,
     status: { HP: 774, MP: 307, atk: 634, def: 480, spd: 483, int: 291 },
     initialSkill: ["魔手黒闇", "ダークミナデイン", "無情な連撃", "神獣の氷縛"],
-    defaultGear: "hunkiNail",
+    defaultGear: "funkiNail",
     seed: { atk: 25, def: 0, spd: 95, int: 0 },
     ls: { spd: 1.15, atk: 1.1, def: 0.75 },
     lsTarget: "all",
@@ -396,7 +396,7 @@ const monsters = [
   },
   {
     name: "新生転生マジェス・ドレアム", //4
-    id: "newMajesu",
+    id: "majesuCustom",
     isCustom: true,
     rank: 10,
     race: ["悪魔"], // why？
@@ -430,7 +430,7 @@ const monsters = [
   },
   {
     name: "ゴア・サイコピサロ",
-    id: "asahaka",
+    id: "goaPsychoPisaro",
     rank: 10,
     race: ["???"],
     subRace: ["深淵の魔王"],
@@ -464,7 +464,7 @@ const monsters = [
   },
   {
     name: "ゴア・アスラゾーマ",
-    id: "kibunga",
+    id: "goaAsuraZoma",
     rank: 10,
     race: ["???"],
     subRace: ["深淵の魔王"],
@@ -480,7 +480,7 @@ const monsters = [
   },
   {
     name: "アレフガルドの伝説", //44
-    id: "arehu",
+    id: "alefgard",
     rank: 10,
     race: ["超伝説"],
     subRace: [],
@@ -562,14 +562,14 @@ const monsters = [
   },
   {
     name: "闇の覇者りゅうおう", //44
-    id: "tyoryu",
+    id: "choRyuou",
     rank: 10,
     race: ["超魔王"],
     subRace: [],
     weight: 40,
     status: { HP: 935, MP: 361, atk: 558, def: 658, spd: 447, int: 521 },
     initialSkill: ["邪悪なともしび", "正体をあらわす", "蘇生封じの術", "覇者の怒り"],
-    defaultGear: "tyoryuHeart",
+    defaultGear: "choRyuouHeart",
     seed: { atk: 25, def: 0, spd: 95, int: 0 },
     ls: { atk: 1.25 },
     lsTarget: "all",
@@ -578,7 +578,7 @@ const monsters = [
   },
   {
     name: "剣神ピサロ", //44
-    id: "tyopi",
+    id: "choPisaro",
     rank: 10,
     race: ["超魔王"],
     subRace: [],
@@ -594,7 +594,7 @@ const monsters = [
   },
   {
     name: "魔界の神バーン", //44
-    id: "vearn",
+    id: "choVearn",
     rank: 10,
     race: ["超魔王"],
     subRace: ["ダイの大冒険"],
@@ -711,7 +711,7 @@ const monsters = [
   },
   {
     name: "真夏の女神クシャラミ", //44
-    id: "natsukusha",
+    id: "summerKushalami",
     rank: 10,
     race: ["???"],
     subRace: ["サマー"],
@@ -726,7 +726,7 @@ const monsters = [
   },
   {
     name: "虚空の神ナドラガ", //4
-    id: "snadoraga",
+    id: "nadoragaS",
     rank: 9,
     race: ["???"],
     subRace: ["魔王"],
@@ -742,7 +742,7 @@ const monsters = [
   },
   {
     name: "ディアノーグ", //最強? a45 s75振り
-    id: "snogu",
+    id: "dianog",
     rank: 9,
     race: ["???"],
     subRace: ["討伐"],
@@ -774,7 +774,7 @@ const monsters = [
   },
   {
     name: "スカルナイト",
-    id: "skull",
+    id: "skullKnight",
     rank: 8,
     race: ["ゾンビ"],
     subRace: ["討伐"],
@@ -822,7 +822,7 @@ const monsters = [
   },
   {
     name: "魔扉の災禍オムド・レクス", //44
-    id: "omudo",
+    id: "choOmudo",
     rank: 10,
     race: ["超魔王"],
     subRace: [],
@@ -839,7 +839,7 @@ const monsters = [
   },
   {
     name: "新たなる神ラプソーン", //44
-    id: "rapu",
+    id: "choRapu",
     rank: 10,
     race: ["超魔王"],
     subRace: [],
@@ -848,7 +848,7 @@ const monsters = [
     initialSkill: ["呪いの儀式", "はめつの流星", "暗黒神の連撃", "真・闇の結界"],
     initialAIDisabledSkills: ["はめつの流星"],
     anotherSkills: ["絶望の爆炎"],
-    defaultGear: "hunkiNail",
+    defaultGear: "funkiNail",
     seed: { atk: 70, def: 25, spd: 10, int: 15 },
     ls: { HP: 1.35, int: 1.15 },
     lsTarget: "all",
@@ -857,7 +857,7 @@ const monsters = [
   },
   {
     name: "万物の王オルゴ・デミーラ",
-    id: "orugo",
+    id: "choOrugo",
     rank: 10,
     race: ["超魔王"],
     subRace: [],
@@ -956,7 +956,7 @@ const monsters = [
   },
   {
     name: "かみさま", //多分4
-    id: "god",
+    id: "kamisama",
     rank: 10,
     race: ["???"],
     subRace: ["神獣"],
@@ -991,7 +991,7 @@ const monsters = [
   },
   {
     name: "パラディノス", //最強
-    id: "paradhi",
+    id: "paradinos",
     rank: 9,
     race: ["ドラゴン"],
     subRace: ["討伐"],
@@ -1022,7 +1022,7 @@ const monsters = [
   },
   {
     name: "闇魔ティトス",
-    id: "dorunisu",
+    id: "titus",
     rank: 9,
     race: ["???"],
     subRace: ["討伐"],
@@ -1038,7 +1038,7 @@ const monsters = [
   },
   {
     name: "氷魔フィルグレア",
-    id: "hyadonisu",
+    id: "filgrea",
     rank: 9,
     race: ["???"],
     subRace: ["討伐"],
@@ -1121,7 +1121,7 @@ const monsters = [
   },
   {
     name: "涼風の魔女グレイツェル",
-    id: "tseru",
+    id: "summerGraytzel",
     rank: 10,
     race: ["悪魔"],
     subRace: ["サマー"],
@@ -1233,7 +1233,7 @@ const monsters = [
   },
   {
     name: "新生イブール", //4 S+50
-    id: "iburuNew",
+    id: "iburuCustom",
     isCustom: true,
     rank: 10,
     race: ["悪魔"],
@@ -1267,7 +1267,7 @@ const monsters = [
   },
   {
     name: "フォロボシータ", //最強 (最強増分213022)
-    id: "sita",
+    id: "foroboshita",
     rank: 10,
     race: ["悪魔"],
     subRace: ["神獣"],
@@ -1282,7 +1282,7 @@ const monsters = [
   },
   {
     name: "凶ライオネック",
-    id: "raio",
+    id: "cursedRaio",
     rank: 10,
     race: ["悪魔"],
     subRace: ["ブレイク"],
@@ -1299,7 +1299,7 @@ const monsters = [
   },
   {
     name: "ビッグフェイス", //多分44
-    id: "bigface",
+    id: "bigFace",
     rank: 8,
     race: ["悪魔"],
     subRace: [],
@@ -1314,7 +1314,7 @@ const monsters = [
   },
   {
     name: "キングアズライル",
-    id: "azu",
+    id: "kingAzurail",
     rank: 10,
     race: ["魔獣"],
     subRace: ["系統の王"],
@@ -1382,7 +1382,7 @@ const monsters = [
   },
   {
     name: "百獣の王キングレオ",
-    id: "kingreo",
+    id: "kingReo",
     rank: 10,
     race: ["魔獣"],
     subRace: ["レジェンド"],
@@ -1390,7 +1390,7 @@ const monsters = [
     status: { HP: 780, MP: 305, atk: 579, def: 530, spd: 487, int: 309 },
     initialSkill: ["ビーストアイ", "無慈悲なきりさき", "スパークふんしゃ", "防刃の守り"],
     anotherSkills: ["超こうねつガス", "昇天のこぶし"],
-    defaultGear: "hunkiNail",
+    defaultGear: "funkiNail",
     seed: { atk: 85, def: 0, spd: 35, int: 0 },
     ls: { HP: 1.18, atk: 1.15 },
     lsTarget: "魔獣",
@@ -1416,7 +1416,7 @@ const monsters = [
   },
   {
     name: "ドラ猫親分ドラジ",
-    id: "doraji",
+    id: "summerDoraji",
     rank: 10,
     race: ["魔獣"],
     subRace: ["サマー"],
@@ -1432,7 +1432,7 @@ const monsters = [
   },
   {
     name: "強新生アウルート", //44 防早50
-    id: "aurutoNew",
+    id: "aurutoCustom",
     isCustom: true,
     rank: 10,
     race: ["魔獣"],
@@ -1449,7 +1449,7 @@ const monsters = [
   },
   {
     name: "獣王クロコダイン", //44 新生HP+50
-    id: "skuroko",
+    id: "kurokoS",
     rank: 9,
     race: ["魔獣"],
     subRace: ["ダイの大冒険", "討伐"],
@@ -1465,7 +1465,7 @@ const monsters = [
   },
   {
     name: "アントベア",
-    id: "antbear",
+    id: "antBear",
     rank: 8,
     race: ["魔獣"],
     subRace: [],
@@ -1489,7 +1489,7 @@ const monsters = [
     status: { HP: 208, MP: 490, atk: 601, def: 775, spd: 461, int: 492 },
     initialSkill: ["クアトロマダンテ", "アイアンスラッシュ", "ベホマラー", "ザオリク"],
     anotherSkills: ["女神のはばたき"],
-    defaultGear: "slimeHeart",
+    defaultGear: "slimePaladinHeart",
     defaultAiType: "いのちだいじに",
     seed: { atk: 40, def: 5, spd: 75, int: 0 },
     ls: { HP: 1.2, def: 1.2, spd: 1.2 },
@@ -1498,7 +1498,7 @@ const monsters = [
   },
   {
     name: "スライダーヒーロー", //4
-    id: "surahero",
+    id: "suraHero",
     rank: 10,
     race: ["スライム"],
     subRace: ["レジェンド", "DQMAS"],
@@ -1515,7 +1515,7 @@ const monsters = [
   },
   {
     name: "スライダーガール", //4
-    id: "suragirl",
+    id: "suraGirl",
     rank: 10,
     race: ["スライム"],
     subRace: ["レジェンド", "DQMAS"],
@@ -1532,7 +1532,7 @@ const monsters = [
   },
   {
     name: "スラ・ブラスター", //4
-    id: "surabura",
+    id: "suraBlaster",
     rank: 10,
     race: ["スライム"],
     subRace: ["レジェンド"],
@@ -1569,7 +1569,7 @@ const monsters = [
     weight: 16,
     status: { HP: 648, MP: 318, atk: 413, def: 619, spd: 466, int: 412 },
     initialSkill: ["チアフルダンス", "みがわり", "光のはどう", "ザオリク"],
-    defaultGear: "slimeHeart",
+    defaultGear: "slimePaladinHeart",
     defaultAiType: "いのちだいじに",
     seed: { atk: 50, def: 60, spd: 10, int: 0 },
     ls: { HP: 1 },
@@ -1578,7 +1578,7 @@ const monsters = [
   },
   {
     name: "スラキャンサー", //4?? HP50防御50
-    id: "surakyan",
+    id: "suraCancer",
     rank: 9,
     race: ["スライム"],
     subRace: ["討伐"],
@@ -1627,7 +1627,7 @@ const monsters = [
   },
   {
     name: "ファイナルウェポン", //44
-    id: "weapon",
+    id: "finalWeapon",
     rank: 10,
     race: ["物質"],
     subRace: ["系統の王"],
@@ -1652,7 +1652,7 @@ const monsters = [
     status: { HP: 650, MP: 247, atk: 601, def: 573, spd: 504, int: 234 },
     initialSkill: ["真・闘気拳", "真・グランドクルス", "スパークふんしゃ", "息よそく"],
     anotherSkills: ["ぶちのめす"],
-    defaultGear: "hunkiNail",
+    defaultGear: "funkiNail",
     seed: { atk: 25, def: 0, spd: 95, int: 0 },
     ls: { HP: 1 },
     lsTarget: "all",
@@ -1661,14 +1661,14 @@ const monsters = [
   },
   {
     name: "恐怖の風ヘルクラウダー", //4
-    id: "hellclouder",
+    id: "hellClouder",
     rank: 10,
     race: ["物質"],
     subRace: ["レジェンド"],
     weight: 28,
     status: { HP: 793, MP: 308, atk: 280, def: 610, spd: 508, int: 491 },
     initialSkill: ["真空の凶嵐", "きょうふのはもん", "フロストガスト", "奈落の風"],
-    defaultGear: "hunkiNail",
+    defaultGear: "funkiNail",
     seed: { atk: 0, def: 0, spd: 95, int: 25 },
     ls: { HP: 1 },
     lsTarget: "all",
@@ -1742,7 +1742,7 @@ const monsters = [
   },
   {
     name: "ダーティードール", //444 新生全ステ20
-    id: "dirtydoll",
+    id: "dirtyDoll",
     rank: 9,
     race: ["物質"],
     subRace: [],
@@ -1792,7 +1792,7 @@ const monsters = [
   },
   {
     name: "常夏少女ジェマ", //44
-    id: "summergemma",
+    id: "summerGemma",
     rank: 10,
     race: ["自然"],
     subRace: ["サマー", "魔童子"],
@@ -1861,7 +1861,7 @@ const monsters = [
   },
   {
     name: "スカルスパイダー",
-    id: "skullspider",
+    id: "skullSpider",
     rank: 10,
     race: ["ゾンビ"],
     subRace: ["系統の王"],
@@ -1911,7 +1911,7 @@ const monsters = [
   },
   {
     name: "魔炎鳥",
-    id: "maentyo",
+    id: "maencho",
     rank: 10,
     race: ["ゾンビ"],
     subRace: ["レジェンド"],
@@ -1973,7 +1973,7 @@ const monsters = [
   },
   {
     name: "非道兵器超魔ゾンビ", //4
-    id: "tyomazombie",
+    id: "chomaZombie",
     rank: 10,
     race: ["ゾンビ"],
     subRace: ["レジェンド", "ダイの大冒険"],
@@ -2021,7 +2021,7 @@ const monsters = [
   },
   {
     name: "けがれの渦", //最強？
-    id: "dokutama",
+    id: "kegareUzu",
     rank: 9,
     race: ["ゾンビ"],
     subRace: [],
@@ -2036,7 +2036,7 @@ const monsters = [
   },
   {
     name: "かげのきし", //444lv70 どく・ほね
-    id: "kagekisi",
+    id: "kagekishi",
     rank: 6, //C
     race: ["ゾンビ"],
     subRace: [],
@@ -2100,7 +2100,7 @@ const monsters = [
   },
   {
     name: "凶ブオーン", //44
-    id: "buon",
+    id: "cursedBuon",
     rank: 10,
     race: ["魔獣"],
     subRace: ["ブレイク"],
@@ -2117,7 +2117,7 @@ const monsters = [
   },
   {
     name: "凶帝王エスターク", //44
-    id: "cursedesta",
+    id: "cursedEsta",
     rank: 10,
     race: ["???"],
     subRace: ["ブレイク", "魔王"],
@@ -2125,7 +2125,7 @@ const monsters = [
     status: { HP: 748, MP: 329, atk: 571, def: 561, spd: 499, int: 415 },
     initialSkill: ["凶帝王の双閃", "爆炎の絶技", "凶帝王のかまえ", "スパークふんしゃ"],
     anotherSkills: ["イオマータ"],
-    defaultGear: "cursedestaSword",
+    defaultGear: "cursedEstaSword",
     seed: { atk: 25, def: 0, spd: 95, int: 0 },
     ls: { atk: 1.18 },
     lsTarget: "all",
@@ -2134,7 +2134,7 @@ const monsters = [
   },
   {
     name: "凶ウルトラメタキン", //44
-    id: "ultrametakin",
+    id: "cursedUltraMetakin",
     rank: 10,
     race: ["スライム"],
     subRace: ["ブレイク"],
@@ -2150,7 +2150,7 @@ const monsters = [
   },
   {
     name: "凶メタルキング", //4
-    id: "smetakin",
+    id: "cursedMetakin",
     rank: 9,
     race: ["スライム"],
     subRace: ["ブレイク"],
@@ -2166,7 +2166,7 @@ const monsters = [
   },
   {
     name: "凶グレートオーラス", //444
-    id: "cursedgreatwalrus",
+    id: "cursedGreatWalrus",
     rank: 9,
     race: ["魔獣"],
     subRace: ["ブレイク"],
@@ -2182,7 +2182,7 @@ const monsters = [
   },
   {
     name: "凶シーライオン", //44
-    id: "cursedsealion",
+    id: "cursedSeaLion",
     rank: 8,
     race: ["魔獣"],
     subRace: ["ブレイク"],
@@ -2198,7 +2198,7 @@ const monsters = [
   },
   {
     name: "殺りくの神ダークドレアム", //4
-    id: "tyodream",
+    id: "choDream",
     rank: 10,
     race: ["超魔王"],
     subRace: [],
@@ -2214,7 +2214,7 @@ const monsters = [
   },
   {
     name: "やきとり",
-    id: "bossmaen",
+    id: "yakitori",
     isCustom: true,
     rank: 10,
     race: ["ゾンビ"],
@@ -2398,7 +2398,7 @@ const monsterAbilities = {
       },
     },
   ],
-  sinri: [
+  summerShinri: [
     {
       timing: "support",
       grantBuff: {
@@ -2418,7 +2418,7 @@ const monsterAbilities = {
           disableMessage: true,
           grantBuff: {
             targetScope: "self",
-            buffs: { sinriReduction: { duration: 1, durationPolicy: "roundLimited", unDispellable: true } },
+            buffs: { shinriReduction: { duration: 1, durationPolicy: "roundLimited", unDispellable: true } },
           },
         },
       },
@@ -2484,7 +2484,7 @@ const monsterAbilities = {
       },
     },
   ],
-  ifshiba: [
+  ifShiva: [
     {
       timing: "initial",
       grantBuff: {
@@ -2519,7 +2519,7 @@ const monsterAbilities = {
       },
     },
   ],
-  sosiden: [
+  soshiden: [
     {
       timing: "initial",
       grantBuff: {
@@ -2563,13 +2563,13 @@ const monsterAbilities = {
             dispellableByAbnormality: true,
             dispellableBySpecificAbnormality: true,
           },
-          sosidenBarrier: { duration: 2, durationPolicy: "roundLimited", divineDispellable: true },
+          soshidenBarrier: { duration: 2, durationPolicy: "roundLimited", divineDispellable: true },
           demonKingBarrier: { duration: 2, durationPolicy: "roundLimited", divineDispellable: true, iconSrc: "none" },
         },
       },
     },
   ],
-  arehu: [
+  alefgard: [
     {
       timing: "initial",
       grantBuff: {
@@ -2825,7 +2825,7 @@ const monsterAbilities = {
       },
     },
   ],
-  tyopi: [
+  choPisaro: [
     {
       timing: "initial",
       grantBuff: {
@@ -2885,10 +2885,10 @@ const monsterAbilities = {
           await executeRadiantWave(skillUser, false, false, true);
           skillUser.skill[0] = "剣聖刃";
           skillUser.skill[1] = "貴公子の円舞";
-          grantAbility(skillUser, grantedAbilities.tyopiAwakenedHeal, {
+          grantAbility(skillUser, grantedAbilities.choPisaroAwakenedHeal, {
             overrides: { turns: [fieldState.turnNum + 1] },
           });
-          grantAbility(skillUser, grantedAbilities.tyopiAwakenedPreemptive);
+          grantAbility(skillUser, grantedAbilities.choPisaroAwakenedPreemptive);
           await sleep(400);
           applyBuff(skillUser, { demonKingBarrier: { divineDispellable: true } });
           await sleep(150);
@@ -2920,7 +2920,7 @@ const monsterAbilities = {
       },
     },
   ],
-  vearn: [
+  choVearn: [
     {
       timing: "initial",
       grantBuff: {
@@ -2962,7 +2962,7 @@ const monsterAbilities = {
       unavailableIf: (skillUser) => !(skillUser.flags.hasTransformed && !skillUser.buffs.stoned && !skillUser.buffs.vearnBarrier && skillUser.currentStatus.HP / skillUser.defaultStatus.HP <= 0.5),
       act: async function (monster) {
         await sleep(200);
-        monster.iconSrc = "images/icons/vearnTransformedBeast.jpeg";
+        monster.iconSrc = "images/icons/choVearnTransformedBeast.jpeg";
         updateBattleIcons(monster);
         monster.currentStatus.MP = 0;
         updateMonsterBar(monster);
@@ -3092,7 +3092,7 @@ const monsterAbilities = {
       },
     },
   ],
-  asahaka: [
+  goaPsychoPisaro: [
     {
       timing: "initial",
       grantBuff: {
@@ -3181,7 +3181,7 @@ const monsterAbilities = {
       },
     },
   ],
-  orugo: [
+  choOrugo: [
     {
       timing: "initial",
       grantBuff: {
@@ -3230,7 +3230,7 @@ const monsterAbilities = {
       timing: "zombify",
       triggerName: "不滅の美",
       act: async function (monster) {
-        monster.iconSrc = "images/icons/orugoZombified.jpeg";
+        monster.iconSrc = "images/icons/choOrugoZombified.jpeg";
         updateBattleIcons(monster);
         displayMessage("＊「ぐははははっ！", "  おうじょうぎわの悪い やつらめ！");
         monster.flags.orugoDeleteUnbreakableAttack = true;
@@ -3247,7 +3247,7 @@ const monsterAbilities = {
         delete monster.flags.zombieProbability;
         delete monster.flags.isUnAscensionable;
         delete monster.flags.zombifyActName;
-        monster.iconSrc = "images/icons/orugoRevived.jpeg";
+        monster.iconSrc = "images/icons/choOrugoRevived.jpeg";
         updateBattleIcons(monster);
         displayMessage("＊「グゲゴゴゴゴゴ……。", "  許さぬ… 許さぬぞ……。");
         applyBuff(monster, { reviveBlock: { unDispellableByRadiantWave: true } });
@@ -3257,7 +3257,7 @@ const monsterAbilities = {
       },
     },
   ],
-  paradhi: [
+  paradinos: [
     {
       name: "聖騎士のよろい",
       timing: "initial",
@@ -3406,7 +3406,7 @@ const monsterAbilities = {
       },
     },
   ],
-  tseru: [
+  summerGraytzel: [
     {
       timing: "initial",
       grantBuff: {
@@ -3479,7 +3479,7 @@ const monsterAbilities = {
       },
     },
   ],
-  iburuNew: [
+  iburuCustom: [
     {
       timing: "initial",
       grantBuff: {
@@ -3545,7 +3545,7 @@ const monsterAbilities = {
       },
     },
   ],
-  sita: [
+  foroboshita: [
     {
       timing: "initial",
       grantBuff: {
@@ -3674,7 +3674,7 @@ const monsterAbilities = {
       },
     },
   ],
-  antbear: [
+  antBear: [
     {
       name: "体技攻撃でなめまわし",
       timing: "following",
@@ -3795,7 +3795,7 @@ const monsterAbilities = {
       },
     },
   ],
-  dirtydoll: [
+  dirtyDoll: [
     {
       timing: "support",
       turns: [1],
@@ -4077,7 +4077,7 @@ const monsterAbilities = {
       },
     },
   ],
-  skullspider: [
+  skullSpider: [
     {
       timing: "initial",
       grantBuff: {
@@ -4220,7 +4220,7 @@ const monsterAbilities = {
       },
     },
   ],
-  tyomazombie: [
+  chomaZombie: [
     {
       timing: "support",
       grantBuff: {
@@ -4391,7 +4391,7 @@ const monsterAbilities = {
       },
     },
   ],
-  rusia: [
+  summerAnlucia: [
     {
       timing: "initial",
       grantBuff: {
@@ -4515,7 +4515,7 @@ const monsterAbilities = {
       },
     },
   ],
-  sinryu: [
+  shinryu: [
     {
       timing: "initial",
       grantBuff: {
@@ -4573,7 +4573,7 @@ const monsterAbilities = {
       grantBuff: { targetScope: "self", buffs: { powerCharge: { strength: 2 } } },
     },
   ],
-  cursedskull: [
+  cursedSkull: [
     {
       timing: "support",
       turnType: "even",
@@ -4595,7 +4595,7 @@ const monsterAbilities = {
       },
     },
   ],
-  nerugeru: [
+  choNerugeru: [
     {
       timing: "initial",
       grantBuff: {
@@ -4651,7 +4651,7 @@ const monsterAbilities = {
       },
     },
   ],
-  erugi: [
+  choErugi: [
     {
       timing: "initial",
       grantBuff: {
@@ -4699,7 +4699,7 @@ const monsterAbilities = {
       },
     },
   ],
-  tyoryu: [
+  choRyuou: [
     {
       timing: "initial",
       grantBuff: {
@@ -4738,11 +4738,11 @@ const monsterAbilities = {
       timing: "support",
       unavailableIf: (skillUser) => skillUser.flags.hasTransformed,
       act: async function (skillUser) {
-        if (!skillUser.buffs.tyoryuLevel) {
-          applyBuff(skillUser, { tyoryuLevel: { unDispellable: true, strength: 1 } });
+        if (!skillUser.buffs.choRyuouLevel) {
+          applyBuff(skillUser, { choRyuouLevel: { unDispellable: true, strength: 1 } });
         } else {
-          const newStrength = Math.min(3, skillUser.buffs.tyoryuLevel.strength + 1);
-          skillUser.buffs.tyoryuLevel.strength = newStrength;
+          const newStrength = Math.min(3, skillUser.buffs.choRyuouLevel.strength + 1);
+          skillUser.buffs.choRyuouLevel.strength = newStrength;
           updateMonsterBuffsDisplay(skillUser);
         }
       },
@@ -4752,13 +4752,13 @@ const monsterAbilities = {
       timing: "attack",
       disableMessage: true,
       isOneTimeUse: true,
-      unavailableIf: (skillUser) => skillUser.buffs.tyoryuLevel?.strength < 3 || skillUser.flags.hasTransformed,
+      unavailableIf: (skillUser) => skillUser.buffs.choRyuouLevel?.strength < 3 || skillUser.flags.hasTransformed,
       act: async function (skillUser) {
         await transformTyoma(skillUser);
       },
     },
   ],
-  tyodream: [
+  choDream: [
     {
       timing: "initial",
       grantBuff: {
@@ -4841,7 +4841,7 @@ const monsterAbilities = {
       },
     },
   ],
-  bossmaen: [
+  yakitori: [
     {
       timing: "initial",
       grantBuff: {
@@ -4916,7 +4916,7 @@ const monsterAbilities = {
       },
     },
   ],
-  newMajesu: [
+  majesuCustom: [
     {
       timing: "initial",
       grantBuff: {
@@ -5038,7 +5038,7 @@ const monsterAbilities = {
       },
     },
   ],
-  kibunga: [
+  goaAsuraZoma: [
     {
       timing: "initial",
       grantBuff: {
@@ -5064,7 +5064,7 @@ const monsterAbilities = {
       },
     },
   ],
-  snadoraga: [
+  nadoragaS: [
     {
       timing: "initial",
       grantBuff: {
@@ -5076,7 +5076,7 @@ const monsterAbilities = {
       },
     },
   ],
-  snogu: [
+  dianog: [
     {
       timing: "support",
       turns: [1],
@@ -5134,7 +5134,7 @@ const monsterAbilities = {
       },
     },
   ],
-  skull: [
+  skullKnight: [
     {
       name: "亡者の執念",
       timing: "initial",
@@ -5143,7 +5143,7 @@ const monsterAbilities = {
       },
     },
   ],
-  omudo: [
+  choOmudo: [
     {
       timing: "initial",
       grantBuff: {
@@ -5208,7 +5208,7 @@ const monsterAbilities = {
       },
     },
   ],
-  rapu: [
+  choRapu: [
     {
       timing: "initial",
       grantBuff: {
@@ -5443,7 +5443,7 @@ const monsterAbilities = {
       grantBuff: { targetScope: "self", buffs: { powerCharge: { strength: 1.2 } } },
     },
   ],
-  god: [
+  kamisama: [
     {
       timing: "initial",
       grantBuff: {
@@ -5496,7 +5496,7 @@ const monsterAbilities = {
       },
     },
   ],
-  dorunisu: [
+  titus: [
     {
       timing: "initial",
       grantBuff: {
@@ -5518,7 +5518,7 @@ const monsterAbilities = {
       },
     },
   ],
-  hyadonisu: [
+  filgrea: [
     {
       timing: "initial",
       grantBuff: {
@@ -5730,7 +5730,7 @@ const monsterAbilities = {
       },
     },
   ],
-  raio: [
+  cursedRaio: [
     {
       timing: "initial",
       grantBuff: {
@@ -5762,7 +5762,7 @@ const monsterAbilities = {
       },
     },
   ],
-  cursedgreatwalrus: [
+  cursedGreatWalrus: [
     {
       timing: "support",
       turnType: "even",
@@ -5790,7 +5790,7 @@ const monsterAbilities = {
       },
     },
   ],
-  cursedsealion: [
+  cursedSeaLion: [
     {
       timing: "support",
       turnType: "even",
@@ -6021,7 +6021,7 @@ const monsterAbilities = {
       },
     },
   ],
-  natsukusha: [
+  summerKushalami: [
     {
       timing: "support",
       grantBuff: {
@@ -6080,7 +6080,7 @@ const monsterAbilities = {
       },
     },
   ],
-  bigface: [
+  bigFace: [
     {
       name: "自動HP回復",
       timing: "afterActionHeal",
@@ -6089,7 +6089,7 @@ const monsterAbilities = {
       },
     },
   ],
-  azu: [
+  kingAzurail: [
     {
       timing: "initial",
       grantBuff: {
@@ -6182,7 +6182,7 @@ const monsterAbilities = {
       },
     },
   ],
-  kingreo: [
+  kingReo: [
     {
       timing: "initial",
       grantBuff: {
@@ -6260,7 +6260,7 @@ const monsterAbilities = {
       },
     },
   ],
-  doraji: [
+  summerDoraji: [
     {
       timing: "initial",
       grantBuff: {
@@ -6276,7 +6276,7 @@ const monsterAbilities = {
       },
     },
   ],
-  aurutoNew: [
+  aurutoCustom: [
     {
       timing: "initial",
       grantBuff: {
@@ -6304,7 +6304,7 @@ const monsterAbilities = {
       },
     },
   ],
-  skuroko: [
+  kurokoS: [
     {
       timing: "initial",
       grantBuff: {
@@ -6361,7 +6361,7 @@ const monsterAbilities = {
       },
     },
   ],
-  surahero: [
+  suraHero: [
     {
       timing: "initial",
       grantBuff: {
@@ -6403,7 +6403,7 @@ const monsterAbilities = {
       },
     },
   ],
-  suragirl: [
+  suraGirl: [
     {
       timing: "initial",
       grantBuff: {
@@ -6433,7 +6433,7 @@ const monsterAbilities = {
       },
     },
   ],
-  surabura: [
+  suraBlaster: [
     {
       timing: "initial",
       grantBuff: {
@@ -6562,7 +6562,7 @@ const monsterAbilities = {
       },
     },
   ],
-  surakyan: [
+  suraCancer: [
     {
       timing: "support",
       grantBuff: {
@@ -6581,7 +6581,7 @@ const monsterAbilities = {
       },
     },
   ],
-  weapon: [
+  finalWeapon: [
     {
       timing: "initial",
       grantBuff: {
@@ -6628,7 +6628,7 @@ const monsterAbilities = {
       grantBuff: { targetScope: "self", buffs: { preemptiveAction: {} } },
     },
   ],
-  hellclouder: [
+  hellClouder: [
     {
       timing: "initial",
       grantBuff: {
@@ -6646,7 +6646,7 @@ const monsterAbilities = {
       unavailableIf: (skillUser) => !hasEnoughMonstersOfType(skillUser.allies, "物質", 5),
       grantBuff: {
         targetScope: "enemies",
-        buffs: { hellclouderDebuff: { keepOnDeath: true, durationPolicy: "roundLimited", duration: 1 } },
+        buffs: { hellClouderDebuff: { keepOnDeath: true, durationPolicy: "roundLimited", duration: 1 } },
       },
     },
     {
@@ -6748,7 +6748,7 @@ const monsterAbilities = {
       },
     },
   ],
-  summergemma: [
+  summerGemma: [
     {
       timing: "initial",
       grantBuff: {
@@ -6826,7 +6826,7 @@ const monsterAbilities = {
       },
     },
   ],
-  maentyo: [
+  maencho: [
     {
       timing: "initial",
       grantBuff: {
@@ -6913,7 +6913,7 @@ const monsterAbilities = {
       },
     },
   ],
-  dokutama: [
+  kegareUzu: [
     {
       timing: "initial",
       grantBuff: {
@@ -7095,7 +7095,7 @@ const monsterAbilities = {
       },
     },
   ],
-  buon: [
+  cursedBuon: [
     {
       timing: "initial",
       grantBuff: {
@@ -7132,7 +7132,7 @@ const monsterAbilities = {
       },
     },
   ],
-  cursedesta: [
+  cursedEsta: [
     {
       timing: "initial",
       grantBuff: {
@@ -7158,7 +7158,7 @@ const monsterAbilities = {
       },
     },
   ],
-  ultrametakin: [
+  cursedUltraMetakin: [
     {
       timing: "initial",
       grantBuff: {
@@ -7193,7 +7193,7 @@ const monsterAbilities = {
       },
     },
   ],
-  smetakin: [
+  cursedMetakin: [
     {
       timing: "initial",
       grantBuff: {
@@ -7237,7 +7237,7 @@ const grantedAbilities = {
       },
     },
   },
-  tyopiAwakenedPreemptive: {
+  choPisaroAwakenedPreemptive: {
     timing: "support",
     grantBuff: {
       targetScope: "self",
@@ -7267,7 +7267,7 @@ const grantedAbilities = {
     },
   },
   // 超ピサロ剣聖覚醒時：次ターン全回復
-  tyopiAwakenedHeal: {
+  choPisaroAwakenedHeal: {
     name: "剣聖覚醒回復",
     timing: "support",
     removeAfterExecute: true,

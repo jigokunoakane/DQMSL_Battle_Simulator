@@ -1327,72 +1327,72 @@ document.getElementById("randomParty").addEventListener("click", function () {
 
 // 装備変更がある場合はswitchTab(0);
 document.getElementById("dragonParty").addEventListener("click", function () {
-  selectAllPartyMembers(["masudora", "sinri", "rusia", "orochi", "voruka"]);
-  selectGear("killerEarrings", 2);
+  selectAllPartyMembers(["masudora", "summerShinri", "summerAnlucia", "orochi", "voruka"]);
+  selectGear("killerPierce", 2);
   switchTab(0);
 });
 
 document.getElementById("yuzupa").addEventListener("click", function () {
-  selectAllPartyMembers(["world", "nerugeru", "erugi", "ifshiba", "skull"]);
+  selectAllPartyMembers(["world", "choNerugeru", "choErugi", "ifShiva", "skullKnight"]);
   selectGear("holyKingShield", 2);
   switchTab(0);
 });
 
 document.getElementById("siragapa").addEventListener("click", function () {
-  selectAllPartyMembers(["world", "erugi", "sosiden", "dream", "skull"]);
+  selectAllPartyMembers(["world", "choErugi", "soshiden", "dream", "skullKnight"]);
   changeDefaultSkill(selectingParty[0], 3, "防刃の守り");
-  selectGear("hunkiNail", 0);
+  selectGear("funkiNail", 0);
   changeDefaultSkill(selectingParty[3], 3, "体砕きの斬舞");
   changeDefaultSkill(selectingParty[4], 3, "体技封じの息");
   switchTab(0);
 });
 
 document.getElementById("omuRapu").addEventListener("click", function () {
-  selectAllPartyMembers(["omudo", "rapu", "esta", "dogu", "dorunisu"]);
+  selectAllPartyMembers(["choOmudo", "choRapu", "esta", "dogu", "titus"]);
   selectGear("clownHat", 4);
   switchTab(0);
 });
 
 document.getElementById("omuoru").addEventListener("click", function () {
-  selectAllPartyMembers(["omudo", "orugo", "nadoraga", "dogu", "dorunisu"]);
+  selectAllPartyMembers(["choOmudo", "choOrugo", "nadoraga", "dogu", "titus"]);
 });
 
 document.getElementById("marita").addEventListener("click", function () {
-  selectAllPartyMembers(["omudo", "zoma", "ryuou", "dorunisu", "oriharu"]);
+  selectAllPartyMembers(["choOmudo", "zoma", "ryuou", "titus", "oriharu"]);
   selectGear("hazamaSpear", 0);
   switchTab(0);
 });
 
 document.getElementById("demonParty").addEventListener("click", function () {
-  selectAllPartyMembers(["tanisu", "dhuran", "rogos", "tseru", "zuisho"]);
+  selectAllPartyMembers(["tanisu", "dhuran", "rogos", "summerGraytzel", "zuisho"]);
 });
 
 document.getElementById("beastParty").addEventListener("click", function () {
-  selectAllPartyMembers(["azu", "gorago", "tenkai", "reopa", "kingreo"]);
+  selectAllPartyMembers(["kingAzurail", "gorago", "tenkai", "reopa", "kingReo"]);
 });
 
 document.getElementById("slimeParty").addEventListener("click", function () {
-  selectAllPartyMembers(["goddess", "surahero", "suragirl", "surabura", "haguki"]);
+  selectAllPartyMembers(["goddess", "suraHero", "suraGirl", "suraBlaster", "haguki"]);
 });
 
 document.getElementById("slimehazama").addEventListener("click", function () {
-  selectAllPartyMembers(["goddess", "surahero", "hazama", "dorameta", "haguki"]);
+  selectAllPartyMembers(["goddess", "suraHero", "hazama", "dorameta", "haguki"]);
 });
 
 document.getElementById("materialParty").addEventListener("click", function () {
-  selectAllPartyMembers(["matter", "him", "weapon", "castle", "golem"]);
+  selectAllPartyMembers(["matter", "him", "finalWeapon", "castle", "golem"]);
 });
 
 document.getElementById("naturalParty").addEventListener("click", function () {
-  selectAllPartyMembers(["poseidon", "kashal", "summergemma", "amakamu", "oshabo"]);
+  selectAllPartyMembers(["poseidon", "kashal", "summerGemma", "amakamu", "oshabo"]);
 });
 
 document.getElementById("zombieParty").addEventListener("click", function () {
-  selectAllPartyMembers(["skullspider", "barazon", "razama", "maentyo", "desuso"]);
+  selectAllPartyMembers(["skullSpider", "barazon", "razama", "maencho", "desuso"]);
 });
 
 document.getElementById("masoParty").addEventListener("click", function () {
-  selectAllPartyMembers(["garumazzo", "garumazard", "buon", "raio", "ultrametakin"]);
+  selectAllPartyMembers(["garumazzo", "garumazard", "cursedBuon", "cursedRaio", "cursedUltraMetakin"]);
   changeDefaultSkill(selectingParty[3], 3, "けがれた狂風");
   selectGear("holyKingShield", 0);
   selectGear("hazardNail", 3);
@@ -5338,7 +5338,7 @@ function calculateDamage(
   }
 
   // 全ダメージ軽減
-  if (skillTarget.buffs.sinriReduction) {
+  if (skillTarget.buffs.shinriReduction) {
     damageModifier -= 0.3;
   }
   if (skillTarget.buffs.fireGuard && executingSkill.element === "fire") {
@@ -5382,14 +5382,14 @@ function calculateDamage(
     }
     damage *= damageModifier + 1;
     // そしでん・新たなる神・バーン魔獣化を反映
-    let sosidenBarrierMultiplier = 1;
+    let soshidenBarrierMultiplier = 1;
     let garumaBarrierMultiplier = 1;
     let vearnBarrierMultiplier = 1;
-    if (skillTarget.buffs.sosidenBarrier) {
+    if (skillTarget.buffs.soshidenBarrier) {
       if (["???", "超魔王", "超伝説"].some((targetRace) => skillUser.race.includes(targetRace))) {
-        sosidenBarrierMultiplier = 0.2;
+        soshidenBarrierMultiplier = 0.2;
       } else {
-        sosidenBarrierMultiplier = 0.5;
+        soshidenBarrierMultiplier = 0.5;
       }
     }
     // 新たなる神
@@ -5401,9 +5401,9 @@ function calculateDamage(
       vearnBarrierMultiplier = 0.25;
     }
     // 一応競合させておく
-    damage *= Math.min(sosidenBarrierMultiplier, garumaBarrierMultiplier, vearnBarrierMultiplier);
+    damage *= Math.min(soshidenBarrierMultiplier, garumaBarrierMultiplier, vearnBarrierMultiplier);
     // ヘルクラウダー退廃のかぜ 反射時の挙動は不明であり対象外とした HP50%で0.8倍、HP28%で0.63倍、HP1%で0.5倍から逆算
-    if (!isReflection && skillUser.buffs.hellclouderDebuff) {
+    if (!isReflection && skillUser.buffs.hellClouderDebuff) {
       damage *= Math.min(1, (skillUser.currentStatus.HP / skillUser.defaultStatus.HP) * 0.6 + 0.5);
     }
   }
@@ -7320,7 +7320,7 @@ const BUFF_MASTER = {
       message: "全属性耐性が あがった！",
     }),
   },
-  hellclouderDebuff: {
+  hellClouderDebuff: {
     getMessage: (target) => ({
       start: `${target.name}は HPが少ないほど`,
       message: "与えるダメージがさがる状態になった！",
@@ -7347,8 +7347,8 @@ const BUFF_MASTER = {
   abanPreemptive: {},
   angelMark: {},
   deathAbility: {},
-  sosidenBarrier: {},
-  sinriReduction: {},
+  soshidenBarrier: {},
+  shinriReduction: {},
   breathEnhancement: {},
   healEnhancement: {},
   pharaohPower: {},
@@ -7366,7 +7366,7 @@ const BUFF_MASTER = {
   asleepBreak: {},
   paralyzedBreak: {},
   poisonedBreak: {},
-  tyoryuLevel: {},
+  choRyuouLevel: {},
   vearnBarrier: {},
   metal: {},
   isUnbreakable: {},
@@ -7899,12 +7899,12 @@ async function transformTyoma(monster) {
       1: "竜の炎",
       2: "破滅の炎",
       3: "終焉の炎",
-    }[monster.buffs.tyoryuLevel.strength];
+    }[monster.buffs.choRyuouLevel.strength];
     monster.skill[1] = {
       1: "竜牙",
       2: "王の竜牙",
       3: "覇者の竜牙",
-    }[monster.buffs.tyoryuLevel.strength];
+    }[monster.buffs.choRyuouLevel.strength];
   } else if (monster.name === "魔界の神バーン") {
     displayMessage("＊「今ここに！！！", "  魔の時代来たる！！！！");
     await sleep(150);
@@ -7965,12 +7965,12 @@ async function transformTyoma(monster) {
       applyBuff(monster, { internalDefUp: { keepOnDeath: true, strength: 1 } });
       await sleep(100);
     }
-    if (monster.buffs.tyoryuLevel.strength > 1) {
+    if (monster.buffs.choRyuouLevel.strength > 1) {
       applyBuff(monster, { metal: { keepOnDeath: true, strength: 0.66 }, spdUp: { strength: 2, keepOnDeath: true, iconSrc: "spdUpkeepOnDeathstr2" } });
     }
     applyBuff(monster, { isUnbreakable: { keepOnDeath: true, left: 3, name: "ラストスタンド" } });
-    delete monster.buffs.tyoryuLevel.unDispellable;
-    monster.buffs.tyoryuLevel.keepOnDeath = true;
+    delete monster.buffs.choRyuouLevel.unDispellable;
+    monster.buffs.choRyuouLevel.keepOnDeath = true;
   }
 
   // 回復
@@ -9483,8 +9483,8 @@ function adjustBuffSize(buffSrc) {
     "images/buffIcons/breathBarrierstr-1.png",
     "images/buffIcons/breathBarrierstr-2.png",
     "images/buffIcons/iceResistancestr-3.png",
-    "images/buffIcons/tyoryuLevelstr3.png",
-    "images/buffIcons/tyoryuLevelstr2.png",
+    "images/buffIcons/choRyuouLevelstr3.png",
+    "images/buffIcons/choRyuouLevelstr2.png",
     "images/buffIcons/iceResistancestr-2.png",
     "images/buffIcons/windResistancestr-2.png",
     "images/buffIcons/windResistancestr-3.png",
@@ -9503,7 +9503,7 @@ function adjustBuffSize(buffSrc) {
     "images/buffIcons/intUpstr-2.png",
     "images/buffIcons/powerWeaken.png",
     "images/buffIcons/fireBreakBoost.png",
-    "images/buffIcons/tyoryuLevelstr1.png",
+    "images/buffIcons/choRyuouLevelstr1.png",
     "images/buffIcons/dragonPreemptiveAction6.png",
     "images/buffIcons/dragonPreemptiveAction8.png",
     "images/buffIcons/pharaohPower.png",

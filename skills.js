@@ -106,7 +106,7 @@
  * @property {StatBuffEffect} [paralyzedBreak]
  * @property {StatBuffEffect} [poisonedBreak]
  * @property {StatBuffEffect} [fireGuard]
- * @property {StatBuffEffect} [tyoryuLevel]
+ * @property {StatBuffEffect} [choRyuouLevel]
  * @property {StatBuffEffect} [worldBuff]
  * @property {StatBuffEffect} [weaponBuff]
  * @property {StatBuffEffect} [vearnBarrier]
@@ -191,10 +191,10 @@
  * @property {BaseBuffEffect} [deathAbility]
  * @property {BaseBuffEffect} [demonKingBarrier]
  * @property {BaseBuffEffect} [autoRadiantWave]
- * @property {BaseBuffEffect} [sosidenBarrier]
- * @property {BaseBuffEffect} [sinriReduction]
+ * @property {BaseBuffEffect} [soshidenBarrier]
+ * @property {BaseBuffEffect} [shinriReduction]
  * @property {BaseBuffEffect} [garumaBarrier]
- * @property {BaseBuffEffect} [hellclouderDebuff]
+ * @property {BaseBuffEffect} [hellClouderDebuff]
  * @property {BaseBuffEffect} [breathEnhancement]
  * @property {BaseBuffEffect} [rizuIceBuff]
  * @property {BaseBuffEffect} [healEnhancement]
@@ -1569,7 +1569,7 @@ const skill = [
     MPcost: 0,
     skipDeathCheck: true,
     act: async function (skillUser, skillTarget) {
-      const nerugeru = skillUser.allies.find((member) => member.id === "nerugeru");
+      const nerugeru = skillUser.allies.find((member) => member.name === "死を統べる者ネルゲル");
       if (!nerugeru.flags.isDead && !nerugeru.flags.hasTransformed) {
         // 生存かつ未変身の場合、リザオ有無にかわらずネルを一度落とす
         delete nerugeru.buffs.reviveBlock;
@@ -1599,7 +1599,7 @@ const skill = [
     MPcost: 0,
     skipDeathCheck: true,
     act: async function (skillUser, skillTarget) {
-      const nerugeru = skillUser.allies.find((member) => member.id === "nerugeru");
+      const nerugeru = skillUser.allies.find((member) => member.name === "死を統べる者ネルゲル");
       if (nerugeru.flags.willTransformNerugeru) {
         delete nerugeru.flags.willTransformNerugeru;
         for (const monster of skillUser.allies) {
@@ -3020,9 +3020,9 @@ const skill = [
     MPcost: 57,
     appliedEffect: { powerWeaken: { strength: 0.5, duration: 2 } },
     onComplete: async function (skillUser) {
-      if (skillUser.buffs.tyoryuLevel) {
-        const newStrength = Math.min(3, skillUser.buffs.tyoryuLevel.strength + 1);
-        skillUser.buffs.tyoryuLevel.strength = newStrength;
+      if (skillUser.buffs.choRyuouLevel) {
+        const newStrength = Math.min(3, skillUser.buffs.choRyuouLevel.strength + 1);
+        skillUser.buffs.choRyuouLevel.strength = newStrength;
         updateMonsterBuffsDisplay(skillUser);
       }
     },
