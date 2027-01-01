@@ -2,11 +2,10 @@
 // MARK: グローバル状態・定数・環境設定
 // ==========================================
 
-const PARTY_COUNT = 10;
-const PARTIES_PER_PLAYER = PARTY_COUNT / 2;
 const PARTY_SIZE = 5;
 const SKILL_SLOT_COUNT = 4;
 const DEFAULT_SEED_LIMIT = 120;
+const ALLOWED_AI_TYPES = ["ガンガンいこうぜ", "いのちだいじに", "とくぎつかうな"];
 const DEFAULT_AI_TYPE = "ガンガンいこうぜ";
 
 const STAT_KEYS = ["HP", "MP", "atk", "def", "spd", "int"];
@@ -178,25 +177,56 @@ const ABNORMALITY_BUFF_NAMES = {
   continuousMPHealing: "MP継続回復",
 };
 
-const allParties = Array.from({ length: PARTY_COUNT }, () => Array.from({ length: PARTY_SIZE }, () => ({})));
+const PARTY_STORAGE_KEY = "gp_simulator_parties";
+
+function generatePartyId() {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `party_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+}
+
+function createEmptyParty() {
+  return Array(PARTY_SIZE).fill(null);
+}
+
+const MAX_PARTY_NAME_LENGTH = 30;
+function normalizePartyName(rawName) {
+  if (typeof rawName !== "string") return "";
+  return Array.from(rawName.trim()).slice(0, MAX_PARTY_NAME_LENGTH).join("");
+}
+
+function createPartyEntry(members = createEmptyParty(), name = "") {
+  return {
+    id: generatePartyId(),
+    name: normalizePartyName(name),
+    members,
+  };
+}
+
+// 編成本体: Array<{ id: string, members: Array<MonsterBuildConfig | null> }>（上限なし・共通プール）
+let partyPool = [createPartyEntry()];
 
 // --- 編成画面の一時状態 ---
-let selectingPartyNum = 0;
-let playerASelectedPartyNumber = 0;
-let playerBSelectedPartyNumber = PARTIES_PER_PLAYER;
-let selectingParty = allParties[0];
 let currentPlayer = "A";
+let selectingPartyId = partyPool[0].id;
+let playerASelectedPartyId = null;
+let playerBSelectedPartyId = null;
+let playerASelectedPartyConfig = null;
+let playerBSelectedPartyConfig = null;
 // モンスター・装備選択時、選択中のmonster番号を記録
 let selectingMonsterNum = 0;
 let selectingGearNum = 0;
 let currentTab = 0;
 
 // --- 戦闘画面の一時状態 ---
+/** @type {any[]} */
 const parties = [];
 let currentMonsterIndex = 0;
 let currentTeamIndex = 0;
 const presetCommands = [];
 let gameRule = [];
+/** @type {{ turnNum: number, [key: string]: any }} */
 let fieldState = {};
 let turnOrder = [];
 let deathActionQueue = [];
@@ -658,6 +688,8 @@ function getRandomLivingPartyMember(skillUser) {
 // 使用不可の場合true
 function isSkillUnavailableForAI(skillName) {
   const skillInfo = findSkillByName(skillName);
+  if (!skillInfo) return true;
+
   const unavailableSkillsOnAI = [
     "エンドブレス",
     "ツイスター",
@@ -710,518 +742,204 @@ function isSkillUnavailableForAI(skillName) {
 // MARK: パーティ編成
 // ==========================================
 
-function switchParty() {
-  // selectingPartyNumを選択値に更新して、パテ切り替え
-  // switchPartyに変更
-  selectingPartyNum = Number(document.getElementById("switchParty").value);
-  selectingParty = allParties[selectingPartyNum];
+const MONSTERS_WITH_DESCRIPTION = ["新生イブール", "強新生アウルート", "新生転生マジェス・ドレアム", "殺りくの神ダークドレアム"];
 
-  // 頭モンスターを選択状態に
-  // これで、icon2種、ステ、種増分、種選択、特技の表示更新も兼ねる
-  switchTab(0);
+/**
+ * プリセット編成定義（すべて MonsterBuildConfig 互換オブジェクト配列で統一）
+ * buttonId をそのままキーにしてイベント登録する
+ */
+const PARTY_PRESETS = {
+  dragonParty: [{ id: "masudora" }, { id: "summerShinri" }, { id: "summerAnlucia", gear: "killerPierce" }, { id: "orochi" }, { id: "voruka" }],
+  yuzupa: [{ id: "world" }, { id: "choNerugeru" }, { id: "choErugi", gear: "holyKingShield" }, { id: "ifShiva" }, { id: "skullKnight" }],
+  siragapa: [
+    {
+      id: "world",
+      gear: "funkiNail",
+      skills: { 3: "防刃の守り" },
+    },
+    { id: "choErugi" },
+    { id: "soshiden" },
+    {
+      id: "dream",
+      skills: { 3: "体砕きの斬舞" },
+    },
+    {
+      id: "skullKnight",
+      skills: { 3: "体技封じの息" },
+    },
+  ],
+  omuRapu: [{ id: "choOmudo" }, { id: "choRapu" }, { id: "esta" }, { id: "dogu" }, { id: "titus", gear: "clownHat" }],
+  omuoru: [{ id: "choOmudo" }, { id: "choOrugo" }, { id: "nadoraga" }, { id: "dogu" }, { id: "titus" }],
+  marita: [{ id: "choOmudo", gear: "hazamaSpear" }, { id: "zoma" }, { id: "ryuou" }, { id: "titus" }, { id: "oriharu" }],
+  demonParty: [{ id: "tanisu" }, { id: "dhuran" }, { id: "rogos" }, { id: "summerGraytzel" }, { id: "zuisho" }],
+  beastParty: [{ id: "kingAzurail" }, { id: "gorago" }, { id: "tenkai" }, { id: "reopa" }, { id: "kingReo" }],
+  slimeParty: [{ id: "goddess" }, { id: "suraHero" }, { id: "suraGirl" }, { id: "suraBlaster" }, { id: "haguki" }],
+  slimehazama: [{ id: "goddess" }, { id: "suraHero" }, { id: "hazama" }, { id: "dorameta" }, { id: "haguki" }],
+  materialParty: [{ id: "matter" }, { id: "him" }, { id: "finalWeapon" }, { id: "castle" }, { id: "golem" }],
+  naturalParty: [{ id: "poseidon" }, { id: "kashal" }, { id: "summerGemma" }, { id: "amakamu" }, { id: "oshabo" }],
+  zombieParty: [{ id: "skullSpider" }, { id: "barazon" }, { id: "razama" }, { id: "maencho" }, { id: "desuso" }],
+  masoParty: [
+    { id: "garumazzo" },
+    { id: "garumazard" },
+    { id: "cursedBuon" },
+    {
+      id: "cursedRaio",
+      gear: "hazardNail",
+      skills: { 3: "けがれた狂風" },
+    },
+    { id: "cursedUltraMetakin" },
+  ],
+};
 
-  // selectingPartyの中身からアイコンを展開
-  for (let i = 0; i < PARTY_SIZE; i++) {
-    updatePartyIcon(i);
+// --- データ正規化・展開・シリアライズ ---
+
+function getDefaultGearId(base) {
+  return base.defaultGear && findGearById(base.defaultGear) ? base.defaultGear : null;
+}
+
+function getDefaultSkills(base) {
+  return Array.from({ length: SKILL_SLOT_COUNT }, (_, i) => base.initialSkill[i] ?? "");
+}
+
+function getDefaultDisabledSkills(base, skills) {
+  const rawDisabled = Array.isArray(base.initialAIDisabledSkills) ? base.initialAIDisabledSkills : [];
+  return [...new Set(rawDisabled.filter((name) => typeof name === "string" && skills.includes(name)))];
+}
+
+function getDefaultAiType(base) {
+  return ALLOWED_AI_TYPES.includes(base.defaultAiType) ? base.defaultAiType : DEFAULT_AI_TYPE;
+}
+
+function areStringSetsEqual(a, b) {
+  const setA = new Set(a);
+  const setB = new Set(b);
+  if (setA.size !== setB.size) return false;
+  for (const item of setA) {
+    if (!setB.has(item)) return false;
   }
+  return true;
 }
 
-document.getElementById("switchParty").addEventListener("change", function (event) {
-  switchParty();
-});
+/**
+ * 種振りを 0〜100 の5刻みかつ seedLimit 以内に正規化する
+ */
+function normalizeSeed(rawSeed, baseSeed, seedLimit) {
+  let remaining = Math.max(0, Math.floor(seedLimit / 5) * 5);
+  const hasRawSeed = isPlainObject(rawSeed);
+  const normalized = {};
 
-// selectingPartyのうちn番目のpartyIconを更新する関数
-function updatePartyIcon(number) {
-  const monster = selectingParty[number];
-  const iconSrc = Object.keys(monster).length !== 0 ? `images/icons/${monster.id}.jpeg` : `images/icons/unselected.jpeg`;
-  const gearSrc = Object.keys(monster).length !== 0 && monster.gear ? `images/gear/${monster.gear?.id}.jpeg` : `images/gear/unGeared.jpeg`;
-  document.getElementById(`partyIcon${number}`).src = iconSrc;
-  document.getElementById(`partyGear${number}`).src = gearSrc;
-}
-
-// switchPartyのoptionを安全かつ一括で再構築するヘルパー
-function updatePartySelectOptions(selectElement, startValue, endValue, labelOffset) {
-  selectElement.innerHTML = "";
-  const fragment = document.createDocumentFragment();
-  for (let i = startValue; i <= endValue; i++) {
-    const option = document.createElement("option");
-    option.value = i - 1;
-    option.textContent = `パーティ${i - labelOffset}`;
-    fragment.appendChild(option);
-  }
-  selectElement.appendChild(fragment);
-}
-
-// タブ処理
-
-// tab選択時の詳細や表示中の切り替えだけ
-function addTabClass(targetTabNum) {
-  const tabButtons = document.querySelectorAll(".eachTab");
-  const targetTabButton = document.getElementById(`tab${targetTabNum}`);
-  tabButtons.forEach((tabButton) => {
-    tabButton.classList.remove("selectedTab");
-    tabButton.textContent = "詳細";
-  });
-  targetTabButton.classList.add("selectedTab");
-  targetTabButton.textContent = "表示中";
-}
-
-document.querySelectorAll(".eachTab").forEach((button, index) => {
-  button.addEventListener("click", () => {
-    switchTab(index);
-  });
-});
-
-function switchTab(tabNumber) {
-  // 性能詳細の表示初期化
-  document.getElementById("monsterDescriptionButton").style.display = "none";
-  // tab button押した時または新規モンスター選択時に起動、currentTab更新、引数tabNum番目のモンスター情報を取り出して下に表示(ステ、特技、種)
-  // tabの中身が存在するとき
-  if (Object.keys(selectingParty[tabNumber]).length !== 0) {
-    currentTab = tabNumber;
-    adjustStatusAndSkillDisplay();
-    // タブ自体の詳細/表示中を切り替え
-    addTabClass(tabNumber);
-    disableSeedSelect(false);
-    // 性能詳細の表示制御
-    if (["新生イブール", "強新生アウルート", "新生転生マジェス・ドレアム", "殺りくの神ダークドレアム"].includes(selectingParty[currentTab].name)) {
-      document.getElementById("monsterDescriptionButton").style.display = "inline";
-    }
-  } else if (tabNumber === 0) {
-    // 中身が空かつ0は例外的に空tab選択可能にして、初期表示
-    currentTab = tabNumber;
-    // タブ自体の詳細/表示中を切り替え
-    addTabClass(tabNumber);
-    // 各種表示reset
-    // skill表示を空に
-    for (let i = 0; i < SKILL_SLOT_COUNT; i++) {
-      document.getElementById(`skill${i}`).value = "";
-    }
-    document.querySelectorAll(".skillEnabledCheckBox").forEach((checkbox) => {
-      checkbox.disabled = true;
-      checkbox.checked = false;
-    });
-    // 種表示reset（SEED_KEYSを使用）
-    SEED_KEYS.forEach((key) => {
-      document.getElementById(`selectSeed${key}`).value = 0;
-    });
-    // 増分表示・表示値reset
-    STAT_KEYS.forEach((stat) => {
-      document.getElementById(`statusInfoSeedIncrement${stat}`).textContent = "(+0)";
-      document.getElementById(`statusInfoDisplayStatus${stat}`).textContent = "0";
-    });
-    // 素早さ予測値reset
-    document.getElementById("predictedSpeed").textContent = "";
-    document.getElementById("changeDefaultAiType").value = DEFAULT_AI_TYPE;
-    // ウェイトresetは関数 空ではないpartyでswitchTab(0)した場合に0表示にならないよう
-    calculateWeight();
-    // 装備増分表示reset adjustStatusAndSkillDisplayを実行しない分ここで
-    displayGearIncrement();
-    // 種選択無効化
-    disableSeedSelect(true);
-  }
-}
-
-async function selectAllPartyMembers(monsters) {
-  for (let i = 0; i < monsters.length; i++) {
-    selectingMonsterNum = i;
-    selectMonster(monsters[selectingMonsterNum]);
-  }
-  switchTab(0);
-}
-
-// monster選択部分
-// 枠をクリック時、ウィンドウを開き、どの枠を選択中か取得、selectingMonsterIcon(partyIcon0-4)、selectingMonsterNum(0-4)
-// global: selectingMonsterNumを使用
-document.querySelectorAll(".partyIcon").forEach((icon) => {
-  icon.addEventListener("click", function () {
-    document.body.classList.add("noScroll");
-    document.getElementById("selectMonsterOverlay").style.visibility = "visible";
-    document.getElementById("selectMonsterPopupWindow").style.opacity = "1";
-    // どの要素をクリックして選択中か格納
-    const selectingMonsterIcon = icon.id;
-    // 要素idから選択中のモンスターの数値を生成
-    selectingMonsterNum = Number(selectingMonsterIcon.replace(/(party|Icon)/g, ""));
-  });
-});
-
-// まわりクリックで閉じる
-document.getElementById("selectMonsterOverlay").addEventListener("click", function () {
-  // ここselectMonsterBg_grayではなくselectMonsterOverlayにすると、ウィンドウ白部分をタップでウィンドウ閉じるように
-  document.body.classList.remove("noScroll");
-  document.getElementById("selectMonsterOverlay").style.visibility = "hidden";
-  document.getElementById("selectMonsterPopupWindow").style.opacity = "0";
-});
-
-// window内の各画像クリックで、選択処理を起動
-document.querySelectorAll(".monsterListIcon").forEach((img) => {
-  img.addEventListener("click", () => {
-    const imgSrc = img.getAttribute("src");
-    const selectedMonsterId = imgSrc.replace("images/icons/", "").replace(".jpeg", "");
-    selectMonster(selectedMonsterId);
-  });
-});
-
-// ポップアップ内各画像クリックで、そのモンスターを代入してウィンドウを閉じる
-function selectMonster(monsterId) {
-  // 選択中partyの該当monsterに引数monsterNameとidが等しいmonsterのデータの配列を丸ごと代入
-  selectingParty[selectingMonsterNum] = structuredClone(findMonsterById(monsterId));
-  // 新規生成したselectingMonster内に、initialからdefaultを作成、以下defaultを操作する
-  selectingParty[selectingMonsterNum].defaultSkill = [...selectingParty[selectingMonsterNum].initialSkill];
-  // disabledSkillsByPlayer配列を生成
-  selectingParty[selectingMonsterNum].disabledSkillsByPlayer = [...(selectingParty[selectingMonsterNum].initialAIDisabledSkills || [])];
-  // 表示更新
-  updatePartyIcon(selectingMonsterNum);
-
-  // 格納後、新規モンスターの詳細を表示するため、selectingMonsterNumのtabに表示を切り替える
-  switchTab(selectingMonsterNum);
-
-  // ポップアップウィンドウを閉じる
-  document.body.classList.remove("noScroll");
-  document.getElementById("selectMonsterOverlay").style.visibility = "hidden";
-  document.getElementById("selectMonsterPopupWindow").style.opacity = "0";
-
-  // 初期表示状態で種選択が無効化されている場合に解除
-  disableSeedSelect(false);
-
-  // デフォ装備選択
-  if (selectingParty[selectingMonsterNum].defaultGear) {
-    selectGear(selectingParty[selectingMonsterNum].defaultGear, selectingMonsterNum);
-  }
-}
-
-// 装備選択部分
-// 装備枠クリック時、ウィンドウを開き、どの装備枠を選択中か取得
-// global: selectingGearNumを使用
-document.querySelectorAll(".partyGear").forEach((icon) => {
-  icon.addEventListener("click", function () {
-    // どの装備をクリックして選択中か格納
-    const selectingGear = icon.id;
-    // 要素idから選択中の装備の数値を生成
-    selectingGearNum = Number(selectingGear.replace(/(party|Gear)/g, ""));
-    // モンスターが空のときはreturn
-    if (Object.keys(selectingParty[selectingGearNum]).length === 0) return;
-    document.body.classList.add("noScroll");
-    document.getElementById("selectGearOverlay").style.visibility = "visible";
-    document.getElementById("selectGearPopupWindow").style.opacity = "1";
-  });
-});
-
-// まわりクリックで閉じる
-document.getElementById("selectGearOverlay").addEventListener("click", function () {
-  // ここselectGearBg_grayではなくselectGearOverlayにすると、ウィンドウ白部分をタップでウィンドウ閉じる
-  document.body.classList.remove("noScroll");
-  document.getElementById("selectGearOverlay").style.visibility = "hidden";
-  document.getElementById("selectGearPopupWindow").style.opacity = "0";
-});
-
-// window内の各画像クリックで、選択処理を起動
-document.querySelectorAll(".gearList").forEach((img) => {
-  img.addEventListener("click", () => {
-    const imgSrc = img.getAttribute("src");
-    const selectedGearId = imgSrc.replace("images/gear/", "").replace(".jpeg", "");
-    selectGear(selectedGearId);
-  });
-});
-
-// ポップアップ内各画像クリックで、その装備を代入してウィンドウを閉じる
-function selectGear(gearId, newSelectingGearNum = null) {
-  // 引数存在時は更新
-  if (newSelectingGearNum !== null) {
-    selectingGearNum = newSelectingGearNum;
-  }
-  // 表示値計算などはcurrentTabを元に情報を取得するため、タブ遷移しておく
-  switchTab(selectingGearNum);
-  // 選択中partyの該当monsterの装備を変更
-  const foundGear = findGearById(gearId);
-  selectingParty[selectingGearNum].gear = { ...foundGear };
-  // 表示更新
-  updatePartyIcon(selectingGearNum);
-
-  // currentTabや種も不変のため、display再計算と表示変更のみ
-  calcAndAdjustDisplayStatus();
-  // 装備増分表示はreset
-  displayGearIncrement();
-
-  // ポップアップウィンドウを閉じる
-  document.body.classList.remove("noScroll");
-  document.getElementById("selectGearOverlay").style.visibility = "hidden";
-  document.getElementById("selectGearPopupWindow").style.opacity = "0";
-}
-
-// 体重計
-function calculateWeight() {
-  let weightSum = 0;
-  for (const monster of selectingParty.filter((element) => Object.keys(element).length !== 0)) {
-    weightSum += monster.weight;
-    const gearData = monster.gear;
-    if (gearData && !gearData.noWeightMonsters?.includes(monster.name) && !(gearData.noWeightSubRace && monster.subRace.includes(gearData.noWeightSubRace))) {
-      weightSum += gearData.weight;
-    }
-  }
-  document.getElementById("weightSum").textContent = `w${weightSum}`;
-}
-
-// switchTabでタブ遷移時や新規モンス選択時起動、currentTabのステータス、特技、種select、種増分表示更新
-function adjustStatusAndSkillDisplay() {
-  // 丸ごと放り込まれているor操作済みのため、ただ引っ張ってくれば良い
-  // 所持特技名表示変更
-  addSkillOptions();
-  // 種表示変更
-  SEED_KEYS.forEach((key) => {
-    document.getElementById(`selectSeed${key}`).value = selectingParty[currentTab].seed[key];
-  });
-  displayGearIncrement();
-  changeSeedSelect();
-  document.getElementById("changeDefaultAiType").value = selectingParty[currentTab].defaultAiType || DEFAULT_AI_TYPE;
-}
-
-function addSkillOptions() {
-  const monster = selectingParty[currentTab];
-  const initialSkills = monster.initialSkill;
-  const anotherSkills = monster.anotherSkills;
-  const familySkills = FAMILY_SKILLS[monster.race[0]];
-  const familySkillsAvailableForRankS = FAMILY_SKILLS_RANK_S[monster.race[0]];
-
-  let targetCollabSkills = null;
-  if (!monster.race.includes("超魔王") && !monster.race.includes("超伝説")) {
-    const matchedSubRace = Object.keys(COLLAB_SKILLS).find((subRace) => monster.subRace.includes(subRace));
-    if (matchedSubRace) {
-      targetCollabSkills = COLLAB_SKILLS[matchedSubRace];
-    }
+  for (const key of SEED_KEYS) {
+    const sourceVal = hasRawSeed ? (rawSeed[key] ?? 0) : (baseSeed?.[key] ?? 0);
+    const rawVal = Number(sourceVal);
+    const snapped = Number.isFinite(rawVal) ? Math.max(0, Math.min(100, Math.floor(rawVal / 5) * 5)) : 0;
+    const clamped = Math.min(snapped, remaining);
+    normalized[key] = clamped;
+    remaining -= clamped;
   }
 
-  for (let j = 0; j < SKILL_SLOT_COUNT; j++) {
-    const selectElement = document.getElementById(`skill${j}`);
-    selectElement.innerHTML = "";
+  return normalized;
+}
 
-    const option = document.createElement("option");
-    option.value = "";
-    option.hidden = true;
-    option.disabled = true;
-    option.textContent = "選択してください";
-    selectElement.appendChild(option);
-
-    // 固有特技を追加 (ここはdefaultではなくinitial)
-    const defaultOptGroup = document.createElement("optgroup");
-    defaultOptGroup.label = "固有特技";
-    for (const skill of initialSkills) {
-      const option = document.createElement("option");
-      option.value = skill;
-      option.text = skill;
-      defaultOptGroup.appendChild(option);
-    }
-    selectElement.appendChild(defaultOptGroup);
-
-    // その他特技を追加
-    if (anotherSkills) {
-      const anotherOptGroup = document.createElement("optgroup");
-      anotherOptGroup.label = "その他特技";
-      for (const skill of anotherSkills) {
-        const option = document.createElement("option");
-        option.value = skill;
-        option.text = skill;
-        anotherOptGroup.appendChild(option);
-      }
-      selectElement.appendChild(anotherOptGroup);
-    }
-
-    if (
-      monster.race.length < 2 &&
-      ((monster.rank === 10 && familySkills) || familySkillsAvailableForRankS) &&
-      !NO_FAMILY_SKILL_MONSTERS.includes(monster.name) &&
-      !monster.subRace.includes("魔童子") &&
-      !monster.subRace.includes("FFBE")
-    ) {
-      const familySkillsToUse = [];
-      if (monster.rank === 10 && familySkills) {
-        familySkillsToUse.push(...familySkills);
-      }
-      if (familySkillsAvailableForRankS) {
-        familySkillsToUse.push(...familySkillsAvailableForRankS);
-      }
-      if (familySkillsToUse.length > 0) {
-        const familyOptGroup = document.createElement("optgroup");
-        familyOptGroup.label = "系統特技";
-
-        for (const skill of familySkillsToUse) {
-          const option = document.createElement("option");
-          option.value = skill;
-          option.text = skill;
-          familyOptGroup.appendChild(option);
-        }
-        selectElement.appendChild(familyOptGroup);
-      }
-    }
-
-    // コラボ特技を追加
-    if (targetCollabSkills) {
-      const collabOptGroup = document.createElement("optgroup");
-      collabOptGroup.label = "コラボ卵特技";
-      for (const skill of targetCollabSkills) {
-        const option = document.createElement("option");
-        option.value = skill;
-        option.text = skill;
-        collabOptGroup.appendChild(option);
-      }
-      selectElement.appendChild(collabOptGroup);
-    }
-
-    // 超マス特技を追加
-    if (
-      !NO_SUPER_OPT_MONSTERS.includes(monster.name) &&
-      !monster.race.includes("超魔王") &&
-      !monster.race.includes("超伝説") &&
-      !monster.subRace.includes("魔童子") &&
-      !monster.subRace.includes("FFBE") &&
-      monster.rank > 7
-    ) {
-      const superOptGroup = document.createElement("optgroup");
-      superOptGroup.label = "超マス特技";
-      for (const skill of SUPER_SKILLS) {
-        const option = document.createElement("option");
-        option.value = skill;
-        option.text = skill;
-        superOptGroup.appendChild(option);
-      }
-      selectElement.appendChild(superOptGroup);
-    }
-
-    // 全特技を追加
-    if (document.getElementById("enableAllSkill").checked) {
-      const allOptGroup = document.createElement("optgroup");
-      allOptGroup.label = "全特技";
-
-      const allSkills = getAvailableSkillsForOthers();
-      for (const skillInfo of allSkills) {
-        const option = document.createElement("option");
-        option.value = skillInfo.name;
-        option.text = skillInfo.name;
-        allOptGroup.appendChild(option);
-      }
-      selectElement.appendChild(allOptGroup);
-    }
-
-    // 現在のdefaultSkillを選択状態にする selectMonster内で生成または既に変更されたdefaultをselect要素に代入
-    document.getElementById(`skill${j}`).value = monster.defaultSkill[j];
+/**
+ * 1枠分の編成データを検証・正規化して MonsterBuildConfig (または null) を返す
+ */
+function normalizeBuildEntry(rawEntry) {
+  if (!rawEntry || typeof rawEntry !== "object" || typeof rawEntry.id !== "string") {
+    return null;
   }
-  // タブ遷移や初期選択で挿入されたselect要素のskillに応じてcheckBoxを変更
-  adjustCheckBox();
-}
 
-function adjustCheckBox() {
-  for (let i = 0; i < SKILL_SLOT_COUNT; i++) {
-    const targetSkillName = selectingParty[currentTab].defaultSkill[i];
-    // タブ遷移や初期選択で挿入されたそれぞれのskillに応じてcheckBoxを変更
-    if (isSkillUnavailableForAI(targetSkillName)) {
-      // 選択不可の場合はdisable化
-      document.getElementById(`skillEnabled${i}`).disabled = true;
-      document.getElementById(`skillEnabled${i}`).checked = false;
-    } else {
-      // 選択可能な場合、disabledは解除
-      document.getElementById(`skillEnabled${i}`).disabled = false;
-      // disabledSkillsByPlayerに含まれている場合checkを外す
-      if (selectingParty[currentTab].disabledSkillsByPlayer.includes(targetSkillName)) {
-        document.getElementById(`skillEnabled${i}`).checked = false;
-      } else {
-        document.getElementById(`skillEnabled${i}`).checked = true;
-      }
+  const base = findMonsterById(rawEntry.id);
+  if (!base) {
+    return null;
+  }
+
+  // gear: undefined ならマスタの defaultGear、null なら装備なし、文字列なら存在確認して設定
+  let gearId = null;
+  if (rawEntry.gear === undefined) {
+    gearId = getDefaultGearId(base);
+  } else if (typeof rawEntry.gear === "string" && findGearById(rawEntry.gear)) {
+    gearId = rawEntry.gear;
+  }
+
+  const seedLimit = base.seedLimit ?? DEFAULT_SEED_LIMIT;
+  const seed = normalizeSeed(rawEntry.seed, base.seed, seedLimit);
+
+  // skills: 変更スロットのみのインデックスマップ（例: { "3": "防刃の守り" }）から配列へ展開
+  const rawSkills = isPlainObject(rawEntry.skills) ? rawEntry.skills : null;
+  const skills = Array.from({ length: SKILL_SLOT_COUNT }, (_, i) => {
+    const rawSkill = rawSkills && Object.prototype.hasOwnProperty.call(rawSkills, i) ? rawSkills[i] : undefined;
+    if (typeof rawSkill === "string" && findSkillByName(rawSkill)) {
+      return rawSkill;
     }
-  }
-}
-
-// skill select変更
-for (let i = 0; i < SKILL_SLOT_COUNT; i++) {
-  document.getElementById(`skill${i}`).addEventListener("change", function (event) {
-    const skillIndex = parseInt(event.target.id.replace("skill", ""), 10);
-    const newSkillName = event.target.value;
-    // 現在のtabのmonsterのskillを変更する
-    changeDefaultSkill(selectingParty[currentTab], skillIndex, newSkillName);
-  });
-}
-
-// 関数実行時はselect表示が更新されないので注意 currentTabでないmonsterを変更するのは問題ないが
-function changeDefaultSkill(monster, skillIndex, newSkillName) {
-  const oldSkillName = monster.defaultSkill[skillIndex];
-  // select表示は更新済なので内部データを更新
-  monster.defaultSkill[skillIndex] = newSkillName;
-  // 前のskillを記録 更新後もし4枠内に存在しない場合はdisabledSkillsByPlayerから削除
-  if (!monster.defaultSkill.includes(oldSkillName)) {
-    monster.disabledSkillsByPlayer = monster.disabledSkillsByPlayer.filter((skillName) => skillName !== oldSkillName);
-  }
-  // 新規選択skill(event.target.value)をdisabledSkillsByPlayerから削除してAI使用可能にする
-  monster.disabledSkillsByPlayer = monster.disabledSkillsByPlayer.filter((skillName) => skillName !== newSkillName);
-  // checkBox全体を更新
-  adjustCheckBox();
-}
-
-// skillEnabled0 から skillEnabled3 までの checkbox の変更イベントリスナーを設定
-for (let i = 0; i < SKILL_SLOT_COUNT; i++) {
-  const checkbox = document.getElementById(`skillEnabled${i}`);
-  checkbox.addEventListener("change", function (event) {
-    const skillIndex = parseInt(event.target.id.replace("skillEnabled", ""), 10);
-    const monster = selectingParty[currentTab];
-    if (event.target.checked) {
-      // checkされた場合、使用禁止リストから削除して使用可能にする
-      monster.disabledSkillsByPlayer = monster.disabledSkillsByPlayer.filter((skillName) => skillName !== monster.defaultSkill[skillIndex]);
-    } else {
-      // checkが外された場合、disabledSkillsByPlayer配列にスキルを追加して使用禁止に (既に存在する場合は追加しない)
-      if (!monster.disabledSkillsByPlayer.includes(monster.defaultSkill[skillIndex])) {
-        monster.disabledSkillsByPlayer.push(monster.defaultSkill[skillIndex]);
-      }
-    }
-  });
-}
-
-// 全特技選択可のトグルに応じてselectを変更
-document.getElementById("enableAllSkill").addEventListener("change", function (event) {
-  if (Object.keys(selectingParty[currentTab]).length !== 0) {
-    addSkillOptions();
-  }
-});
-
-// 種変更時: 選択された数値を取得しparty内の現在のtabのmonster情報として格納、種max120処理と、seedIncrementCalcによる増分計算、格納、表示
-// tab遷移・モンスター変更時: switchTabからadjustStatusAndSkillDisplay、changeSeedSelectを起動、seedIncrementCalcで増分計算 このとき種表示変更は実行済なので前半は無意味
-function changeSeedSelect() {
-  const monster = selectingParty[currentTab];
-  let totalSeed = 0;
-
-  // 各種の値を取得・代入・合計値を加算
-  SEED_KEYS.forEach((key) => {
-    const val = Number(document.getElementById(`selectSeed${key}`).value);
-    monster.seed[key] = val;
-    totalSeed += val;
+    return base.initialSkill[i] ?? "";
   });
 
-  // 増分計算・表示
-  seedIncrementCalc();
+  const disabledSkills = Array.isArray(rawEntry.disabledSkills)
+    ? [...new Set(rawEntry.disabledSkills.filter((name) => typeof name === "string" && skills.includes(name)))]
+    : getDefaultDisabledSkills(base, skills);
 
-  // 上限120を超えて種を振れないよう無効化
-  const seedLimit = monster.seedLimit || DEFAULT_SEED_LIMIT;
-  const remainingSelectSeedSum = seedLimit - totalSeed;
+  const fallbackAiType = getDefaultAiType(base);
+  const aiType = ALLOWED_AI_TYPES.includes(rawEntry.aiType) ? rawEntry.aiType : fallbackAiType;
 
-  document.querySelectorAll(".selectSeed").forEach(function (element) {
-    const selectedValue = parseInt(element.value);
-    const newLimit = remainingSelectSeedSum + selectedValue;
-
-    const options = element.options;
-    for (let i = 0; i < options.length; i++) {
-      const optionValue = parseInt(options[i].value);
-      options[i].disabled = optionValue > newLimit;
-    }
-  });
+  return {
+    id: base.id,
+    gear: gearId,
+    seed,
+    skills,
+    disabledSkills,
+    aiType,
+  };
 }
 
-// それぞれにchangeイベントを設定
-document.querySelectorAll(".selectSeed").forEach((select) => {
-  select.addEventListener("change", changeSeedSelect);
-});
+function normalizeParty(rawParty) {
+  if (!Array.isArray(rawParty)) return createEmptyParty();
+  return Array.from({ length: PARTY_SIZE }, (_, i) => normalizeBuildEntry(rawParty[i]));
+}
 
-// 種の増分を計算
+function getPartyById(partyId) {
+  return partyPool.find((party) => party.id === partyId) ?? null;
+}
+
+function getPartyIndexById(partyId) {
+  return partyPool.findIndex((party) => party.id === partyId);
+}
+
+function getCurrentParty() {
+  return getPartyById(selectingPartyId) ?? partyPool[0];
+}
+
+function getCurrentMembers() {
+  return getCurrentParty()?.members ?? [];
+}
+
+function getPartyDisplayName(party, index = getPartyIndexById(party?.id)) {
+  const name = normalizePartyName(party?.name);
+  return name || `パーティ${index >= 0 ? index + 1 : 1}`;
+}
+
+function isPartyEmpty(party) {
+  return !party?.members?.some(Boolean);
+}
+
+/**
+ * name を除くパーティ内容の一致判定用キーを生成する（disabledSkills の順序は無視・パーティ名は無視）
+ */
+function getPartyContentSignature(members) {
+  const normalized = members.map((entry) => {
+    if (!entry) return null;
+    return [entry.id, entry.gear ?? null, SEED_KEYS.map((key) => entry.seed[key] ?? 0), entry.skills, [...entry.disabledSkills].sort(), entry.aiType];
+  });
+  return JSON.stringify(normalized);
+}
+
+/**
+ * 種の増分を計算
+ */
 function calcSeedIncrement(seed) {
   const sum = (limit, arr) => {
+    const safeLimit = Math.max(0, Math.min(Math.floor(limit), arr.length));
     let total = 0;
-    for (let i = 0; i < limit; i++) total += arr[i];
+    for (let i = 0; i < safeLimit; i++) total += arr[i];
     return total;
   };
   const limits = {
@@ -1240,212 +958,410 @@ function calcSeedIncrement(seed) {
   };
 }
 
-// selectingParty[currentTab].seedIncrementに格納、表示を更新する
-function seedIncrementCalc() {
-  const monster = selectingParty[currentTab];
-  monster.seedIncrement = calcSeedIncrement(monster.seed);
-  STAT_KEYS.forEach((key) => {
-    document.getElementById(`statusInfoSeedIncrement${key}`).textContent = `(+${monster.seedIncrement[key]})`;
-  });
-  calcAndAdjustDisplayStatus();
-}
-
-function calcAndAdjustDisplayStatus() {
-  const monster = selectingParty[currentTab];
-  const gearStatus = monster.gear?.status || {};
-
-  monster.displayStatus = {};
-  STAT_KEYS.forEach((key) => {
-    monster.displayStatus[key] = monster.status[key] + monster.seedIncrement[key] + (gearStatus[key] || 0);
-    document.getElementById(`statusInfoDisplayStatus${key}`).textContent = monster.displayStatus[key];
-  });
-
-  // ウェイト更新
-  calculateWeight();
-
-  // 素早さ予測値の更新
-  const firstMonster = selectingParty.find((obj) => Object.keys(obj).length !== 0);
-  const predictedSpeed = calculateFinalStat(monster, firstMonster, "spd", selectingParty);
-  document.getElementById("predictedSpeed").textContent = predictedSpeed;
-}
-
-// リーダー特性・装備倍率・固定値加算・HP/MP共通ボーナスを反映した最終ステータスを算出する
-function calculateFinalStat(monster, leaderMonster, statKey, party) {
-  let multiplier = getLeaderSkillMultiplier(monster, leaderMonster, statKey, party);
-  multiplier += getGearMultiplierBonus(monster, statKey);
-
-  if (statKey === "HP" || statKey === "MP") {
-    multiplier += 0.04;
+function calcDisplayStatus(baseStatus, seedIncrement, gearData) {
+  const gearStatus = gearData?.status || {};
+  const displayStatus = {};
+  for (const key of STAT_KEYS) {
+    displayStatus[key] = baseStatus[key] + seedIncrement[key] + (gearStatus[key] || 0);
   }
-
-  const flatIncrement = getGearFlatIncrement(monster, statKey);
-  return Math.ceil(monster.displayStatus[statKey] * multiplier) + flatIncrement;
+  return displayStatus;
 }
 
-function displayGearIncrement() {
-  // 各ステータスごとに表示を更新
-  const updateStatus = (statusName) => {
-    // 初期値 非表示化
-    document.getElementById(`statusInfoGearIncrement${statusName}`).style.visibility = "hidden";
-    document.getElementById(`statusInfoGearIncrement${statusName}`).textContent = "0";
-    // 装備が存在してかつ0より大きければ表示
-    if (selectingParty[currentTab].gear) {
-      const statusValue = selectingParty[currentTab].gear.status[statusName];
-      if (statusValue > 0) {
-        document.getElementById(`statusInfoGearIncrement${statusName}`).style.visibility = "visible";
-        document.getElementById(`statusInfoGearIncrement${statusName}`).textContent = `(+${statusValue})`;
-      }
+/**
+ * 保存用の MonsterBuildConfig から表示・戦闘用の展開オブジェクトを生成（マスタ非破壊）
+ */
+function resolveBuildEntry(entry) {
+  const base = findMonsterById(entry?.id);
+  if (!base) return null;
+
+  const monster = structuredClone(base);
+  const gearData = entry.gear ? findGearById(entry.gear) : null;
+  monster.gear = gearData ? structuredClone(gearData) : null;
+
+  monster.seed = { ...entry.seed };
+  monster.seedIncrement = calcSeedIncrement(entry.seed);
+  monster.defaultSkill = [...entry.skills];
+  monster.disabledSkillsByPlayer = [...entry.disabledSkills];
+  monster.defaultAiType = entry.aiType;
+  monster.displayStatus = calcDisplayStatus(monster.status, monster.seedIncrement, monster.gear);
+
+  return monster;
+}
+
+function resolveParty(partyConfig) {
+  return partyConfig.filter(Boolean).map(resolveBuildEntry).filter(Boolean);
+}
+
+/**
+ * 戦闘ロジック（parties[0] / parties[1]）へ渡す独立パーティ配列を構築
+ */
+function buildBattleParty(partyConfig) {
+  return resolveParty(partyConfig);
+}
+
+// --- エクスポート / インポート / localStorage 用API ---
+
+function compactSeed(seed, defaultSeed) {
+  const isSame = SEED_KEYS.every((key) => (seed[key] ?? 0) === (defaultSeed[key] ?? 0));
+  if (isSame) return undefined;
+
+  // 読み込み時、seed オブジェクトがあれば未指定キーは 0 扱いになるため非ゼロのみ出力する
+  const compacted = {};
+  for (const key of SEED_KEYS) {
+    const val = seed[key] ?? 0;
+    if (val !== 0) {
+      compacted[key] = val;
     }
+  }
+  return compacted;
+}
+
+function compactSkills(skills, defaultSkills) {
+  const compacted = {};
+  let hasDiff = false;
+
+  for (let i = 0; i < SKILL_SLOT_COUNT; i++) {
+    const skillName = skills[i] ?? "";
+    if (skillName !== defaultSkills[i]) {
+      compacted[i] = skillName;
+      hasDiff = true;
+    }
+  }
+
+  return hasDiff ? compacted : undefined;
+}
+
+function compactBuildEntry(entry) {
+  const base = findMonsterById(entry?.id);
+  if (!base) return null;
+
+  const compact = { id: base.id };
+
+  const defaultGearId = getDefaultGearId(base);
+  if (entry.gear !== defaultGearId) {
+    compact.gear = entry.gear;
+  }
+
+  const seedLimit = base.seedLimit ?? DEFAULT_SEED_LIMIT;
+  const defaultSeed = normalizeSeed(null, base.seed, seedLimit);
+  const compactedSeed = compactSeed(entry.seed, defaultSeed);
+  if (compactedSeed !== undefined) {
+    compact.seed = compactedSeed;
+  }
+
+  const defaultSkills = getDefaultSkills(base);
+  const compactedSkills = compactSkills(entry.skills, defaultSkills);
+  if (compactedSkills !== undefined) {
+    compact.skills = compactedSkills;
+  }
+
+  const defaultDisabled = getDefaultDisabledSkills(base, entry.skills);
+  if (!areStringSetsEqual(entry.disabledSkills, defaultDisabled)) {
+    compact.disabledSkills = [...entry.disabledSkills];
+  }
+
+  const defaultAiType = getDefaultAiType(base);
+  if (entry.aiType !== defaultAiType) {
+    compact.aiType = entry.aiType;
+  }
+
+  return compact;
+}
+
+function compactPartyMembers(members) {
+  const compacted = members.map((entry) => (entry ? compactBuildEntry(entry) : null));
+  while (compacted.length > 0 && compacted[compacted.length - 1] === null) {
+    compacted.pop();
+  }
+  return compacted;
+}
+
+function compactPartyEntry(party) {
+  const members = compactPartyMembers(party.members);
+  const name = normalizePartyName(party.name);
+  return name ? { name, members } : members;
+}
+
+function serializeParties(partiesList) {
+  return JSON.stringify(partiesList.map(compactPartyEntry));
+}
+
+function isPlainObject(value) {
+  return Boolean(value && typeof value === "object" && !Array.isArray(value));
+}
+
+function isRawPartyArray(value) {
+  return Array.isArray(value) && value.every((entry) => entry === null || isPlainObject(entry));
+}
+
+function isRawPartyItem(value) {
+  if (isRawPartyArray(value)) return true;
+  return isPlainObject(value) && isRawPartyArray(value.members);
+}
+
+function normalizePartyItem(rawItem) {
+  if (Array.isArray(rawItem)) {
+    return { name: "", members: normalizeParty(rawItem) };
+  }
+  return {
+    name: normalizePartyName(rawItem.name),
+    members: normalizeParty(rawItem.members),
   };
-  STAT_KEYS.forEach(updateStatus);
 }
 
-// AI変更
-document.getElementById("changeDefaultAiType").addEventListener("change", function (event) {
-  selectingParty[currentTab].defaultAiType = event.target.value;
-});
+function extractTopLevelJsonArrays(rawText) {
+  const arrays = [];
+  let i = 0;
+  const len = rawText.length;
 
-// 特技選択無効化・AI選択無効化も相乗り
-function disableSeedSelect(boolean) {
-  document.querySelectorAll(".selectSeed, select.changeSkill, #changeDefaultAiType").forEach((element) => {
-    element.disabled = boolean;
-  });
+  while (i < len) {
+    if (rawText[i] !== "[") {
+      i++;
+      continue;
+    }
+
+    const start = i;
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    let closed = false;
+
+    while (i < len) {
+      const ch = rawText[i];
+      if (inString) {
+        if (escaped) {
+          escaped = false;
+        } else if (ch === "\\") {
+          escaped = true;
+        } else if (ch === '"') {
+          inString = false;
+        }
+      } else {
+        if (ch === '"') {
+          inString = true;
+        } else if (ch === "[") {
+          depth++;
+        } else if (ch === "]") {
+          depth--;
+          if (depth === 0) {
+            const candidate = rawText.slice(start, i + 1);
+            try {
+              const parsed = JSON.parse(candidate);
+              if (Array.isArray(parsed)) {
+                arrays.push(parsed);
+                closed = true;
+                i++;
+                break;
+              }
+            } catch {
+              // 非JSONの `[...]`（メモ等）だった場合は次の文字から探索し直す
+              break;
+            }
+          }
+        }
+      }
+      i++;
+    }
+
+    if (!closed) {
+      i = start + 1;
+    }
+  }
+
+  return arrays;
 }
 
-document.getElementById("randomParty").addEventListener("click", function () {
-  function getRandomUniqueMonsterIds(count) {
-    const candidates = monsters.filter((m) => !m.isCustom);
-
-    // 簡易シャッフルして先頭から count 個取得
-    return candidates
-      .sort(() => Math.random() - 0.5)
-      .slice(0, count)
-      .map((m) => m.id);
+function parsePartiesPayload(rawText, { allowEmpty = false } = {}) {
+  if (typeof rawText !== "string" || !rawText.trim()) {
+    throw new Error("不正な編成データ形式です");
   }
-  selectAllPartyMembers(getRandomUniqueMonsterIds(PARTY_SIZE));
-});
 
-// 装備変更がある場合はswitchTab(0);
-document.getElementById("dragonParty").addEventListener("click", function () {
-  selectAllPartyMembers(["masudora", "summerShinri", "summerAnlucia", "orochi", "voruka"]);
-  selectGear("killerPierce", 2);
-  switchTab(0);
-});
+  const jsonArrays = extractTopLevelJsonArrays(rawText);
+  const normalized = [];
 
-document.getElementById("yuzupa").addEventListener("click", function () {
-  selectAllPartyMembers(["world", "choNerugeru", "choErugi", "ifShiva", "skullKnight"]);
-  selectGear("holyKingShield", 2);
-  switchTab(0);
-});
+  for (const parsed of jsonArrays) {
+    if (!Array.isArray(parsed) || parsed.length === 0 || !parsed.every(isRawPartyItem)) {
+      continue;
+    }
+    for (const rawItem of parsed) {
+      normalized.push(normalizePartyItem(rawItem));
+    }
+  }
 
-document.getElementById("siragapa").addEventListener("click", function () {
-  selectAllPartyMembers(["world", "choErugi", "soshiden", "dream", "skullKnight"]);
-  changeDefaultSkill(selectingParty[0], 3, "防刃の守り");
-  selectGear("funkiNail", 0);
-  changeDefaultSkill(selectingParty[3], 3, "体砕きの斬舞");
-  changeDefaultSkill(selectingParty[4], 3, "体技封じの息");
-  switchTab(0);
-});
+  const filtered = allowEmpty ? normalized : normalized.filter((party) => party.members.some(Boolean));
+  if (filtered.length === 0) {
+    throw new Error("有効なパーティデータが見つかりませんでした");
+  }
+  return filtered;
+}
 
-document.getElementById("omuRapu").addEventListener("click", function () {
-  selectAllPartyMembers(["choOmudo", "choRapu", "esta", "dogu", "titus"]);
-  selectGear("clownHat", 4);
-  switchTab(0);
-});
+function exportPartiesJSON() {
+  return serializeParties(partyPool);
+}
 
-document.getElementById("omuoru").addEventListener("click", function () {
-  selectAllPartyMembers(["choOmudo", "choOrugo", "nadoraga", "dogu", "titus"]);
-});
+function importPartiesJSON(jsonString, { save = true } = {}) {
+  const normalizedList = parsePartiesPayload(jsonString, { allowEmpty: true });
+  const normalizedParties = normalizedList.map((party) => createPartyEntry(party.members, party.name));
+  partyPool = normalizedParties.length > 0 ? normalizedParties : [createPartyEntry()];
 
-document.getElementById("marita").addEventListener("click", function () {
-  selectAllPartyMembers(["choOmudo", "zoma", "ryuou", "titus", "oriharu"]);
-  selectGear("hazamaSpear", 0);
-  switchTab(0);
-});
+  if (!getPartyById(playerASelectedPartyId)) playerASelectedPartyId = null;
+  if (!getPartyById(playerBSelectedPartyId)) playerBSelectedPartyId = null;
 
-document.getElementById("demonParty").addEventListener("click", function () {
-  selectAllPartyMembers(["tanisu", "dhuran", "rogos", "summerGraytzel", "zuisho"]);
-});
+  selectPartyById(partyPool[0].id);
 
-document.getElementById("beastParty").addEventListener("click", function () {
-  selectAllPartyMembers(["kingAzurail", "gorago", "tenkai", "reopa", "kingReo"]);
-});
+  if (save) {
+    savePartiesToStorage();
+  }
+}
 
-document.getElementById("slimeParty").addEventListener("click", function () {
-  selectAllPartyMembers(["goddess", "suraHero", "suraGirl", "suraBlaster", "haguki"]);
-});
+async function writeTextToClipboard(text) {
+  if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // 非HTTPS・権限拒否時はフォールバックへ
+    }
+  }
+  const textarea = document.createElement("textarea");
+  textarea.value = text;
+  textarea.readOnly = true;
+  textarea.style.position = "fixed";
+  textarea.style.opacity = "0";
+  document.body.appendChild(textarea);
+  textarea.focus();
+  textarea.select();
+  try {
+    return document.execCommand("copy");
+  } catch {
+    return false;
+  } finally {
+    textarea.remove();
+  }
+}
 
-document.getElementById("slimehazama").addEventListener("click", function () {
-  selectAllPartyMembers(["goddess", "suraHero", "hazama", "dorameta", "haguki"]);
-});
+async function readTextFromClipboard() {
+  if (navigator.clipboard && typeof navigator.clipboard.readText === "function") {
+    try {
+      const text = await navigator.clipboard.readText();
+      if (text) return text;
+    } catch {
+      // 非HTTPS・権限拒否時は prompt へ
+    }
+  }
+  return window.prompt("コピーしたパーティ情報を貼り付けてください");
+}
 
-document.getElementById("materialParty").addEventListener("click", function () {
-  selectAllPartyMembers(["matter", "him", "finalWeapon", "castle", "golem"]);
-});
+function flashButtonLabel(button, tempLabel, duration = 1200) {
+  if (!button) return;
+  const originalLabel = button.dataset.originalLabel ?? button.textContent;
+  button.dataset.originalLabel = originalLabel;
+  button.textContent = tempLabel;
+  clearTimeout(Number(button.dataset.flashTimerId || 0));
+  button.dataset.flashTimerId = String(
+    setTimeout(() => {
+      button.textContent = originalLabel;
+      delete button.dataset.flashTimerId;
+    }, duration),
+  );
+}
 
-document.getElementById("naturalParty").addEventListener("click", function () {
-  selectAllPartyMembers(["poseidon", "kashal", "summerGemma", "amakamu", "oshabo"]);
-});
-
-document.getElementById("zombieParty").addEventListener("click", function () {
-  selectAllPartyMembers(["skullSpider", "barazon", "razama", "maencho", "desuso"]);
-});
-
-document.getElementById("masoParty").addEventListener("click", function () {
-  selectAllPartyMembers(["garumazzo", "garumazard", "cursedBuon", "cursedRaio", "cursedUltraMetakin"]);
-  changeDefaultSkill(selectingParty[3], 3, "けがれた狂風");
-  selectGear("holyKingShield", 0);
-  selectGear("hazardNail", 3);
-  switchTab(0);
-});
-
-document.getElementById("decideParty").addEventListener("click", function () {
-  const switchPartyElement = document.getElementById("switchParty");
-  const isPlayerA = currentPlayer === "A";
-  const teamIndex = isPlayerA ? 0 : 1;
-
-  // 1. 空モンスターを除去して現在のパーティを保存
-  parties[teamIndex] = structuredClone(selectingParty).filter((element) => Object.keys(element).length !== 0);
-  if (parties[teamIndex].length === 0) return;
-
-  // 2. 現在の選択パテ番号を退避
-  if (isPlayerA) {
-    playerASelectedPartyNumber = selectingPartyNum;
+async function copyPartyToClipboard(partyId, buttonEl) {
+  const party = getPartyById(partyId);
+  if (!party || isPartyEmpty(party)) return;
+  const ok = await writeTextToClipboard(serializeParties([party]));
+  if (ok) {
+    flashButtonLabel(buttonEl, "コピー済");
   } else {
-    playerBSelectedPartyNumber = selectingPartyNum;
+    window.alert("クリップボードへのコピーに失敗しました");
   }
+}
 
-  // 3. 次のプレイヤー向けにセレクトボックスの選択肢と表示を更新
-  if (isPlayerA) {
-    // Player A 確定時 -> Player B の選択準備へ
-    currentPlayer = "B";
-    document.getElementById("playerAorB").textContent = "player B";
-
-    // パーティ6〜10（value: 5〜9, ラベル: パーティ1〜5）を生成
-    updatePartySelectOptions(switchPartyElement, PARTIES_PER_PLAYER + 1, PARTY_COUNT, PARTIES_PER_PLAYER);
-    switchPartyElement.value = playerBSelectedPartyNumber;
-    switchParty();
-    preloadBuffImages();
+async function copyAllPartiesToClipboard(buttonEl) {
+  const nonEmptyParties = partyPool.filter((party) => !isPartyEmpty(party));
+  if (nonEmptyParties.length === 0) {
+    window.alert("コピーできるパーティがありません");
+    return;
+  }
+  const ok = await writeTextToClipboard(serializeParties(nonEmptyParties));
+  if (ok) {
+    flashButtonLabel(buttonEl, "コピー済");
   } else {
-    // Player B 確定時 -> Player A 側の選択肢に戻して戦闘画面へ移行
-    currentPlayer = "A";
-    document.getElementById("playerAorB").textContent = "player A";
-
-    // パーティ1〜5（value: 0〜4, ラベル: パーティ1〜5）を生成
-    updatePartySelectOptions(switchPartyElement, 1, PARTIES_PER_PLAYER, 0);
-    switchPartyElement.value = playerASelectedPartyNumber;
-    switchParty();
-
-    // 戦闘画面へ切り替え
-    document.getElementById("pageHeader").style.display = "none";
-    document.getElementById("adjustPartyPage").style.display = "none";
-    document.getElementById("battlePage").style.display = "flex";
-
-    setSkipMode(false);
-    preloadImages();
-    prepareBattle();
+    window.alert("クリップボードへのコピーに失敗しました");
   }
-});
+}
+
+async function importPartiesFromClipboard() {
+  const rawText = await readTextFromClipboard();
+  if (!rawText || !rawText.trim()) return;
+
+  let importedParties;
+  try {
+    importedParties = parsePartiesPayload(rawText.trim(), { allowEmpty: false });
+  } catch (error) {
+    window.alert(`読み込みに失敗しました: ${error.message}`);
+    return;
+  }
+
+  const existingSignatures = new Set(partyPool.filter((party) => !isPartyEmpty(party)).map((party) => getPartyContentSignature(party.members)));
+  const newEntries = [];
+  let skippedCount = 0;
+
+  for (const party of importedParties) {
+    const signature = getPartyContentSignature(party.members);
+    if (existingSignatures.has(signature)) {
+      skippedCount++;
+      continue;
+    }
+    existingSignatures.add(signature);
+    newEntries.push(createPartyEntry(party.members, party.name));
+  }
+
+  if (newEntries.length === 0) {
+    window.alert("重複するパーティのため、読み込みをスキップしました");
+    return;
+  }
+
+  if (partyPool.every(isPartyEmpty)) {
+    partyPool = newEntries;
+  } else {
+    partyPool.push(...newEntries);
+  }
+
+  selectPartyById(newEntries[0].id);
+  savePartiesToStorage();
+  renderPartyManagerList();
+  scrollPartyCardIntoView(newEntries[0].id);
+
+  if (skippedCount > 0) {
+    window.alert(`${newEntries.length}件のパーティを読み込みました（重複のため一部スキップ）`);
+  } else {
+    window.alert(`${newEntries.length}件のパーティを読み込みました`);
+  }
+}
+
+function savePartiesToStorage() {
+  return; // todo: 本番環境でON
+  try {
+    localStorage.setItem(PARTY_STORAGE_KEY, exportPartiesJSON());
+  } catch (error) {
+    console.error("編成データの保存に失敗しました:", error);
+  }
+}
+
+function loadPartiesFromStorage() {
+  try {
+    const raw = localStorage.getItem(PARTY_STORAGE_KEY);
+    if (!raw) return false;
+    importPartiesJSON(raw, { save: false });
+    return true;
+  } catch (error) {
+    console.error("編成データの読み込みに失敗しました:", error);
+    return false;
+  }
+}
+
+// --- ステータス・ウェイト計算ヘルパー ---
 
 // 装備によるステータス倍率増分を取得
 function getGearMultiplierBonus(monster, statKey) {
@@ -1515,36 +1431,872 @@ function getLeaderSkillMultiplier(monster, leaderMonster, statKey, party = []) {
   return isTarget ? ls[statKey] : 1;
 }
 
+// リーダー特性・装備倍率・固定値加算・HP/MP共通ボーナスを反映した最終ステータスを算出する
+function calculateFinalStat(monster, leaderMonster, statKey, party) {
+  let multiplier = getLeaderSkillMultiplier(monster, leaderMonster, statKey, party);
+  multiplier += getGearMultiplierBonus(monster, statKey);
+
+  if (statKey === "HP" || statKey === "MP") {
+    multiplier += 0.04;
+  }
+
+  const flatIncrement = getGearFlatIncrement(monster, statKey);
+  return Math.ceil(monster.displayStatus[statKey] * multiplier) + flatIncrement;
+}
+
+// --- ポップアップ開閉ヘルパー ---
+
+function openOverlay(overlayId, popupId) {
+  document.body.classList.add("noScroll");
+  document.getElementById(overlayId).style.visibility = "visible";
+  document.getElementById(popupId).style.opacity = "1";
+}
+
+function closeOverlay(overlayId, popupId) {
+  document.body.classList.remove("noScroll");
+  document.getElementById(overlayId).style.visibility = "hidden";
+  document.getElementById(popupId).style.opacity = "0";
+}
+
+// --- 編成画面UI描画 ---
+
+function scrollPartyCardIntoView(partyId) {
+  const card = document.querySelector(`.partyManagerCard[data-party-id="${CSS.escape(partyId)}"]`);
+  card?.scrollIntoView({ block: "nearest" });
+}
+
+function updatePartyIcon(slotIndex) {
+  const entry = getCurrentMembers()[slotIndex];
+  const iconSrc = entry ? `images/icons/${entry.id}.jpeg` : "images/icons/unselected.jpeg";
+  const gearSrc = entry?.gear ? `images/gear/${entry.gear}.jpeg` : "images/gear/unGeared.jpeg";
+  document.getElementById(`partyIcon${slotIndex}`).src = iconSrc;
+  document.getElementById(`partyGear${slotIndex}`).src = gearSrc;
+}
+
+function renderPartyIcons() {
+  for (let i = 0; i < PARTY_SIZE; i++) {
+    updatePartyIcon(i);
+  }
+}
+
+function updatePartyManagerButtonLabel() {
+  const index = getPartyIndexById(selectingPartyId);
+  const party = partyPool[index];
+  const btn = document.getElementById("openPartyManagerBtn");
+  if (btn) {
+    btn.textContent = getPartyDisplayName(party, index);
+  }
+}
+
+function updateDecidePartyButtonState() {
+  const decideBtn = document.getElementById("decideParty");
+  if (decideBtn) {
+    decideBtn.disabled = !getCurrentMembers().some(Boolean);
+  }
+}
+
+function openPartyManager() {
+  renderPartyManagerList();
+  openOverlay("partyManagerOverlay", "partyManagerPopupWindow");
+  scrollPartyCardIntoView(selectingPartyId);
+}
+
+function renderPartyManagerList() {
+  const listEl = document.getElementById("partyManagerList");
+  if (!listEl) return;
+
+  const copyAllBtn = document.getElementById("copyAllPartiesBtn");
+  if (copyAllBtn) {
+    copyAllBtn.disabled = partyPool.every(isPartyEmpty);
+  }
+
+  listEl.innerHTML = "";
+  const fragment = document.createDocumentFragment();
+  const canDelete = partyPool.length > 1;
+
+  partyPool.forEach((party, index) => {
+    const isSelected = party.id === selectingPartyId;
+    const isPlayerASelected = currentPlayer === "B" && party.id === playerASelectedPartyId;
+    const isEmpty = isPartyEmpty(party);
+
+    const selectAndClose = () => {
+      selectPartyById(party.id);
+      closeOverlay("partyManagerOverlay", "partyManagerPopupWindow");
+    };
+
+    const card = document.createElement("div");
+    card.className = `partyManagerCard${isSelected ? " selected" : ""}${isPlayerASelected ? " playerASelected" : ""}`;
+    card.dataset.partyId = party.id;
+    card.addEventListener("click", (event) => {
+      if (event.target.closest("button, .partyManagerActions, .partyManagerOrderBtns")) return;
+      selectAndClose();
+    });
+
+    // 1段目：パーティ名・バッジ ／ 並べ替え（↑↓）
+    const header = document.createElement("div");
+    header.className = "partyManagerCardHeader";
+
+    const labelWrap = document.createElement("div");
+    labelWrap.className = "partyManagerLabelWrap";
+    const label = document.createElement("span");
+    label.className = "partyManagerCardName";
+    label.textContent = getPartyDisplayName(party, index);
+    labelWrap.appendChild(label);
+    if (isSelected) {
+      const badge = document.createElement("span");
+      badge.className = "partyManagerSelectedBadge";
+      badge.textContent = "選択中";
+      labelWrap.appendChild(badge);
+    }
+    if (isPlayerASelected) {
+      const badgeA = document.createElement("span");
+      badgeA.className = "partyManagerSelectedBadge partyManagerPlayerABadge";
+      badgeA.textContent = "A選択中";
+      labelWrap.appendChild(badgeA);
+    }
+
+    const orderBtns = document.createElement("div");
+    orderBtns.className = "partyManagerOrderBtns";
+
+    const moveUpBtn = document.createElement("button");
+    moveUpBtn.className = "partyManagerMoveBtn";
+    moveUpBtn.textContent = "↑";
+    moveUpBtn.disabled = index === 0;
+    moveUpBtn.addEventListener("click", () => moveParty(party.id, -1));
+
+    const moveDownBtn = document.createElement("button");
+    moveDownBtn.className = "partyManagerMoveBtn";
+    moveDownBtn.textContent = "↓";
+    moveDownBtn.disabled = index === partyPool.length - 1;
+    moveDownBtn.addEventListener("click", () => moveParty(party.id, 1));
+
+    orderBtns.appendChild(moveUpBtn);
+    orderBtns.appendChild(moveDownBtn);
+
+    header.appendChild(labelWrap);
+    header.appendChild(orderBtns);
+
+    // 2段目：モンスターアイコン
+    const iconsRow = document.createElement("div");
+    iconsRow.className = "partyManagerIcons";
+
+    for (let i = 0; i < PARTY_SIZE; i++) {
+      const entry = party.members[i];
+      const img = document.createElement("img");
+      img.className = "partyManagerIcon";
+      img.src = entry ? `images/icons/${entry.id}.jpeg` : "images/icons/unselected.jpeg";
+      iconsRow.appendChild(img);
+    }
+
+    // 3段目：フッター操作ボタン
+    const actions = document.createElement("div");
+    actions.className = "partyManagerActions";
+
+    const mainActions = document.createElement("div");
+    mainActions.className = "partyManagerMainActions";
+
+    const renameBtn = document.createElement("button");
+    renameBtn.className = "normalButton partyManagerActionBtn";
+    renameBtn.textContent = "名前";
+    renameBtn.addEventListener("click", () => renameParty(party.id));
+
+    const copyBtn = document.createElement("button");
+    copyBtn.className = "normalButton partyManagerActionBtn";
+    copyBtn.textContent = "出力";
+    copyBtn.disabled = isEmpty;
+    copyBtn.addEventListener("click", () => copyPartyToClipboard(party.id, copyBtn));
+
+    const dupBtn = document.createElement("button");
+    dupBtn.className = "normalButton partyManagerActionBtn";
+    dupBtn.textContent = "複製";
+    dupBtn.disabled = isEmpty;
+    dupBtn.addEventListener("click", () => duplicateParty(party.id));
+
+    mainActions.appendChild(renameBtn);
+    mainActions.appendChild(copyBtn);
+    mainActions.appendChild(dupBtn);
+
+    const delBtn = document.createElement("button");
+    delBtn.className = "normalButton partyManagerActionBtn partyManagerDeleteBtn";
+    delBtn.textContent = "削除";
+    delBtn.disabled = !canDelete;
+    delBtn.addEventListener("click", () => deleteParty(party.id));
+
+    actions.appendChild(mainActions);
+    actions.appendChild(delBtn);
+
+    card.appendChild(header);
+    card.appendChild(iconsRow);
+    card.appendChild(actions);
+    fragment.appendChild(card);
+  });
+
+  listEl.appendChild(fragment);
+}
+
+function setTabActive(targetTabNum) {
+  const tabButtons = document.querySelectorAll(".eachTab");
+  tabButtons.forEach((tabButton, index) => {
+    const isSelected = index === targetTabNum;
+    tabButton.classList.toggle("selectedTab", isSelected);
+    tabButton.textContent = isSelected ? "表示中" : "詳細";
+  });
+}
+
+function disableSeedSelect(disabled) {
+  document.querySelectorAll(".selectSeed, select.changeSkill, #changeDefaultAiType").forEach((element) => {
+    element.disabled = disabled;
+  });
+}
+
+function calculateWeight(resolvedParty = resolveParty(getCurrentMembers())) {
+  let weightSum = 0;
+  for (const monster of resolvedParty) {
+    weightSum += monster.weight;
+    const gearData = monster.gear;
+    if (gearData && !gearData.noWeightMonsters?.includes(monster.name) && !(gearData.noWeightSubRace && monster.subRace?.includes(gearData.noWeightSubRace))) {
+      weightSum += gearData.weight;
+    }
+  }
+  document.getElementById("weightSum").textContent = `w${weightSum}`;
+}
+
+function displayGearIncrement(gearData = null) {
+  STAT_KEYS.forEach((statName) => {
+    const elem = document.getElementById(`statusInfoGearIncrement${statName}`);
+    const statusValue = gearData?.status?.[statName] || 0;
+    if (statusValue !== 0) {
+      elem.style.visibility = "visible";
+      elem.textContent = statusValue > 0 ? `(+${statusValue})` : `(${statusValue})`;
+    } else {
+      elem.style.visibility = "hidden";
+      elem.textContent = "0";
+    }
+  });
+}
+
+function updateSeedOptionLimits(seed, seedLimit) {
+  const totalSeed = SEED_KEYS.reduce((sum, key) => sum + seed[key], 0);
+  const remaining = seedLimit - totalSeed;
+
+  SEED_KEYS.forEach((key) => {
+    const selectEl = document.getElementById(`selectSeed${key}`);
+    const newLimit = remaining + seed[key];
+    for (let i = 0; i < selectEl.options.length; i++) {
+      selectEl.options[i].disabled = Number(selectEl.options[i].value) > newLimit;
+    }
+  });
+}
+
+function renderStatusPanel() {
+  const members = getCurrentMembers();
+  const entry = members[currentTab];
+  if (!entry) return;
+
+  const resolvedParty = [];
+  let resolved = null;
+  for (let i = 0; i < PARTY_SIZE; i++) {
+    const item = members[i];
+    if (!item) continue;
+    const monster = resolveBuildEntry(item);
+    if (!monster) continue;
+    resolvedParty.push(monster);
+    if (i === currentTab) resolved = monster;
+  }
+  if (!resolved) return;
+
+  // 種セレクト上限の更新
+  const seedLimit = resolved.seedLimit ?? DEFAULT_SEED_LIMIT;
+  updateSeedOptionLimits(entry.seed, seedLimit);
+
+  // 各種数値表示
+  STAT_KEYS.forEach((key) => {
+    document.getElementById(`statusInfoSeedIncrement${key}`).textContent = `(+${resolved.seedIncrement[key]})`;
+    document.getElementById(`statusInfoDisplayStatus${key}`).textContent = resolved.displayStatus[key];
+  });
+
+  displayGearIncrement(resolved.gear);
+  calculateWeight(resolvedParty);
+
+  const leaderMonster = resolvedParty[0];
+  const predictedSpeed = calculateFinalStat(resolved, leaderMonster, "spd", resolvedParty);
+  document.getElementById("predictedSpeed").textContent = predictedSpeed;
+}
+
+function buildOptGroup(label, skillNames) {
+  const group = document.createElement("optgroup");
+  group.label = label;
+  for (const name of skillNames) {
+    const option = document.createElement("option");
+    option.value = name;
+    option.text = name;
+    group.appendChild(option);
+  }
+  return group;
+}
+
+function addSkillOptions() {
+  const entry = getCurrentMembers()[currentTab];
+  const base = entry ? findMonsterById(entry.id) : null;
+  if (!entry || !base) return;
+
+  const familySkills = FAMILY_SKILLS[base.race[0]];
+  const familySkillsAvailableForRankS = FAMILY_SKILLS_RANK_S[base.race[0]];
+
+  let targetCollabSkills = null;
+  if (!base.race.includes("超魔王") && !base.race.includes("超伝説")) {
+    const matchedSubRace = Object.keys(COLLAB_SKILLS).find((subRace) => base.subRace?.includes(subRace));
+    if (matchedSubRace) {
+      targetCollabSkills = COLLAB_SKILLS[matchedSubRace];
+    }
+  }
+
+  const familySkillsToUse = [];
+  if (
+    base.race.length < 2 &&
+    ((base.rank === 10 && familySkills) || familySkillsAvailableForRankS) &&
+    !NO_FAMILY_SKILL_MONSTERS.includes(base.name) &&
+    !base.subRace?.includes("魔童子") &&
+    !base.subRace?.includes("FFBE")
+  ) {
+    if (base.rank === 10 && familySkills) familySkillsToUse.push(...familySkills);
+    if (familySkillsAvailableForRankS) familySkillsToUse.push(...familySkillsAvailableForRankS);
+  }
+
+  const includeSuperSkills =
+    !NO_SUPER_OPT_MONSTERS.includes(base.name) &&
+    !base.race.includes("超魔王") &&
+    !base.race.includes("超伝説") &&
+    !base.subRace?.includes("魔童子") &&
+    !base.subRace?.includes("FFBE") &&
+    base.rank > 7;
+
+  const includeAllSkills = document.getElementById("enableAllSkill").checked;
+  const allSkillNames = includeAllSkills ? getAvailableSkillsForOthers().map((s) => s.name) : null;
+
+  for (let j = 0; j < SKILL_SLOT_COUNT; j++) {
+    const selectElement = document.getElementById(`skill${j}`);
+    selectElement.innerHTML = "";
+    const fragment = document.createDocumentFragment();
+
+    const placeholder = document.createElement("option");
+    placeholder.value = "";
+    placeholder.hidden = true;
+    placeholder.disabled = true;
+    placeholder.textContent = "選択してください";
+    fragment.appendChild(placeholder);
+
+    fragment.appendChild(buildOptGroup("固有特技", base.initialSkill));
+
+    if (base.anotherSkills) {
+      fragment.appendChild(buildOptGroup("その他特技", base.anotherSkills));
+    }
+    if (familySkillsToUse.length > 0) {
+      fragment.appendChild(buildOptGroup("系統特技", familySkillsToUse));
+    }
+    if (targetCollabSkills) {
+      fragment.appendChild(buildOptGroup("コラボ卵特技", targetCollabSkills));
+    }
+    if (includeSuperSkills) {
+      fragment.appendChild(buildOptGroup("超マス特技", SUPER_SKILLS));
+    }
+    if (allSkillNames) {
+      fragment.appendChild(buildOptGroup("全特技", allSkillNames));
+    }
+
+    selectElement.appendChild(fragment);
+
+    // インポート等で現在の選択肢外の特技が入っていた場合も値を失わないよう補完
+    const currentSkill = entry.skills[j];
+    if (currentSkill && !Array.from(selectElement.options).some((opt) => opt.value === currentSkill)) {
+      selectElement.appendChild(buildOptGroup("追加設定特技", [currentSkill]));
+    }
+    selectElement.value = currentSkill;
+  }
+
+  adjustCheckBox();
+}
+
+function adjustCheckBox() {
+  const entry = getCurrentMembers()[currentTab];
+  if (!entry) return;
+
+  for (let i = 0; i < SKILL_SLOT_COUNT; i++) {
+    const checkbox = document.getElementById(`skillEnabled${i}`);
+    const skillName = entry.skills[i];
+
+    if (!skillName || isSkillUnavailableForAI(skillName)) {
+      checkbox.disabled = true;
+      checkbox.checked = false;
+    } else {
+      checkbox.disabled = false;
+      checkbox.checked = !entry.disabledSkills.includes(skillName);
+    }
+  }
+}
+
+function renderDetailPanel() {
+  const entry = getCurrentMembers()[currentTab];
+  const base = entry ? findMonsterById(entry.id) : null;
+  if (!entry || !base) return;
+
+  addSkillOptions();
+  SEED_KEYS.forEach((key) => {
+    document.getElementById(`selectSeed${key}`).value = entry.seed[key];
+  });
+  document.getElementById("changeDefaultAiType").value = entry.aiType;
+  renderStatusPanel();
+
+  document.getElementById("monsterDescriptionButton").style.display = MONSTERS_WITH_DESCRIPTION.includes(base.name) ? "inline" : "none";
+}
+
+function clearDetailPanel() {
+  document.getElementById("monsterDescriptionButton").style.display = "none";
+
+  for (let i = 0; i < SKILL_SLOT_COUNT; i++) {
+    const selectElement = document.getElementById(`skill${i}`);
+    selectElement.innerHTML = "";
+    const placeholder = document.createElement("option");
+    placeholder.value = "";
+    placeholder.hidden = true;
+    placeholder.disabled = true;
+    placeholder.textContent = "選択してください";
+    selectElement.appendChild(placeholder);
+    selectElement.value = "";
+  }
+  document.querySelectorAll(".skillEnabledCheckBox").forEach((checkbox) => {
+    checkbox.disabled = true;
+    checkbox.checked = false;
+  });
+
+  SEED_KEYS.forEach((key) => {
+    document.getElementById(`selectSeed${key}`).value = 0;
+  });
+  STAT_KEYS.forEach((stat) => {
+    document.getElementById(`statusInfoSeedIncrement${stat}`).textContent = "(+0)";
+    document.getElementById(`statusInfoDisplayStatus${stat}`).textContent = "0";
+  });
+
+  document.getElementById("predictedSpeed").textContent = "";
+  document.getElementById("changeDefaultAiType").value = DEFAULT_AI_TYPE;
+  calculateWeight();
+  displayGearIncrement(null);
+}
+
+function switchTab(tabNumber) {
+  const members = getCurrentMembers();
+  const entry = members[tabNumber];
+  if (entry) {
+    currentTab = tabNumber;
+    setTabActive(tabNumber);
+    disableSeedSelect(false);
+    renderDetailPanel();
+  } else if (members.every((item) => !item)) {
+    currentTab = 0;
+    setTabActive(0);
+    disableSeedSelect(true);
+    clearDetailPanel();
+  }
+}
+
+function renderPartyView() {
+  updatePartyManagerButtonLabel();
+  renderPartyIcons();
+  updateDecidePartyButtonState();
+  const firstOccupiedIndex = getCurrentMembers().findIndex(Boolean);
+  switchTab(firstOccupiedIndex === -1 ? 0 : firstOccupiedIndex);
+}
+
+// --- 編成操作API ---
+
+function selectPartyById(partyId) {
+  const target = getPartyById(partyId) ?? partyPool[0];
+  if (!target) return;
+  selectingPartyId = target.id;
+  renderPartyView();
+}
+
+function openSelectMonsterPopup(slotIndex) {
+  selectingMonsterNum = slotIndex;
+  document.getElementById("removeMonsterBtn").disabled = !getCurrentMembers()[slotIndex];
+  openOverlay("selectMonsterOverlay", "selectMonsterPopupWindow");
+}
+
+function createParty() {
+  const existingEmpty = partyPool.find(isPartyEmpty);
+  if (existingEmpty) {
+    selectPartyById(existingEmpty.id);
+  } else {
+    const newParty = createPartyEntry();
+    partyPool.push(newParty);
+    selectPartyById(newParty.id);
+    savePartiesToStorage();
+  }
+
+  closeOverlay("partyManagerOverlay", "partyManagerPopupWindow");
+  openSelectMonsterPopup(0);
+}
+
+function renameParty(partyId) {
+  const party = getPartyById(partyId);
+  if (!party) return;
+
+  const input = window.prompt(`パーティ名を入力してください（最大${MAX_PARTY_NAME_LENGTH}文字）`, party.name);
+  if (input === null) return;
+
+  party.name = normalizePartyName(input);
+  updatePartyManagerButtonLabel();
+  savePartiesToStorage();
+  renderPartyManagerList();
+}
+
+function duplicateParty(partyId) {
+  const index = getPartyIndexById(partyId);
+  if (index === -1) return;
+  const source = partyPool[index];
+  if (isPartyEmpty(source)) return;
+  const duplicated = createPartyEntry(structuredClone(source.members), source.name);
+  partyPool.splice(index + 1, 0, duplicated);
+  selectPartyById(duplicated.id);
+  savePartiesToStorage();
+  renderPartyManagerList();
+  scrollPartyCardIntoView(duplicated.id);
+}
+
+function deleteParty(partyId) {
+  if (partyPool.length <= 1) return;
+  const index = getPartyIndexById(partyId);
+  if (index === -1) return;
+
+  const target = partyPool[index];
+  if (!isPartyEmpty(target) && !window.confirm(`${getPartyDisplayName(target, index)}を削除しますか？`)) {
+    return;
+  }
+
+  partyPool.splice(index, 1);
+
+  if (playerASelectedPartyId === partyId) playerASelectedPartyId = null;
+  if (playerBSelectedPartyId === partyId) playerBSelectedPartyId = null;
+
+  if (selectingPartyId === partyId) {
+    const nextParty = partyPool[Math.min(index, partyPool.length - 1)];
+    selectPartyById(nextParty.id);
+  } else {
+    updatePartyManagerButtonLabel();
+  }
+
+  savePartiesToStorage();
+  renderPartyManagerList();
+}
+
+function moveParty(partyId, direction) {
+  const index = getPartyIndexById(partyId);
+  const targetIndex = index + direction;
+  if (index === -1 || targetIndex < 0 || targetIndex >= partyPool.length) return;
+
+  [partyPool[index], partyPool[targetIndex]] = [partyPool[targetIndex], partyPool[index]];
+  updatePartyManagerButtonLabel();
+  savePartiesToStorage();
+  renderPartyManagerList();
+  scrollPartyCardIntoView(partyId);
+}
+
+function removeMonster(slotIndex = selectingMonsterNum) {
+  const members = getCurrentMembers();
+  if (!members[slotIndex]) return;
+
+  members[slotIndex] = null;
+  updatePartyIcon(slotIndex);
+  updateDecidePartyButtonState();
+
+  if (slotIndex === currentTab) {
+    const nextOccupiedIndex = members.findIndex(Boolean);
+    switchTab(nextOccupiedIndex === -1 ? 0 : nextOccupiedIndex);
+  } else {
+    renderStatusPanel();
+  }
+  savePartiesToStorage();
+  closeOverlay("selectMonsterOverlay", "selectMonsterPopupWindow");
+}
+
+function selectMonster(monsterId) {
+  const normalized = normalizeBuildEntry({ id: monsterId });
+  if (!normalized) return;
+
+  getCurrentMembers()[selectingMonsterNum] = normalized;
+  updatePartyIcon(selectingMonsterNum);
+  updateDecidePartyButtonState();
+  switchTab(selectingMonsterNum);
+  savePartiesToStorage();
+  closeOverlay("selectMonsterOverlay", "selectMonsterPopupWindow");
+}
+
+function selectGear(gearId, slotIndex = selectingGearNum) {
+  const entry = getCurrentMembers()[slotIndex];
+  if (!entry) return;
+
+  entry.gear = gearId && findGearById(gearId) ? gearId : null;
+  updatePartyIcon(slotIndex);
+
+  if (slotIndex === currentTab) {
+    renderStatusPanel();
+  } else {
+    switchTab(slotIndex);
+  }
+  savePartiesToStorage();
+  closeOverlay("selectGearOverlay", "selectGearPopupWindow");
+}
+
+function applyPartyPreset(presetEntries) {
+  const current = getCurrentParty();
+  if (!current) return;
+  current.members = normalizeParty(presetEntries);
+  renderPartyView();
+  savePartiesToStorage();
+  closeOverlay("selectMonsterOverlay", "selectMonsterPopupWindow");
+}
+
+function changeDefaultSkill(entry, skillIndex, newSkillName) {
+  if (!entry) return;
+
+  const oldSkillName = entry.skills[skillIndex];
+  entry.skills[skillIndex] = newSkillName;
+
+  if (!entry.skills.includes(oldSkillName)) {
+    entry.disabledSkills = entry.disabledSkills.filter((skillName) => skillName !== oldSkillName);
+  }
+
+  if (entry === getCurrentMembers()[currentTab]) {
+    adjustCheckBox();
+  }
+  savePartiesToStorage();
+}
+
+function changeSeedSelect() {
+  const entry = getCurrentMembers()[currentTab];
+  if (!entry) return;
+
+  const base = findMonsterById(entry.id);
+  const seedLimit = base?.seedLimit ?? DEFAULT_SEED_LIMIT;
+  const rawSeed = {};
+  SEED_KEYS.forEach((key) => {
+    rawSeed[key] = Number(document.getElementById(`selectSeed${key}`).value);
+  });
+
+  entry.seed = normalizeSeed(rawSeed, null, seedLimit);
+  SEED_KEYS.forEach((key) => {
+    document.getElementById(`selectSeed${key}`).value = entry.seed[key];
+  });
+  renderStatusPanel();
+  savePartiesToStorage();
+}
+
+// --- イベントリスナー登録 ---
+
+document.getElementById("openPartyManagerBtn").addEventListener("click", openPartyManager);
+
+document.getElementById("partyManagerBg_gray").addEventListener("click", () => {
+  closeOverlay("partyManagerOverlay", "partyManagerPopupWindow");
+});
+
+document.getElementById("closePartyManagerButton").addEventListener("click", () => {
+  closeOverlay("partyManagerOverlay", "partyManagerPopupWindow");
+});
+
+document.getElementById("addPartyBtn").addEventListener("click", createParty);
+
+document.getElementById("copyAllPartiesBtn").addEventListener("click", (event) => {
+  copyAllPartiesToClipboard(event.currentTarget);
+});
+
+document.getElementById("pastePartyBtn").addEventListener("click", importPartiesFromClipboard);
+
+// 詳細タブ切り替え
+document.querySelectorAll(".eachTab").forEach((tab, index) => {
+  tab.addEventListener("click", () => switchTab(index));
+});
+
+// モンスター選択ポップアップ
+document.querySelectorAll(".partyIcon").forEach((icon) => {
+  icon.addEventListener("click", () => {
+    const slotIndex = Number(icon.id.replace(/(party|Icon)/g, ""));
+    openSelectMonsterPopup(slotIndex);
+  });
+});
+
+document.getElementById("removeMonsterBtn").addEventListener("click", () => {
+  removeMonster();
+});
+
+document.getElementById("selectMonsterOverlay").addEventListener("click", () => {
+  closeOverlay("selectMonsterOverlay", "selectMonsterPopupWindow");
+});
+
+document.querySelectorAll(".monsterListIcon").forEach((img) => {
+  img.addEventListener("click", () => {
+    const selectedMonsterId = img.dataset.monsterId;
+    if (selectedMonsterId) selectMonster(selectedMonsterId);
+  });
+});
+
+// 装備選択ポップアップ
+document.querySelectorAll(".partyGear").forEach((icon) => {
+  icon.addEventListener("click", () => {
+    selectingGearNum = Number(icon.id.replace(/(party|Gear)/g, ""));
+    const entry = getCurrentMembers()[selectingGearNum];
+    if (!entry) return;
+    document.getElementById("removeGearBtn").disabled = !entry.gear;
+    openOverlay("selectGearOverlay", "selectGearPopupWindow");
+  });
+});
+
+document.getElementById("removeGearBtn").addEventListener("click", () => {
+  selectGear(null);
+});
+
+document.getElementById("selectGearOverlay").addEventListener("click", () => {
+  closeOverlay("selectGearOverlay", "selectGearPopupWindow");
+});
+
+document.querySelectorAll(".gearList").forEach((img) => {
+  img.addEventListener("click", () => {
+    const selectedGearId = img.dataset.gearId;
+    if (selectedGearId) selectGear(selectedGearId);
+  });
+});
+
+// 特技変更
+for (let i = 0; i < SKILL_SLOT_COUNT; i++) {
+  document.getElementById(`skill${i}`).addEventListener("change", (event) => {
+    changeDefaultSkill(getCurrentMembers()[currentTab], i, event.target.value);
+  });
+
+  document.getElementById(`skillEnabled${i}`).addEventListener("change", (event) => {
+    const entry = getCurrentMembers()[currentTab];
+    if (!entry) return;
+
+    const skillName = entry.skills[i];
+    if (!skillName) return;
+
+    if (event.target.checked) {
+      entry.disabledSkills = entry.disabledSkills.filter((name) => name !== skillName);
+    } else if (!entry.disabledSkills.includes(skillName)) {
+      entry.disabledSkills.push(skillName);
+    }
+    // 同一特技を複数枠にセットしている場合の表示も同期
+    adjustCheckBox();
+    savePartiesToStorage();
+  });
+}
+
+document.getElementById("enableAllSkill").addEventListener("change", () => {
+  if (getCurrentMembers()[currentTab]) {
+    addSkillOptions();
+  }
+});
+
+// 種変更
+document.querySelectorAll(".selectSeed").forEach((select) => {
+  select.addEventListener("change", changeSeedSelect);
+});
+
+// AI変更
+document.getElementById("changeDefaultAiType").addEventListener("change", (event) => {
+  const entry = getCurrentMembers()[currentTab];
+  if (!entry) return;
+  if (!ALLOWED_AI_TYPES.includes(event.target.value)) return;
+  entry.aiType = event.target.value;
+  savePartiesToStorage();
+});
+
+// ランダム編成
+document.getElementById("randomParty").addEventListener("click", () => {
+  const candidates = monsters.filter((m) => !m.isCustom);
+  const picked = candidates
+    .sort(() => Math.random() - 0.5)
+    .slice(0, PARTY_SIZE)
+    .map((m) => ({ id: m.id }));
+  applyPartyPreset(picked);
+});
+
+// プリセット編成一括登録
+for (const [buttonId, presetEntries] of Object.entries(PARTY_PRESETS)) {
+  const button = document.getElementById(buttonId);
+  if (button) {
+    button.addEventListener("click", () => applyPartyPreset(presetEntries));
+  }
+}
+
+// パーティ決定
+document.getElementById("decideParty").addEventListener("click", function () {
+  const isPlayerA = currentPlayer === "A";
+  const teamIndex = isPlayerA ? 0 : 1;
+  const currentMembers = getCurrentMembers();
+
+  // 1. 展開済みバトル用パーティを構築
+  const battleParty = buildBattleParty(currentMembers);
+  if (battleParty.length === 0) return;
+  parties[teamIndex] = battleParty;
+
+  // 2. 現在の選択パーティIDと再戦用スナップショットを退避
+  if (isPlayerA) {
+    playerASelectedPartyId = selectingPartyId;
+    playerASelectedPartyConfig = structuredClone(currentMembers);
+
+    currentPlayer = "B";
+    document.getElementById("playerAorB").textContent = "player B";
+    preloadBuffImages();
+
+    const hasSavedPlayerBParty = Boolean(playerBSelectedPartyId && getPartyById(playerBSelectedPartyId));
+    if (hasSavedPlayerBParty) {
+      selectPartyById(playerBSelectedPartyId);
+    } else {
+      openPartyManager();
+    }
+  } else {
+    playerBSelectedPartyId = selectingPartyId;
+    playerBSelectedPartyConfig = structuredClone(currentMembers);
+
+    currentPlayer = "A";
+    document.getElementById("playerAorB").textContent = "player A";
+    const nextPartyId = getPartyById(playerASelectedPartyId) ? playerASelectedPartyId : partyPool[0].id;
+    selectPartyById(nextPartyId);
+
+    document.getElementById("pageHeader").style.display = "none";
+    document.getElementById("adjustPartyPage").style.display = "none";
+    document.getElementById("battlePage").style.display = "flex";
+
+    setSkipMode(false);
+    preloadImages();
+    prepareBattle();
+  }
+});
+
 // gameRule処理
 function generateGameRuleCheckboxes() {
   const gameRuleContentsDiv = document.getElementById("gameRuleContents");
 
   gameRuleData.forEach((rule, index) => {
-    // checkboxの生成
     const checkbox = document.createElement("input");
     checkbox.type = "checkbox";
     checkbox.id = `gameRule_${index}`;
-    checkbox.value = rule.name; // checkboxのvalueをルール名にする
+    checkbox.value = rule.name;
 
     checkbox.addEventListener("change", (event) => {
       if (event.target.checked) {
-        // チェックされた場合、gameRule配列に追加
         gameRule.push(rule.name);
       } else {
-        // チェックが外された場合、gameRule配列から削除
         gameRule = gameRule.filter((name) => name !== rule.name);
       }
     });
 
-    // labelの生成
     const label = document.createElement("label");
     label.htmlFor = `gameRule_${index}`;
     label.textContent = rule.name;
 
-    // divに追加
     gameRuleContentsDiv.appendChild(checkbox);
     gameRuleContentsDiv.appendChild(label);
-    gameRuleContentsDiv.appendChild(document.createElement("br")); // 改行
+    gameRuleContentsDiv.appendChild(document.createElement("br"));
   });
 }
 
@@ -1552,7 +2304,8 @@ function generateGameRuleCheckboxes() {
 document.getElementById("monsterDescriptionButton").addEventListener("click", function () {
   const div = document.getElementById("monsterDescriptionContents");
   div.innerHTML = "";
-  const monsterName = selectingParty[currentTab].name;
+  const entry = getCurrentMembers()[currentTab];
+  const monsterName = entry ? findMonsterById(entry.id)?.name : null;
   if (monsterName === "新生イブール") {
     div.innerHTML = `新生転生イブール (by あかね)
 
@@ -1732,38 +2485,24 @@ document.getElementById("monsterDescriptionButton").addEventListener("click", fu
   } else {
     return;
   }
-  // 説明文が存在する場合に表示処理
-  document.body.classList.add("noScroll");
-  document.getElementById("monsterDescriptionOverlay").style.visibility = "visible";
-  document.getElementById("monsterDescriptionPopupWindow").style.opacity = "1";
+  openOverlay("monsterDescriptionOverlay", "monsterDescriptionPopupWindow");
 });
 
-// まわりクリックで閉じる
-document.getElementById("monsterDescriptionOverlay").addEventListener("click", function () {
-  document.body.classList.remove("noScroll");
-  document.getElementById("monsterDescriptionOverlay").style.visibility = "hidden";
-  document.getElementById("monsterDescriptionPopupWindow").style.opacity = "0";
+document.getElementById("monsterDescriptionOverlay").addEventListener("click", () => {
+  closeOverlay("monsterDescriptionOverlay", "monsterDescriptionPopupWindow");
 });
 
-// gameRule設定 popupを表示
-document.getElementById("decideGameRuleButton").addEventListener("click", function () {
-  document.body.classList.add("noScroll");
-  document.getElementById("gameRuleOverlay").style.visibility = "visible";
-  document.getElementById("gameRulePopupWindow").style.opacity = "1";
+// gameRule設定 popup
+document.getElementById("decideGameRuleButton").addEventListener("click", () => {
+  openOverlay("gameRuleOverlay", "gameRulePopupWindow");
 });
 
-// gameRuleを閉じる 例外的にoverlayクリックではない
-document.getElementById("gameRuleBg_gray").addEventListener("click", function () {
-  document.body.classList.remove("noScroll");
-  document.getElementById("gameRuleOverlay").style.visibility = "hidden";
-  document.getElementById("gameRulePopupWindow").style.opacity = "0";
+document.getElementById("gameRuleBg_gray").addEventListener("click", () => {
+  closeOverlay("gameRuleOverlay", "gameRulePopupWindow");
 });
 
-// gameRuleを閉じるbtn
-document.getElementById("closeGameRuleButton").addEventListener("click", function () {
-  document.body.classList.remove("noScroll");
-  document.getElementById("gameRuleOverlay").style.visibility = "hidden";
-  document.getElementById("gameRulePopupWindow").style.opacity = "0";
+document.getElementById("closeGameRuleButton").addEventListener("click", () => {
+  closeOverlay("gameRuleOverlay", "gameRulePopupWindow");
 });
 
 // ==========================================
@@ -8183,8 +8922,8 @@ document.getElementById("resetBtn").addEventListener("click", async function () 
   setSkipMode(true);
   await originalSleep(250);
   // partyを再編成
-  parties[0] = structuredClone(allParties[playerASelectedPartyNumber]).filter((element) => Object.keys(element).length !== 0);
-  parties[1] = structuredClone(allParties[playerBSelectedPartyNumber]).filter((element) => Object.keys(element).length !== 0);
+  parties[0] = buildBattleParty(playerASelectedPartyConfig);
+  parties[1] = buildBattleParty(playerBSelectedPartyConfig);
   await prepareBattle();
   // skip状態の解除と表示戻し: コマンド画面になったら
   setSkipMode(false);
@@ -10168,8 +10907,10 @@ tag.src = "https://www.youtube.com/iframe_api";
 const firstScriptTag = document.getElementsByTagName("script")[0];
 firstScriptTag.parentNode.insertBefore(tag, firstScriptTag);
 
-// タブ表示
-switchTab(0);
+// localStorageから編成を復元（未保存・失敗時は初期描画）
+if (!loadPartiesFromStorage()) {
+  renderPartyView();
+}
 
 // ゲームルールのチェックボックスを生成
 document.addEventListener("DOMContentLoaded", generateGameRuleCheckboxes);

@@ -118,9 +118,45 @@ select {
   margin-bottom: 0.3rem;
 }
 
-#randomParty {
+#openPartyManagerBtn {
+  position: relative;
+  max-width: 11rem;
+  padding-right: 1.45rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+#openPartyManagerBtn::after {
+  content: "▾";
+  position: absolute;
+  right: 0.5rem;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 0.75rem;
+  opacity: 0.75;
+  pointer-events: none;
+}
+
+#selectMonsterPopupWindow h3,
+#selectGearPopupWindow h3 {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+#randomParty,
+#removeMonsterBtn,
+#removeGearBtn {
   height: auto;
-  margin-left: 0.3rem;
+  margin-left: 0;
+}
+
+#removeMonsterBtn:disabled,
+#removeGearBtn:disabled {
+  opacity: 0.4;
 }
 
 /* ポップアップwindow部分 */
@@ -132,7 +168,9 @@ select {
   z-index: 70;
   width: 100%;
   height: 100%;
-  transition: visibility 0s, opacity 0.1s linear;
+  transition:
+    visibility 0s,
+    opacity 0.1s linear;
 }
 
 /* オーバーレイの背景部分 */
@@ -149,6 +187,7 @@ select {
 /* ウィンドウ部分 */
 .popupWindow {
   width: 90%;
+  max-width: 420px; /* PCでbody幅(440px)以上に広がるのを防止 */
   padding: 15px;
   position: fixed;
   left: 50%;
@@ -161,7 +200,7 @@ select {
   opacity: 0;
   transition: opacity 0.2s linear; /*ここでウィンドウ出現時のラグを指定*/
   overflow: auto; /* コンテンツがウィンドウからはみ出した場合にスクロールバーを表示 */
-  max-height: 85dvh; /* ウィンドウの高さの最大80%までスクロールできるように設定 */
+  max-height: 85dvh; /* ウィンドウの高さの最大85%までスクロールできるように設定 */
   font-size: 0.9rem;
 }
 
@@ -327,15 +366,6 @@ select {
 }
 #statusInfoSeedSelectContainer {
   width: 100%;
-}
-
-#resetSeedBtn {
-  font-size: 0.8rem; /* 他よりも少し小さめに設定 */
-  height: 1.4rem;
-  padding: 0rem 0.4rem;
-  position: absolute;
-  right: 28rem;
-  bottom: 31rem;
 }
 
 .selectSeed {
@@ -543,7 +573,14 @@ select {
   font-size: 77%;
   /*text-shadow: 0.5px 0.5px 0 #000000, -0.5px 0.5px 0 #000000, -0.5px -0.5px 0 #000000, 0.5px -0.5px 0 #000000, 0.5px 0px 0 #000000, 0px 0.5px 0 #000000, -0.5px 0px 0 #000000, 0px -0.5px 0 #000000;*/
   /*-webkit-text-stroke: 0.5px black; 内側に縁取りしてしまうので細い、影でぼかす方が*/
-  text-shadow: black 0.3px 0px 0.7px, black -0.3px 0px 0.7px, black 0px -0.3px 0.7px, black 0px 0.3px 0.7px, black 0.3px 0.3px 0.7px, black -0.3px 0.3px 0.7px, black 0.3px -0.3px 0.7px,
+  text-shadow:
+    black 0.3px 0px 0.7px,
+    black -0.3px 0px 0.7px,
+    black 0px -0.3px 0.7px,
+    black 0px 0.3px 0.7px,
+    black 0.3px 0.3px 0.7px,
+    black -0.3px 0.3px 0.7px,
+    black 0.3px -0.3px 0.7px,
     black -0.3px -0.3px 0.7px;
 }
 
@@ -692,12 +729,21 @@ select {
   text-align: center;
   /*box-shadow: 4px 4px 3px rgba(255, 255, 255, 0.2) inset, -4px -4px 2px rgba(0, 0, 0, 0.2) inset;*/
   /*box-shadow: 4px 4px 3px rgba(255, 255, 255, 0.2) inset, -3px -3px 1px rgba(0, 0, 0, 0.3) inset;*/
-  box-shadow: 3px 3px 3px rgba(255, 255, 255, 0.4) inset, -3px -3px 1px rgba(0, 0, 0, 0.3) inset;
+  box-shadow:
+    3px 3px 3px rgba(255, 255, 255, 0.4) inset,
+    -3px -3px 1px rgba(0, 0, 0, 0.3) inset;
   background-color: #06718b;
   color: white;
   font-size: 0.7rem;
   font-family: "Hiragino Maru Gothic ProN", "M PLUS Rounded 1c", "メイリオ", Meiryo, "ヒラギノ角ゴ Pro W3", "Hiragino Kaku Gothic Pro", Osaka, "ＭＳ Ｐゴシック", "MS PGothic", sans-serif;
-  text-shadow: black 0.3px 0px 0.7px, black -0.3px 0px 0.7px, black 0px -0.3px 0.7px, black 0px 0.3px 0.7px, black 0.3px 0.3px 0.7px, black -0.3px 0.3px 0.7px, black 0.3px -0.3px 0.7px,
+  text-shadow:
+    black 0.3px 0px 0.7px,
+    black -0.3px 0px 0.7px,
+    black 0px -0.3px 0.7px,
+    black 0px 0.3px 0.7px,
+    black 0.3px 0.3px 0.7px,
+    black -0.3px 0.3px 0.7px,
+    black 0.3px -0.3px 0.7px,
     black -0.3px -0.3px 0.7px;
   border-radius: 6.5px;
   display: flex;
@@ -850,6 +896,320 @@ select {
   height: auto;
 }
 
+/* パーティ管理popup */
+#partyManagerPopupWindow {
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  background-color: #f4f6f9;
+}
+
+#partyManagerPopupWindowContents {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: 85dvh;
+}
+
+#partyManagerTopBar {
+  background-color: #fff;
+  border-bottom: 1px solid #e2e6ec;
+  padding: 12px 14px 10px;
+  flex-shrink: 0;
+}
+
+#partyManagerHeader {
+  margin: 0 0 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 1rem;
+  color: #1f2937;
+}
+
+#closePartyManagerButtonContainer {
+  width: auto;
+  height: auto;
+  flex-shrink: 0;
+}
+
+#closePartyManagerButton {
+  width: 1.75rem;
+  height: 1.75rem;
+  border: 1px solid #d1d5db;
+  border-radius: 50%;
+  background: #f3f4f6;
+  cursor: pointer;
+}
+
+#closePartyManagerButton::before,
+#closePartyManagerButton::after {
+  background: #4b5563;
+  height: 0.85rem;
+}
+
+#closePartyManagerButton:active {
+  background: #e5e7eb;
+}
+
+#partyManagerHeaderBtns {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.partyManagerHeaderSubBtns {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.partyManagerHeaderBtn {
+  height: 1.9rem;
+  font-size: 0.82rem;
+  font-weight: 600;
+  padding: 0 0.7rem;
+  margin: 0;
+  border-radius: 6px;
+  border: 1px solid #d1d5db;
+  background-color: #fff;
+  color: #374151;
+  cursor: pointer;
+  transition:
+    background-color 0.12s,
+    opacity 0.12s;
+}
+
+.partyManagerHeaderBtn:hover:not(:disabled) {
+  background-color: #f3f4f6;
+}
+
+.partyManagerHeaderBtn:active:not(:disabled) {
+  background-color: #e5e7eb;
+}
+
+.partyManagerHeaderBtn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.partyManagerPrimaryBtn {
+  background-color: #0075fb;
+  border-color: #0075fb;
+  color: #fff;
+}
+
+.partyManagerPrimaryBtn:hover:not(:disabled) {
+  background-color: #0062d6;
+}
+
+.partyManagerPrimaryBtn:active:not(:disabled) {
+  background-color: #0053b5;
+}
+
+#partyManagerList {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px 14px;
+  overflow-y: auto;
+  flex: 1 1 auto;
+  min-height: 0;
+  -webkit-overflow-scrolling: touch;
+}
+
+.partyManagerCard {
+  flex-shrink: 0;
+  border: 1.5px solid #dde2e8;
+  border-radius: 10px;
+  background-color: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+  cursor: pointer;
+  overflow: hidden;
+  transition:
+    border-color 0.12s,
+    box-shadow 0.12s,
+    background-color 0.12s;
+}
+
+.partyManagerCard.selected {
+  border-color: #0075fb;
+  background-color: #f0f7ff;
+  box-shadow: 0 0 0 2px rgba(0, 117, 251, 0.12);
+}
+
+.partyManagerCard.playerASelected {
+  border-color: #e67e22;
+}
+
+.partyManagerCard.selected.playerASelected {
+  border-color: #0075fb;
+  box-shadow: 0 0 0 2px rgba(230, 126, 34, 0.25);
+}
+
+.partyManagerCardHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px 6px;
+}
+
+.partyManagerLabelWrap {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  font-weight: 700;
+  font-size: 0.88rem;
+  color: #111827;
+  min-width: 0;
+  flex: 1;
+}
+
+.partyManagerCardName {
+  overflow-wrap: anywhere;
+  line-height: 1.25;
+}
+
+.partyManagerSelectedBadge {
+  font-size: 0.65rem;
+  font-weight: 700;
+  color: #fff;
+  background-color: #0075fb;
+  border-radius: 999px;
+  padding: 1px 7px;
+  white-space: nowrap;
+}
+
+.partyManagerPlayerABadge {
+  background-color: #e67e22;
+}
+
+.partyManagerOrderBtns {
+  display: inline-flex;
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  overflow: hidden;
+  background-color: #fff;
+  flex-shrink: 0;
+}
+
+.partyManagerMoveBtn {
+  height: 1.65rem;
+  min-width: 1.85rem;
+  padding: 0 0.3rem;
+  margin: 0;
+  border: none;
+  border-radius: 0;
+  background-color: transparent;
+  color: #374151;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.partyManagerMoveBtn + .partyManagerMoveBtn {
+  border-left: 1px solid #d1d5db;
+}
+
+.partyManagerMoveBtn:hover:not(:disabled) {
+  background-color: #f3f4f6;
+}
+
+.partyManagerMoveBtn:active:not(:disabled) {
+  background-color: #e5e7eb;
+}
+
+.partyManagerMoveBtn:disabled {
+  opacity: 0.3;
+  cursor: not-allowed;
+}
+
+.partyManagerIcons {
+  display: flex;
+  gap: 5px;
+  padding: 0 10px 8px;
+}
+
+.partyManagerIcon {
+  width: calc((100% - 20px) / 5);
+  max-width: 70px;
+  aspect-ratio: 1 / 1;
+  object-fit: cover;
+  height: auto;
+  display: block;
+  border-radius: 6px;
+  background-color: #eef1f5;
+}
+
+.partyManagerActions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 10px;
+  border-top: 1px solid #eaedf2;
+  background-color: rgba(248, 250, 252, 0.85);
+}
+
+.partyManagerCard.selected .partyManagerActions {
+  border-top-color: rgba(0, 117, 251, 0.16);
+  background-color: rgba(219, 234, 254, 0.35);
+}
+
+.partyManagerMainActions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.partyManagerActionBtn {
+  height: 1.65rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 0 0.6rem;
+  margin: 0;
+  border-radius: 6px;
+  border: 1px solid #d1d5db;
+  background-color: #fff;
+  color: #374151;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.partyManagerActionBtn:hover:not(:disabled) {
+  background-color: #f3f4f6;
+}
+
+.partyManagerActionBtn:active:not(:disabled) {
+  background-color: #e5e7eb;
+}
+
+.partyManagerActionBtn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.partyManagerDeleteBtn {
+  color: #c92a2a;
+  border-color: #f1c0c0;
+  background-color: #fff5f5;
+}
+
+.partyManagerDeleteBtn:hover:not(:disabled) {
+  background-color: #ffe3e3;
+}
+
+.partyManagerDeleteBtn:active:not(:disabled) {
+  background-color: #ffc9c9;
+}
+
 /* バフアイコン */
 .buffContainer {
   position: absolute;
@@ -887,7 +1247,14 @@ select {
   /*height: 4.7rem;*/
   padding: 6px 10px;
   color: white;
-  text-shadow: black 0.3px 0px 0.7px, black -0.3px 0px 0.7px, black 0px -0.3px 0.7px, black 0px 0.3px 0.7px, black 0.3px 0.3px 0.7px, black -0.3px 0.3px 0.7px, black 0.3px -0.3px 0.7px,
+  text-shadow:
+    black 0.3px 0px 0.7px,
+    black -0.3px 0px 0.7px,
+    black 0px -0.3px 0.7px,
+    black 0px 0.3px 0.7px,
+    black 0.3px 0.3px 0.7px,
+    black -0.3px 0.3px 0.7px,
+    black 0.3px -0.3px 0.7px,
     black -0.3px -0.3px 0.7px;
   font-family: "Hiragino Maru Gothic ProN", "M PLUS Rounded 1c", "メイリオ", Meiryo, "ヒラギノ角ゴ Pro W3", "Hiragino Kaku Gothic Pro", Osaka, "ＭＳ Ｐゴシック", "MS PGothic", sans-serif;
   /*font-size: 0.9rem; */
@@ -906,7 +1273,15 @@ select {
   font-style: italic;
   font-size: 1.2rem;
   color: #ffaf06; /*敵は#e72e2c*/
-  text-shadow: black 0.5px 0px 1px, black -0.5px 0px 1px, black 0px -0.5px 1px, black 0px 0.5px 1px, black 0.5px 0.5px 1px, black -0.5px 0.5px 1px, black 0.5px -0.5px 1px, black -0.5px -0.5px 1px;
+  text-shadow:
+    black 0.5px 0px 1px,
+    black -0.5px 0px 1px,
+    black 0px -0.5px 1px,
+    black 0px 0.5px 1px,
+    black 0.5px 0.5px 1px,
+    black -0.5px 0.5px 1px,
+    black 0.5px -0.5px 1px,
+    black -0.5px -0.5px 1px;
 }
 #cooperationAmount {
   font-size: 2.3rem;
@@ -932,7 +1307,14 @@ select {
   position: absolute;
   transform: translate(0%, -100%);
   /* text-align: center;*/
-  text-shadow: black 0.3px 0px 0.7px, black -0.3px 0px 0.7px, black 0px -0.3px 0.7px, black 0px 0.3px 0.7px, black 0.3px 0.3px 0.7px, black -0.3px 0.3px 0.7px, black 0.3px -0.3px 0.7px,
+  text-shadow:
+    black 0.3px 0px 0.7px,
+    black -0.3px 0px 0.7px,
+    black 0px -0.3px 0.7px,
+    black 0px 0.3px 0.7px,
+    black 0.3px 0.3px 0.7px,
+    black -0.3px 0.3px 0.7px,
+    black 0.3px -0.3px 0.7px,
     black -0.3px -0.3px 0.7px;
 }
 
