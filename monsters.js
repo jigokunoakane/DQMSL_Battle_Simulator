@@ -152,7 +152,8 @@ const monsters = [
     subRace: ["レジェンド"],
     weight: 28,
     status: { HP: 909, MP: 368, atk: 449, def: 675, spd: 296, int: 286 },
-    initialSkill: ["むらくもの息吹", "獄炎の息吹", "ほとばしる暗闇", "防刃の守り"],
+    initialSkill: ["むらくもの息吹", "テンペストブレス", "ほとばしる暗闇", "獄炎の息吹"],
+    initialAIDisabledSkills: ["ほとばしる暗闇"],
     anotherSkills: ["五連竜牙弾", "オーロラブレス", "大蛇の構え"],
     defaultGear: "kudaki",
     seed: { atk: 25, def: 0, spd: 95, int: 0 },
@@ -169,10 +170,9 @@ const monsters = [
     subRace: [],
     weight: 25,
     status: { HP: 1025, MP: 569, atk: 297, def: 532, spd: 146, int: 317 },
-    initialSkill: ["ラヴァフレア", "におうだち", "大樹の守り", "みがわり"],
-    anotherSkills: ["かえんりゅう", "ハッピーブレス"],
+    initialSkill: ["ラヴァフレア", "におうだち", "大樹の守り", "テンペストブレス"],
+    anotherSkills: ["みがわり", "かえんりゅう", "ハッピーブレス"],
     defaultGear: "flute",
-    defaultAiType: "いのちだいじに",
     seed: { atk: 50, def: 60, spd: 10, int: 0 },
     ls: { HP: 1.3 },
     lsTarget: "ドラゴン",
@@ -287,7 +287,7 @@ const monsters = [
     status: { HP: 921, MP: 379, atk: 666, def: 573, spd: 587, int: 372 },
     initialSkill: ["ソウルハーベスト", "黄泉の封印", "暗黒閃", "冥王の奪命鎌"],
     anotherSkills: ["冥王の構え"],
-    defaultGear: "funkiNail",
+    defaultGear: "kudaki",
     seed: { atk: 25, def: 0, spd: 95, int: 0 },
     ls: { HP: 1 },
     lsTarget: "all",
@@ -319,8 +319,8 @@ const monsters = [
     subRace: ["FFBE"],
     weight: 25,
     status: { HP: 760, MP: 305, atk: 547, def: 392, spd: 467, int: 422 },
-    initialSkill: ["ヘルバーナー", "氷魔のダイヤモンド", "炎獣の爪", "プリズムヴェール"],
-    anotherSkills: ["真・氷魔の力", "アイスエイジ", "地獄の火炎"],
+    initialSkill: ["ヘルバーナー", "氷魔のダイヤモンド", "炎獣の爪", "真・氷魔の力"],
+    anotherSkills: ["アイスエイジ", "地獄の火炎"],
     defaultGear: "genjiNail",
     seed: { atk: 0, def: 25, spd: 95, int: 0 },
     ls: { HP: 1 },
@@ -436,8 +436,8 @@ const monsters = [
     subRace: ["深淵の魔王"],
     weight: 32,
     status: { HP: 839, MP: 400, atk: 634, def: 582, spd: 527, int: 245 },
-    initialSkill: ["深淵の儀式", "暴風の儀式", "禁忌の左腕", "防壁反転"],
-    initialAIDisabledSkills: ["禁忌の左腕"],
+    initialSkill: ["深淵の儀式", "暴風の儀式", "斬撃よそく", "踊りよそく"],
+    anotherSkills: ["禁忌の左腕", "防壁反転"],
     defaultGear: "metalNail",
     seed: { atk: 25, def: 0, spd: 95, int: 0 },
     ls: { HP: 1 },
@@ -470,7 +470,8 @@ const monsters = [
     subRace: ["深淵の魔王"],
     weight: 32,
     status: { HP: 860, MP: 342, atk: 629, def: 570, spd: 505, int: 204 },
-    initialSkill: ["氷華の儀式", "修羅の闘技", "ブリザーウォール", "リベンジアーツ"],
+    initialSkill: ["氷華の儀式", "修羅の闘技", "ブリザーウォール", "斬撃よそく"],
+    anotherSkills: ["リベンジアーツ"],
     defaultGear: "cursedNail",
     seed: { atk: 25, def: 0, spd: 95, int: 0 },
     ls: { HP: 1 },
@@ -699,8 +700,8 @@ const monsters = [
     subRace: ["討伐"],
     weight: 30,
     status: { HP: 969, MP: 279, atk: 427, def: 724, spd: 348, int: 287 },
-    initialSkill: ["暗黒しょうへき", "おおいかくす", "ザオリク", "だいぼうぎょ"],
-    anotherSkills: ["体技よそく", "息よそく", "踊りよそく"],
+    initialSkill: ["暗黒しょうへき", "おおいかくす", "ザオリク", "息よそく"],
+    anotherSkills: ["体技よそく", "踊りよそく", "だいぼうぎょ"],
     defaultGear: "megaton",
     defaultAiType: "いのちだいじに",
     seed: { atk: 50, def: 60, spd: 10, int: 0 },
@@ -897,9 +898,11 @@ const monsters = [
     subRace: ["魔王"],
     weight: 32,
     status: { HP: 906, MP: 304, atk: 500, def: 619, spd: 454, int: 355 },
-    initialSkill: ["翠嵐の息吹", "竜の波濤", "冥闇の息吹", "虚空神の福音"],
+    initialSkill: ["翠嵐の息吹", "竜の波濤", "冥闇の息吹", "ザオリク"],
     initialAIDisabledSkills: ["竜の波濤"],
-    anotherSkills: ["業炎の息吹"],
+    anotherSkills: ["虚空神の福音", "業炎の息吹"],
+    defaultGear: "clubOrb",
+    defaultAiType: "いのちだいじに",
     seed: { atk: 50, def: 60, spd: 10, int: 0 },
     ls: { HP: 1 },
     lsTarget: "all",
@@ -931,6 +934,7 @@ const monsters = [
     status: { HP: 794, MP: 404, atk: 518, def: 632, spd: 502, int: 560 },
     initialSkill: ["サイコストーム", "絶対零度", "真・いてつくはどう", "ザオリク"],
     defaultGear: "zomaRobe",
+    defaultAiType: "いのちだいじに",
     seed: { atk: 50, def: 60, spd: 10, int: 0 },
     ls: { HP: 1 },
     lsTarget: "all",
@@ -1029,7 +1033,7 @@ const monsters = [
     weight: 14,
     status: { HP: 837, MP: 236, atk: 250, def: 485, spd: 303, int: 290 },
     initialSkill: ["おおいかくす", "闇の紋章", "防刃の守り", "タップダンス"],
-    defaultGear: "dragonScale",
+    defaultGear: "thunderCharm",
     defaultAiType: "いのちだいじに",
     seed: { atk: 50, def: 60, spd: 10, int: 0 },
     ls: { HP: 1 },
@@ -1079,6 +1083,7 @@ const monsters = [
     status: { HP: 772, MP: 458, atk: 329, def: 495, spd: 462, int: 501 },
     initialSkill: ["邪悪なこだま", "絶氷の嵐", "禁忌のかくせい", "邪道のかくせい"],
     anotherSkills: ["呪縛の氷撃", "バギムーチョ"],
+    defaultGear: "platinumShield",
     seed: { atk: 0, def: 0, spd: 75, int: 45 },
     ls: { HP: 1.3, spd: 1.25 },
     lsTarget: "悪魔",
@@ -1160,7 +1165,7 @@ const monsters = [
     weight: 28,
     status: { HP: 799, MP: 408, atk: 260, def: 589, spd: 435, int: 492 },
     initialSkill: ["催眠の邪弾", "夢の世界", "ギラマータ", "幻術のひとみ"],
-    defaultGear: "ryujinNail",
+    defaultGear: "lightCharm",
     seed: { atk: 0, def: 0, spd: 95, int: 25 },
     ls: { HP: 1.15, def: 1.15 },
     lsTarget: "all",
@@ -1256,8 +1261,8 @@ const monsters = [
     subRace: ["レジェンド"],
     weight: 28,
     status: { HP: 810, MP: 382, atk: 389, def: 499, spd: 438, int: 466 },
-    initialSkill: ["ブギウギステップ", "ひれつなさくせん", "スパークふんしゃ", "ギガ・マホトラ"],
-    anotherSkills: ["たつまき"],
+    initialSkill: ["ブギウギステップ", "ひれつなさくせん", "スパークふんしゃ", "イオナルーン"],
+    anotherSkills: ["たつまき", "ギガ・マホトラ"],
     defaultGear: "ryujinNail",
     seed: { atk: 0, def: 25, spd: 95, int: 0 },
     ls: { HP: 1 },
@@ -1538,7 +1543,9 @@ const monsters = [
     subRace: ["レジェンド"],
     weight: 28,
     status: { HP: 796, MP: 434, atk: 368, def: 608, spd: 468, int: 315 },
-    initialSkill: ["S・ブラスター", "インパクトキャノン", "ザオリク", "アイアンゲイザー"],
+    initialSkill: ["S・ブラスター", "インパクトキャノン", "アイアンゲイザー", "ザオリク"],
+    defaultGear: "slimePaladinHeart",
+    defaultAiType: "いのちだいじに",
     seed: { atk: 20, def: 5, spd: 95, int: 0 },
     ls: { HP: 1.3 },
     lsTarget: "スライム",
@@ -1554,6 +1561,7 @@ const monsters = [
     status: { HP: 298, MP: 521, atk: 325, def: 889, spd: 502, int: 542 },
     initialSkill: ["キングストーム", "メタ・マダンテ", "ベホマラー", "ダメージバリア"],
     anotherSkills: ["ブレードターン", "クラウンスパーク", "苛烈な暴風", "みがわり"],
+    defaultGear: "familyNailCriticalGuard",
     defaultAiType: "いのちだいじに",
     seed: { atk: 40, def: 5, spd: 75, int: 0 },
     ls: { HP: 1 },
@@ -1683,7 +1691,8 @@ const monsters = [
     subRace: ["レジェンド"],
     weight: 28,
     status: { HP: 864, MP: 340, atk: 216, def: 620, spd: 462, int: 483 },
-    initialSkill: ["ろうじょうのかまえ", "報復の大嵐", "スパークプレス", "苛烈な暴風"],
+    initialSkill: ["ろうじょうのかまえ", "報復の大嵐", "スパークプレス", "スパークふんしゃ"],
+    anotherSkills: ["苛烈な暴風"],
     defaultGear: "waveNail",
     seed: { atk: 0, def: 0, spd: 95, int: 25 },
     ls: { HP: 1.2 },
@@ -1716,7 +1725,7 @@ const monsters = [
     subRace: [],
     weight: 25,
     status: { HP: 744, MP: 280, atk: 568, def: 621, spd: 364, int: 327 },
-    initialSkill: ["トラウマトラップ", "アンカーラッシュ", "ギガ・マホヘル", "体砕きの斬舞"],
+    initialSkill: ["トラウマトラップ", "アンカーラッシュ", "ギガ・マホヘル", "スパークふんしゃ"],
     defaultGear: "kudaki",
     seed: { atk: 95, def: 25, spd: 0, int: 0 },
     ls: { HP: 1.25 },
@@ -1815,7 +1824,7 @@ const monsters = [
     subRace: ["レジェンド"],
     weight: 28,
     status: { HP: 845, MP: 385, atk: 275, def: 618, spd: 383, int: 476 },
-    initialSkill: ["雷鳴の舞踏", "天風の陣", "アイアンゲイザー", "ザオリク"],
+    initialSkill: ["雷鳴の舞踏", "天風の陣", "スパークふんしゃ", "ザオリク"],
     anotherSkills: ["鮮烈な稲妻"],
     defaultGear: "mirudraasRobeSpdMinus",
     defaultAiType: "いのちだいじに",
@@ -1849,7 +1858,7 @@ const monsters = [
     subRace: [],
     weight: 25,
     status: { HP: 929, MP: 379, atk: 521, def: 449, spd: 418, int: 282 },
-    initialSkill: ["におうだち", "だいぼうぎょ", "やすらぎの光", "ザオリク"],
+    initialSkill: ["におうだち", "だいぼうぎょ", "スパークふんしゃ", "ザオリク"],
     anotherSkills: ["みがわり", "しゃくねつ", "白くかがやく光"],
     defaultGear: "dragonCaneWithoutSpd", //回復20%・体技10%・斬撃10%が適用、におうだち効果アップは非適用
     defaultAiType: "いのちだいじに",
@@ -1869,6 +1878,7 @@ const monsters = [
     status: { HP: 927, MP: 280, atk: 385, def: 646, spd: 495, int: 283 },
     initialSkill: ["ヴェノムパニック", "ドレッドダンス", "劇毒のきり", "スパークふんしゃ"],
     anotherSkills: ["毒性深化"],
+    defaultGear: "funkiNail",
     seed: { atk: 25, def: 0, spd: 95, int: 0 },
     ls: { spd: 1.18 },
     lsTarget: "ゾンビ",
@@ -1950,6 +1960,7 @@ const monsters = [
     weight: 27,
     status: { HP: 812, MP: 304, atk: 393, def: 625, spd: 325, int: 504 },
     initialSkill: ["メガントマータ", "防壁反転", "亡者の儀式", "鮮烈な稲妻"],
+    defaultGear: "lightCharm",
     seed: { atk: 0, def: 65, spd: 0, int: 55 },
     ls: { HP: 1 },
     lsTarget: "all",
@@ -1997,6 +2008,7 @@ const monsters = [
     weight: 25,
     status: { HP: 747, MP: 253, atk: 565, def: 504, spd: 450, int: 225 },
     initialSkill: ["太陽神の鉄槌", "氷獄斬り", "ファラオの幻刃", "ファラオの召喚"],
+    defaultGear: "kudaki",
     seed: { atk: 25, def: 0, spd: 95, int: 0 },
     ls: { HP: 1 },
     lsTarget: "all",
@@ -2092,6 +2104,7 @@ const monsters = [
     status: { HP: 884, MP: 356, atk: 548, def: 533, spd: 427, int: 362 },
     initialSkill: ["災禍のマ瘴", "レベル4ハザード", "ダークハザード", "マ素汚染"],
     anotherSkills: ["ギガ・マホトラ"],
+    defaultGear: "holyKingShield",
     seed: { atk: 30, def: 25, spd: 95, int: 0 },
     seedLimit: 150,
     ls: { HP: 1.3 },
@@ -2361,8 +2374,7 @@ const monsterAbilities = {
           timing: "afterAction",
           disableMessage: true,
           unavailableIf: (skillUser, executingSkill) => {
-            const aliveMasudora = skillUser.aliveAllies.filter((member) => member.id === "masudora");
-            if (aliveMasudora.length < 1 || !executingSkill) return true;
+            if (getActiveAllies(skillUser, { id: "masudora" }).length < 1 || !executingSkill) return true;
             if (executingSkill.name === "涼風一陣" || executingSkill.type === "breath") return false;
             if (executingSkill.type === "martial") return Math.random() < 0.576;
             return true;
@@ -3648,9 +3660,9 @@ const monsterAbilities = {
           message: function (skillUser) {
             displayMessage(`${skillUser.name} がチカラつき`, "孤高の獣 の効果が発動！");
           },
-          unavailableIf: (skillUser) => skillUser.allies.find((monster) => monster.name === "ヘルゴラゴ" && !monster.flags.isDead && !monster.flags.isZombie) === undefined,
+          unavailableIf: (skillUser) => getActiveAllies(skillUser, { name: "ヘルゴラゴ" }).length === 0,
           act: async function (skillUser) {
-            const targetMonsters = skillUser.allies.filter((monster) => monster.name === "ヘルゴラゴ" && !monster.flags.isDead && !monster.flags.isZombie);
+            const targetMonsters = getActiveAllies(skillUser, { name: "ヘルゴラゴ" });
             for (const helgorago of targetMonsters) {
               const currentStrength = helgorago.buffs.powerCharge?.strength;
               let newStrength = 1.5;
@@ -4824,18 +4836,28 @@ const monsterAbilities = {
     {
       name: "無に帰すチカラ",
       timing: "counter",
-      unavailableIf: (skillUser, counterTarget, receivedSkill) => !receivedSkill.some((skillInfo) => ["slash", "spell", "breath"].includes(skillInfo.type)),
+      unavailableIf: (skillUser, counterTarget, receivedSkill) => {
+        for (const skillInfo of receivedSkill) {
+          if (["slash", "spell", "breath"].includes(skillInfo.type)) return false;
+        }
+        return true;
+      },
       act: async function (skillUser, counterTarget, receivedSkill) {
-        if (receivedSkill.some((skillInfo) => skillInfo.type === "slash")) {
-          applyBuff(skillUser, { slashEvasion: { duration: 1, durationPolicy: "roundLimited", divineDispellable: true } });
+        const receivedTypes = new Set();
+        for (const skillInfo of receivedSkill) {
+          receivedTypes.add(skillInfo.type);
+        }
+        const evasionOption = /** @type {const} */ ({ duration: 1, durationPolicy: "roundLimited", divineDispellable: true });
+        if (receivedTypes.has("slash")) {
+          applyBuff(skillUser, { slashEvasion: { ...evasionOption } });
           await sleep(100);
         }
-        if (receivedSkill.some((skillInfo) => skillInfo.type === "spell")) {
-          applyBuff(skillUser, { spellEvasion: { duration: 1, durationPolicy: "roundLimited", divineDispellable: true } });
+        if (receivedTypes.has("spell")) {
+          applyBuff(skillUser, { spellEvasion: { ...evasionOption } });
           await sleep(100);
         }
-        if (receivedSkill.some((skillInfo) => skillInfo.type === "breath")) {
-          applyBuff(skillUser, { breathEvasion: { duration: 1, durationPolicy: "roundLimited", divineDispellable: true } });
+        if (receivedTypes.has("breath")) {
+          applyBuff(skillUser, { breathEvasion: { ...evasionOption } });
           await sleep(100);
         }
       },
@@ -5335,13 +5357,18 @@ const monsterAbilities = {
       unavailableIf: (skillUser, executingSkill) => !executingSkill || !executingSkill.domainElement,
       act: async function (skillUser, executingSkill) {
         await sleep(200);
-        const buffToApply = {};
-        buffToApply[executingSkill.domainElement] = { keepOnDeath: true };
+        const buffMap = {
+          iceDomain: { iceDomain: { keepOnDeath: true } },
+          thunderDomain: { thunderDomain: { keepOnDeath: true } },
+          darkDomain: { darkDomain: { keepOnDeath: true } },
+          fireDomain: { fireDomain: { keepOnDeath: true } },
+        };
+        const buffToApply = buffMap[/** @type {keyof typeof buffMap} */ (executingSkill.domainElement)];
+        if (!buffToApply) return;
         for (const monster of skillUser.allies) {
-          delete monster.buffs.iceDomain;
-          delete monster.buffs.thunderDomain;
-          delete monster.buffs.darkDomain;
-          delete monster.buffs.fireDomain;
+          for (const key of Object.keys(buffMap)) {
+            delete monster.buffs[key];
+          }
           applyBuff(monster, buffToApply);
           await sleep(100);
         }
@@ -5977,11 +6004,7 @@ const monsterAbilities = {
       turns: [3],
       disableMessage: true,
       act: async function (skillUser) {
-        for (let i = 0; i < skillUser.skill.length; i++) {
-          if (skillUser.skill[i] === "暗黒しょうへき") {
-            skillUser.skill[i] = "グランドショット";
-          }
-        }
+        replaceMonsterSkill(skillUser, "暗黒しょうへき", "グランドショット");
       },
     },
     {
@@ -6810,7 +6833,7 @@ const monsterAbilities = {
       timing: "initial",
       act: async function (skillUser) {
         if (!hasEnoughMonstersOfType(skillUser.allies, "ゾンビ", 5)) {
-          skillUser.skill = skillUser.skill.map((name) => (name === "ネクロゴンドの衝撃" ? "ネクロゴンドの衝撃下位" : name));
+          replaceMonsterSkill(skillUser, "ネクロゴンドの衝撃", "ネクロゴンドの衝撃下位");
         }
       },
     },
@@ -7327,7 +7350,7 @@ const grantedAbilities = {
     },
     unavailableIf: (skillUser) => !skillUser.flags.buffKeysOnDeath.includes("boogieCurseSubstituting"),
     act: async function (skillUser) {
-      const aliveAllies = skillUser.allies.filter((monster) => !monster.flags.isDead && !monster.flags.isZombie && monster !== skillUser);
+      const aliveAllies = getActiveAllies(skillUser, { excludeSelf: true });
       if (aliveAllies.length > 0) {
         const randomTarget = aliveAllies[Math.floor(Math.random() * aliveAllies.length)];
         await sleep(130);

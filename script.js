@@ -237,8 +237,8 @@ const imageCache = {};
 const buffDisplayTimers = new Map();
 // あとはmonster dataとskill dataと装備data および各種特性関数
 
-// アクティブなsleep関数のresolve関数を格納する配列
-let sleepResolvers = [];
+// アクティブなsleep関数の情報を格納するSet
+const sleepResolvers = new Set();
 let isSkipMode = false;
 // sleep関数にかける倍率
 let waitMultiplier = 1;
@@ -673,9 +673,49 @@ function getCooperationMultiplier(count) {
   }[Math.min(count, 5)];
 }
 
+/**
+ * 生存している味方を取得する（デフォルトは亡者を除外）
+ * @param {any} monster
+ * @param {{ excludeSelf?: boolean, id?: string, name?: string, includeZombie?: boolean }} [options]
+ */
+function getActiveAllies(monster, options = {}) {
+  const { excludeSelf = false, id, name, includeZombie = false } = options;
+  return monster.allies.filter((m) => {
+    if (isDead(m)) return false;
+    if (!includeZombie && m.flags.isZombie) return false;
+    if (excludeSelf && m === monster) return false;
+    if (id !== undefined && m.id !== id) return false;
+    if (name !== undefined && m.name !== name) return false;
+    return true;
+  });
+}
+
+/**
+ * 味方から指定した名前のモンスターを検索する
+ * @param {any} monster
+ * @param {string} name
+ */
+function findAllyByName(monster, name) {
+  return monster.allies.find((m) => m.name === name);
+}
+
+/**
+ * モンスターの所持スキル内の特定スキル名を置換する
+ * @param {any} monster
+ * @param {string} targetSkillName
+ * @param {string} newSkillName
+ */
+function replaceMonsterSkill(monster, targetSkillName, newSkillName) {
+  for (let i = 0; i < monster.skill.length; i++) {
+    if (monster.skill[i] === targetSkillName) {
+      monster.skill[i] = newSkillName;
+    }
+  }
+}
+
 // isDeadもZombieも持たないランダムな味方を返す
 function getRandomLivingPartyMember(skillUser) {
-  const livingMembers = skillUser.allies.filter((member) => !member.flags.isDead && !member.flags.isZombie);
+  const livingMembers = getActiveAllies(skillUser);
 
   if (livingMembers.length === 0) {
     return null; // 生きているメンバーがいない場合はnullを返す
@@ -749,8 +789,8 @@ const MONSTERS_WITH_DESCRIPTION = ["新生イブール", "強新生アウルー�
  * buttonId をそのままキーにしてイベント登録する
  */
 const PARTY_PRESETS = {
-  dragonParty: [{ id: "masudora" }, { id: "summerShinri" }, { id: "summerAnlucia", gear: "killerPierce" }, { id: "orochi" }, { id: "voruka" }],
-  yuzupa: [{ id: "world" }, { id: "choNerugeru" }, { id: "choErugi", gear: "holyKingShield" }, { id: "ifShiva" }, { id: "skullKnight" }],
+  dragonParty: [{ id: "masudora" }, { id: "summerShinri" }, { id: "summerAnlucia", gear: "killerPierce" }, { id: "orochi", skills: { 3: "防刃の守り" } }, { id: "voruka" }],
+  yuzupa: [{ id: "world" }, { id: "choNerugeru", gear: "funkiNail" }, { id: "choErugi", gear: "holyKingShield" }, { id: "ifShiva", skills: { 3: "プリズムヴェール" } }, { id: "skullKnight" }],
   siragapa: [
     {
       id: "world",
@@ -773,7 +813,7 @@ const PARTY_PRESETS = {
   marita: [{ id: "choOmudo", gear: "hazamaSpear" }, { id: "zoma" }, { id: "ryuou" }, { id: "titus" }, { id: "oriharu" }],
   demonParty: [{ id: "tanisu" }, { id: "dhuran" }, { id: "rogos" }, { id: "summerGraytzel" }, { id: "zuisho" }],
   beastParty: [{ id: "kingAzurail" }, { id: "gorago" }, { id: "tenkai" }, { id: "reopa" }, { id: "kingReo" }],
-  slimeParty: [{ id: "goddess" }, { id: "suraHero" }, { id: "suraGirl" }, { id: "suraBlaster" }, { id: "haguki" }],
+  slimeParty: [{ id: "goddess" }, { id: "suraHero", gear: "metalNail" }, { id: "suraGirl" }, { id: "suraBlaster" }, { id: "haguki" }],
   slimehazama: [{ id: "goddess" }, { id: "suraHero" }, { id: "hazama" }, { id: "dorameta" }, { id: "haguki" }],
   materialParty: [{ id: "matter" }, { id: "him" }, { id: "finalWeapon" }, { id: "castle" }, { id: "golem" }],
   naturalParty: [{ id: "poseidon" }, { id: "kashal" }, { id: "summerGemma" }, { id: "amakamu" }, { id: "oshabo" }],
@@ -1341,7 +1381,6 @@ async function importPartiesFromClipboard() {
 }
 
 function savePartiesToStorage() {
-  return; // todo: 本番環境でON
   try {
     localStorage.setItem(PARTY_STORAGE_KEY, exportPartiesJSON());
   } catch (error) {
@@ -3891,35 +3930,6 @@ async function startTurn() {
   document.getElementById("turnNumDisplay").textContent = `残りラウンド ${11 - turnNum}`;
   await sleep(300);
 
-  // ラザマ等
-  async function processReviveNextTurn(skipSleep = false) {
-    for (const party of parties) {
-      for (const monster of party) {
-        if (monster.flags.isDead && monster.flags.reviveNextTurn) {
-          if (!skipSleep) {
-            await sleep(300);
-            displayMessage(`${monster.name}の特性`, `${monster.flags.reviveNextTurn} が発動！`);
-            await sleep(200);
-          }
-          if (monster.buffs.reviveBlock && !monster.buffs.reviveBlock.unDispellableByRadiantWave) {
-            delete monster.buffs.reviveBlock;
-          }
-          await reviveMonster(monster, 1, true, skipSleep, skipSleep);
-          if (!skipSleep) {
-            // オルゴは"reviveNextTurn"内のactでMP回復を実行（変身後のバフ付与と発動順を調整するため）
-            const executedCount = await runAbility(monster, "reviveNextTurn", {
-              triggerName: monster.flags.reviveNextTurn,
-            });
-            // それ以外はここでMP回復を実行
-            if (executedCount === 0) {
-              applyDamage(monster, monster.defaultStatus.MP, -1, true);
-            }
-          }
-          delete monster.flags.reviveNextTurn;
-        }
-      }
-    }
-  }
   await processReviveNextTurn(false);
 
   // 復活後、gameRule処理 ability前に発動するもの
@@ -3933,30 +3943,6 @@ async function startTurn() {
         rule.act();
         await sleep(100);
       }
-    }
-  }
-
-  // カウントダウン処理
-  async function executeCountDown(monster) {
-    if (monster.buffs.countDown && !monster.flags.isDead && !monster.flags.isZombie) {
-      // 即死防止 1ターン待つフラグを削除して終了 次ターンは通常通り死亡
-      if (monster.buffs.countDown.wait1Turn) {
-        delete monster.buffs.countDown.wait1Turn;
-        return;
-      }
-      await sleep(200);
-      if (monster.buffs.countDown.count === 1) {
-        displayMessage("死のカウントダウンの", "効果が 発動！");
-        await sleep(100);
-        handleDeath(monster, false, true, null, true); // isCountDownをtrue
-        displayMessage(`${monster.name}は ちからつきた！`);
-        await checkRecentlyKilledFlagForPoison(monster);
-      } else {
-        displayMessage("死のカウントダウンが すすんだ！");
-        monster.buffs.countDown.count--;
-        updateMonsterBuffsDisplay(monster);
-      }
-      await sleep(150);
     }
   }
 
@@ -3981,48 +3967,6 @@ async function startTurn() {
     }
   }
 
-  // 行動早い含めた順番で、attackAbilitiesを実行
-  function decideAbilityOrder() {
-    let abilityOrder = [];
-    // 全てのモンスターを1つの配列にまとめる
-    let allMonsters = parties.flat();
-
-    // 各行動順のモンスターを格納する配列を定義
-    let preemptiveActionMonsters = [];
-    let anchorActionMonsters = [];
-    let normalMonsters = [];
-
-    // 各モンスターの行動順を分類
-    allMonsters.forEach((monster) => {
-      if (monster.buffs.preemptiveAction) {
-        preemptiveActionMonsters.push(monster);
-      } else if (monster.buffs.anchorAction) {
-        anchorActionMonsters.push(monster);
-      } else {
-        normalMonsters.push(monster);
-      }
-    });
-
-    // currentStatus.spd で遅い順にソートし、同速の場合はランダムに並び替える関数
-    const sortBySpeedAndRandomize = (a, b) => {
-      const speedDiff = a.modifiedSpeed - b.modifiedSpeed;
-      return speedDiff !== 0 ? speedDiff : Math.random() - 0.5;
-    };
-
-    // isReverseの状態に応じて行動順を決定
-    if (fieldState.isReverse) {
-      // リバース状態
-      abilityOrder = [...anchorActionMonsters.sort(sortBySpeedAndRandomize), ...normalMonsters.sort(sortBySpeedAndRandomize), ...preemptiveActionMonsters.sort(sortBySpeedAndRandomize)];
-    } else {
-      // 通常状態は反転
-      abilityOrder = [
-        ...preemptiveActionMonsters.sort(sortBySpeedAndRandomize).reverse(),
-        ...normalMonsters.sort(sortBySpeedAndRandomize).reverse(),
-        ...anchorActionMonsters.sort(sortBySpeedAndRandomize).reverse(),
-      ];
-    }
-    return abilityOrder;
-  }
   const abilityOrder = decideAbilityOrder();
   for (const monster of abilityOrder) {
     await runAbility(monster, "attack");
@@ -4066,6 +4010,93 @@ async function startTurn() {
       updateMonsterBuffsDisplay(monster);
     }
   }
+}
+
+// ラザマ等 次ターン蘇生処理
+async function processReviveNextTurn(skipSleep = false) {
+  for (const party of parties) {
+    for (const monster of party) {
+      if (monster.flags.isDead && monster.flags.reviveNextTurn) {
+        if (!skipSleep) {
+          await sleep(300);
+          displayMessage(`${monster.name}の特性`, `${monster.flags.reviveNextTurn} が発動！`);
+          await sleep(200);
+        }
+        if (monster.buffs.reviveBlock && !monster.buffs.reviveBlock.unDispellableByRadiantWave) {
+          delete monster.buffs.reviveBlock;
+        }
+        await reviveMonster(monster, 1, true, skipSleep, skipSleep);
+        if (!skipSleep) {
+          // オルゴは"reviveNextTurn"内のactでMP回復を実行（変身後のバフ付与と発動順を調整するため）
+          const executedCount = await runAbility(monster, "reviveNextTurn", {
+            triggerName: monster.flags.reviveNextTurn,
+          });
+          // それ以外はここでMP回復を実行
+          if (executedCount === 0) {
+            applyDamage(monster, monster.defaultStatus.MP, -1, true);
+          }
+        }
+        delete monster.flags.reviveNextTurn;
+      }
+    }
+  }
+}
+
+// カウントダウン処理
+async function executeCountDown(monster) {
+  if (monster.buffs.countDown && !monster.flags.isDead && !monster.flags.isZombie) {
+    // 即死防止 1ターン待つフラグを削除して終了 次ターンは通常通り死亡
+    if (monster.buffs.countDown.wait1Turn) {
+      delete monster.buffs.countDown.wait1Turn;
+      return;
+    }
+    await sleep(200);
+    if (monster.buffs.countDown.count === 1) {
+      displayMessage("死のカウントダウンの", "効果が 発動！");
+      await sleep(100);
+      handleDeath(monster, false, true, null, true); // isCountDownをtrue
+      displayMessage(`${monster.name}は ちからつきた！`);
+      await checkRecentlyKilledFlagForPoison(monster);
+    } else {
+      displayMessage("死のカウントダウンが すすんだ！");
+      monster.buffs.countDown.count--;
+      updateMonsterBuffsDisplay(monster);
+    }
+    await sleep(150);
+  }
+}
+
+// 行動早い含めた順番で、attackAbilitiesの実行順を決定
+function decideAbilityOrder() {
+  const allMonsters = parties.flat();
+  const preemptiveActionMonsters = [];
+  const anchorActionMonsters = [];
+  const normalMonsters = [];
+
+  for (const monster of allMonsters) {
+    if (monster.buffs.preemptiveAction) {
+      preemptiveActionMonsters.push(monster);
+    } else if (monster.buffs.anchorAction) {
+      anchorActionMonsters.push(monster);
+    } else {
+      normalMonsters.push(monster);
+    }
+  }
+
+  // modifiedSpeed で遅い順にソートし、同速の場合はランダムに並び替える
+  const sortBySpeedAndRandomize = (a, b) => {
+    const speedDiff = a.modifiedSpeed - b.modifiedSpeed;
+    return speedDiff !== 0 ? speedDiff : Math.random() - 0.5;
+  };
+
+  if (fieldState.isReverse) {
+    return [...anchorActionMonsters.sort(sortBySpeedAndRandomize), ...normalMonsters.sort(sortBySpeedAndRandomize), ...preemptiveActionMonsters.sort(sortBySpeedAndRandomize)];
+  }
+  return [
+    ...preemptiveActionMonsters.sort(sortBySpeedAndRandomize).reverse(),
+    ...normalMonsters.sort(sortBySpeedAndRandomize).reverse(),
+    ...anchorActionMonsters.sort(sortBySpeedAndRandomize).reverse(),
+  ];
 }
 
 // 行動順を決定する関数 コマンド決定後にstartBattleで起動
@@ -4599,30 +4630,6 @@ async function postActionProcess(skillUser, executingSkill = null, executedSkill
     applyDamage(absorber, dotDamageValue, -1, true);
   }
 
-  // 刻印・毒・継続（HP）の共通処理
-  async function applyDotDamage(skillUser, damageRatio, message, isRetribution = false, fixedDamage = null) {
-    await sleep(400);
-    let dotDamageValue = fixedDamage ?? (damageRatio ? Math.floor(skillUser.defaultStatus.HP * damageRatio) : 0);
-
-    // 固定ダメージ（fixedDamage）が指定されている場合のみメタル軽減を適用
-    if (fixedDamage) {
-      dotDamageValue = applyMetalReduction(dotDamageValue, skillUser, null, false);
-      dotDamageValue = Math.floor(dotDamageValue);
-    }
-    // damage上限
-    if (skillUser.buffs.damageLimit && dotDamageValue > skillUser.buffs.damageLimit.strength) {
-      dotDamageValue = skillUser.buffs.damageLimit.strength;
-    }
-    const firstMessage = isRetribution ? `${skillUser.name}は 刻印の効果で` : `${skillUser.name}は`;
-    displayMessage(firstMessage, `${message}`);
-    console.log(`${firstMessage}${message}${dotDamageValue}ダメージ`);
-    await sleep(200);
-    applyDamage(skillUser, dotDamageValue, 1, false, false, false, true, null); // skipDeathAbility
-    // recentlyKilledを回収して死亡時発動を実行
-    await checkRecentlyKilledFlagForPoison(skillUser);
-    return dotDamageValue;
-  }
-
   // 7-14. 被ダメージ時発動skill処理 装備 特性 特技の順で一つだけ実行 反撃はリザオ等で蘇生しても発動するし、反射や死亡時で死んでも他に飛んでいくので制限はなし 敵限定で左から順に発動
   for (const monster of skillUser.enemies) {
     const receivedSkills = damagedMonsters.get(monster);
@@ -4632,6 +4639,30 @@ async function postActionProcess(skillUser, executingSkill = null, executedSkill
       });
     }
   }
+}
+
+// 刻印・毒・継続（HP）の共通処理
+async function applyDotDamage(skillUser, damageRatio, message, isRetribution = false, fixedDamage = null) {
+  await sleep(400);
+  let dotDamageValue = fixedDamage ?? (damageRatio ? Math.floor(skillUser.defaultStatus.HP * damageRatio) : 0);
+
+  // 固定ダメージ（fixedDamage）が指定されている場合のみメタル軽減を適用
+  if (fixedDamage) {
+    dotDamageValue = applyMetalReduction(dotDamageValue, skillUser, null, false);
+    dotDamageValue = Math.floor(dotDamageValue);
+  }
+  // damage上限
+  if (skillUser.buffs.damageLimit && dotDamageValue > skillUser.buffs.damageLimit.strength) {
+    dotDamageValue = skillUser.buffs.damageLimit.strength;
+  }
+  const firstMessage = isRetribution ? `${skillUser.name}は 刻印の効果で` : `${skillUser.name}は`;
+  displayMessage(firstMessage, `${message}`);
+  console.log(`${firstMessage}${message}${dotDamageValue}ダメージ`);
+  await sleep(200);
+  applyDamage(skillUser, dotDamageValue, 1, false, false, false, true, null); // skipDeathAbility
+  // recentlyKilledを回収して死亡時発動を実行
+  await checkRecentlyKilledFlagForPoison(skillUser);
+  return dotDamageValue;
 }
 
 function isPartyWipedOut(party) {
@@ -4741,11 +4772,11 @@ async function executeSkill(
     console.log(`${skillUser.name}が${currentSkill.name}を実行`);
     await processHitSequence(skillUser, currentSkill, assignedTarget, excludedTargets, killedByThisSkill, executedSingleSkillTarget, isMonsterAction, damagedMonsters, isAIattack, MPused);
 
-    // 自傷処理（親スキルを参照） 敵を全滅させた後でも自傷・蘇生は実行される
-    if (executingSkill.selfDamage) {
+    // 自傷処理（敵を全滅させた後でも自傷・蘇生は実行される）
+    if (currentSkill.selfDamage) {
       await sleep(200);
-      const randomMultiplier = executingSkill.selfDamage.isRandomDamage ? Math.floor(Math.random() * 11) * 0.01 + 0.95 : 1;
-      applyDamage(skillUser, executingSkill.selfDamage.damage * randomMultiplier, 1, false, false, false, false, null);
+      const randomMultiplier = currentSkill.selfDamage.isRandomDamage ? Math.floor(Math.random() * 11) * 0.01 + 0.95 : 1;
+      applyDamage(skillUser, currentSkill.selfDamage.damage * randomMultiplier, 1, false, false, false, false, null);
       await checkRecentlyKilledFlagForPoison(skillUser);
     }
 
@@ -4754,11 +4785,7 @@ async function executeSkill(
       await currentSkill.onComplete(skillUser, isMonsterAction);
     }
     if (currentSkill.transformTo) {
-      for (let i = 0; i < skillUser.skill.length; i++) {
-        if (skillUser.skill[i] === currentSkill.name) {
-          skillUser.skill[i] = currentSkill.transformTo;
-        }
-      }
+      replaceMonsterSkill(skillUser, currentSkill.name, currentSkill.transformTo);
     }
 
     // onComplete実行後に全滅判定を行い、全滅時は即時にwhile文ごとbreakしてexecutedSkillsを返す afterEffects・followingSkillは実行しない
@@ -5722,7 +5749,7 @@ function calculateDamage(
   }
   // skill特有の特殊計算（反射特効含む）
   if (executingSkill.damageMultiplier) {
-    damage *= executingSkill.damageMultiplier(skillUser, skillTarget, isReflection) || 1;
+    damage *= executingSkill.damageMultiplier(skillUser, skillTarget, isReflection) ?? 1;
   }
 
   // 乗算装備
@@ -6110,7 +6137,7 @@ function calculateDamage(
 
   // skill特有の特殊計算
   if (executingSkill.damageModifier) {
-    damageModifier += executingSkill.damageModifier(skillUser, skillTarget);
+    damageModifier += executingSkill.damageModifier(skillUser, skillTarget, isReflection);
   }
 
   // MP依存ではなくかつ完全固定でもないとき、加減算・そしでんバリア・新たなる神・バーン魔獣化・退廃のかぜを反映
@@ -6246,7 +6273,7 @@ function calculateResistance(skillUser, executingSkillElement, skillTarget, dist
     // ここまでの処理の結果を変換後に格納
     let distortedResistance = distortedResistanceValues[distortedResistanceIndex];
 
-    // skillUserが渡された場合のみ使い手効果を適用 (反転)
+    // 使い手を持っているほど逆効果にする（skillUserが渡された場合のみ）
     if (skillUser) {
       if (skillUser.buffs[element + "Break"]) {
         // 変換後の耐性値からresistanceValuesのインデックスを取得 変換後の耐性値を本来の耐性表のindexに変えてから操作
@@ -8845,7 +8872,7 @@ function applyBoogieStrategy(skillTarget, { withTransfer = false, originalTarget
 
 // 行動後に竜気を上げる
 async function applyDragonPreemptiveAction(skillUser, executingSkill) {
-  const aliveMasudora = skillUser.allies.filter((member) => member.id === "masudora" && !member.flags.isDead);
+  const aliveMasudora = getActiveAllies(skillUser, { id: "masudora" });
   const firstMasudora = aliveMasudora?.[0];
   const newStrength = Math.min((firstMasudora?.buffs?.dragonPreemptiveAction?.strength ?? 0) + 1, 9);
   for (const member of aliveMasudora) {
@@ -8871,13 +8898,17 @@ async function applyDragonPreemptiveAction(skillUser, executingSkill) {
 
 // 指定 milliseconds だけ処理を一時停止する関数
 function sleep(milliseconds) {
-  if (fieldState.isBattleOver || isSkipMode) {
-    return Promise.resolve(); // 戦闘終了時とskipSleep設定時は即時解決
+  if (fieldState.isBattleOver || isSkipMode || milliseconds <= 0) {
+    return Promise.resolve(); // 戦闘終了時・skip時・0ms以下は即時解決
   }
   const adjustedMilliseconds = milliseconds / waitMultiplier; // グローバル変数で調整
   return new Promise((resolve) => {
-    const timeoutId = setTimeout(resolve, adjustedMilliseconds);
-    sleepResolvers.push({ resolve, timeoutId }); // resolve関数とtimeoutIdを保持して外部からclear可能に
+    const entry = { resolve, timeoutId: null };
+    entry.timeoutId = setTimeout(() => {
+      sleepResolvers.delete(entry);
+      resolve();
+    }, adjustedMilliseconds);
+    sleepResolvers.add(entry); // 外部からclear・即時解決可能に
   });
 }
 
@@ -8886,19 +8917,19 @@ function originalSleep(milliseconds) {
   return new Promise((resolve) => setTimeout(resolve, milliseconds));
 }
 
-// 既存のsleep処理を中断し、fieldStateをskipMode化 (isSkipModeは実行後にfalseに戻すこと) skip解除表示に変更
-// ターン開始時および戦闘再開時にsetSkipModeをfalseにする
+// 既存のsleep処理を中断し、skipMode化（ターン開始時・戦闘再開時にfalseに戻す）
 function setSkipMode(willSkip = false) {
+  const skipBtn = document.getElementById("skipBtn");
   if (willSkip) {
-    document.getElementById("skipBtn").textContent = "skip解除";
+    skipBtn.textContent = "skip解除";
     isSkipMode = true;
-    sleepResolvers.forEach(({ resolve, timeoutId }) => {
-      clearTimeout(timeoutId); // interruptSleep
-      resolve(); // Promiseを解決
-    });
-    sleepResolvers = []; // 配列をクリア
+    for (const { resolve, timeoutId } of sleepResolvers) {
+      clearTimeout(timeoutId);
+      resolve();
+    }
+    sleepResolvers.clear();
   } else {
-    document.getElementById("skipBtn").textContent = "skip";
+    skipBtn.textContent = "skip";
     isSkipMode = false;
   }
 }
@@ -8978,8 +9009,8 @@ function displayMessage(line1Text, line2Text = "", centerText = false) {
   consoleScreen.style.height = "3.7rem";
 
   // 空白を挿入 全角スペース
-  line1Text = line1Text?.replaceAll(" ", "　") ?? "";
-  line2Text = line2Text?.replaceAll(" ", "　") ?? "";
+  line1Text = String(line1Text ?? "").replaceAll(" ", "　");
+  line2Text = String(line2Text ?? "").replaceAll(" ", "　");
   messageLine1.textContent = line1Text;
   messageLine2.textContent = line2Text;
   if (centerText) {
@@ -10180,40 +10211,30 @@ async function updateMonsterBuffsDisplay(monster, isReversed = false) {
     activeBuffs.unshift({ key: "isZombie", src: "images/buffIcons/isZombie.png" });
   }
 
-  if (activeBuffs.length === 0) {
-    // バフがない場合は、すべてのbuffIconを非表示にする
-    buffIcons.forEach((icon) => (icon.style.display = "none"));
-    return;
+  showNextBuffs(monster, buffIcons, activeBuffs);
+}
+
+function showNextBuffs(monster, buffIcons, activeBuffs, buffIndex = 0) {
+  buffIcons.forEach((icon) => (icon.style.display = "none"));
+
+  const startIndex = buffIndex * 3;
+  const buffsToShow = activeBuffs.slice(startIndex, startIndex + 3);
+
+  buffsToShow.forEach((buff, index) => {
+    const buffIcon = buffIcons[index];
+    buffIcon.src = buff.src;
+    buffIcon.style.scale = adjustBuffSize(buff.src) ? "0.93" : "1";
+    buffIcon.style.display = "block";
+  });
+
+  if (activeBuffs.length > 3) {
+    const nextIndex = (buffIndex + 1) % Math.ceil(activeBuffs.length / 3);
+    stopBuffDisplayLoop(monster);
+    buffDisplayTimers.set(
+      monster,
+      setTimeout(() => showNextBuffs(monster, buffIcons, activeBuffs, nextIndex), 600),
+    );
   }
-
-  let buffIndex = 0;
-
-  function showNextBuffs() {
-    buffIcons.forEach((icon) => (icon.style.display = "none"));
-
-    const startIndex = buffIndex * 3;
-    const buffsToShow = activeBuffs.slice(startIndex, startIndex + 3);
-
-    buffsToShow.forEach((buff, index) => {
-      const buffIcon = buffIcons[index];
-      buffIcon.src = buff.src;
-      const buffsmaller = adjustBuffSize(buff.src);
-      buffIcon.style.scale = buffsmaller ? "0.93" : "1";
-      buffIcon.style.display = "block"; // 表示する
-    });
-
-    buffIndex = (buffIndex + 1) % Math.ceil(activeBuffs.length / 3);
-
-    if (activeBuffs.length > 3) {
-      // タイマーを設定する前に、既存のタイマーをクリア
-      if (buffDisplayTimers.has(monster)) {
-        clearTimeout(buffDisplayTimers.get(monster));
-      }
-      buffDisplayTimers.set(monster, setTimeout(showNextBuffs, 600));
-    }
-  }
-
-  showNextBuffs();
 }
 
 function adjustBuffSize(buffSrc) {
@@ -10301,12 +10322,18 @@ function stopBuffDisplayLoop(monster) {
 // MARK: 演出 - ダメージ・反射・障壁・連携
 // ==========================================
 
+function removeDamageEffect(el) {
+  el.getAnimations({ subtree: true }).forEach((animation) => animation.cancel());
+  el.remove();
+}
+
 function displayDamage(monster, damage, resistance = 1, isMPdamage = false, reducedByElementalShield = false, isCriticalHit = false) {
   const monsterIcon = document.getElementById(monster.iconElementId);
 
   if (damage === 0 && !reducedByElementalShield && resistance !== -1) {
     // 回復ではなく、障壁以外でダメージ0の場合はmissを表示
     const missImage = document.createElement("img");
+    missImage.classList.add("damage-effect");
     missImage.src = "images/systems/miss.png";
     missImage.style.position = "absolute";
     missImage.style.width = monsterIcon.offsetWidth + "px";
@@ -10314,28 +10341,27 @@ function displayDamage(monster, damage, resistance = 1, isMPdamage = false, redu
     missImage.style.top = "50%";
     missImage.style.left = "50%";
     missImage.style.transform = "translate(-50%, -50%)";
+    missImage.style.pointerEvents = "none";
     monsterIcon.parentElement.appendChild(missImage);
 
     // missImageのアニメーション
-    setTimeout(() => {
-      missImage.style.transition = "transform 0.04s ease-in-out";
-      const currentTransform = missImage.style.transform;
-      missImage.style.transform = `${currentTransform} translateY(-15%)`;
-      setTimeout(() => {
-        missImage.style.transform = currentTransform;
-        setTimeout(() => {
-          missImage.remove();
-        }, 200);
-      }, 40);
-    }, 60);
+    missImage.animate([{ transform: "translate(-50%, -50%)" }, { transform: "translate(-50%, -50%) translateY(-15%)" }, { transform: "translate(-50%, -50%)" }], {
+      duration: 80,
+      delay: 60,
+      easing: "ease-in-out",
+    });
+
+    setTimeout(() => removeDamageEffect(missImage), 60 + 80 + 200);
   } else {
     // ミス以外の場合、ダメージ/回復画像と数値を表示 回復0や障壁0を含む
     // ダメージ効果画像と数値画像をまとめる全体コンテナを作成
     const damageEffectContainer = document.createElement("div");
+    damageEffectContainer.classList.add("damage-effect");
     damageEffectContainer.style.position = "absolute";
     damageEffectContainer.style.top = "50%";
     damageEffectContainer.style.left = "50%";
     damageEffectContainer.style.transform = "translate(-50%, -50%)";
+    damageEffectContainer.style.pointerEvents = "none";
 
     // ダメージ数値のコンテナ部分
     const damageContainer = document.createElement("div");
@@ -10384,11 +10410,9 @@ function displayDamage(monster, damage, resistance = 1, isMPdamage = false, redu
     effectImage.style.left = "50%";
     effectImage.style.transform = "translate(-50%, -50%)";
 
-    // 既に表示されているダメージエフェクトの数を取得
-    const existingDamageEffects = monsterIcon.parentElement.querySelectorAll('div[style*="translate(-50%, -50%)"], img[src*="Damaged"], img[src*="MPDamaged"]').length;
-
-    // ダメージエフェクトが既に存在する場合はランダムな位置にずらす
-    if (resistance !== -1 && existingDamageEffects > 1) {
+    // 既に表示されているダメージエフェクトがある場合はランダムな位置にずらす
+    const existingDamageEffects = monsterIcon.parentElement.querySelectorAll(".damage-effect").length;
+    if (resistance !== -1 && existingDamageEffects > 0) {
       const randomOffsetX = Math.floor(Math.random() * 21) - 10; // -10px から 10px までのランダムな値
       const randomOffsetY = Math.floor(Math.random() * 21) - 10;
       damageEffectContainer.style.transform = `translate(-50%, -50%) translate(${randomOffsetX}px, ${randomOffsetY}px)`; // コンテナごとずらす
@@ -10453,30 +10477,16 @@ function displayDamage(monster, damage, resistance = 1, isMPdamage = false, redu
       digitImage.style.marginRight = "-1.5px";
       damageContainer.appendChild(digitImage);
 
-      // 各数字のアニメーションを設定
-      const delay = i * 30;
-      setTimeout(() => {
-        digitImage.style.transition = "transform 0.03s ease-in-out";
-        digitImage.style.transform = "translateY(-15%)";
-        setTimeout(() => {
-          digitImage.style.transform = "translateY(-50%)";
-          setTimeout(() => {
-            digitImage.style.transform = "translateY(-15%)";
-            setTimeout(() => {
-              digitImage.style.transform = "translateY(0)";
-            }, 30);
-          }, 30);
-        }, 30);
-      }, delay);
+      // 各数字のアニメーション（Web Animations APIでネストタイマーと残像を防止）
+      digitImage.animate([{ transform: "translateY(0)" }, { transform: "translateY(-15%)" }, { transform: "translateY(-50%)" }, { transform: "translateY(-15%)" }, { transform: "translateY(0)" }], {
+        duration: 120,
+        delay: i * 30,
+        easing: "ease-in-out",
+      });
     }
 
-    // ダメージ/回復表示を消去
-    setTimeout(
-      () => {
-        damageEffectContainer.remove(); // コンテナごと削除
-      },
-      digits.length * 30 + 90 + 140,
-    );
+    // ダメージ/回復表示を消去（全桁アニメ終了から140ms後）
+    setTimeout(() => removeDamageEffect(damageEffectContainer), digits.length * 30 + 120 + 140);
   }
 }
 
@@ -10856,10 +10866,12 @@ function onYouTubeIframeAPIReady() {
 }
 
 function toggleBGM() {
-  if (YTplayer.getPlayerState() === YT.PlayerState.PLAYING) {
-    stopBGM();
-  } else {
-    playBGM();
+  if (YTplayer) {
+    if (YTplayer.getPlayerState() === YT.PlayerState.PLAYING) {
+      stopBGM();
+    } else {
+      playBGM();
+    }
   }
 }
 

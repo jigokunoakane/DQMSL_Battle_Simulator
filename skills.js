@@ -200,6 +200,10 @@
  * @property {BaseBuffEffect} [healEnhancement]
  * @property {BaseBuffEffect} [pharaohPower]
  * @property {BaseBuffEffect} [dreamBuff]
+ * @property {BaseBuffEffect} [fireDomain]
+ * @property {BaseBuffEffect} [iceDomain]
+ * @property {BaseBuffEffect} [thunderDomain]
+ * @property {BaseBuffEffect} [darkDomain]
  * @property {BaseBuffEffect} [fireUltraBreak]
  * @property {BaseBuffEffect} [iceUltraBreak]
  * @property {BaseBuffEffect} [thunderUltraBreak]
@@ -326,7 +330,7 @@
  * @property {(skillUser: any, skillTarget: any) => Promise<void>|void} [act] - 主処理・追加効果
  * @property {(skillUser: any) => Promise<void>|void} [onStart] - ヒット前処理
  * @property {(skillUser: any, isMonsterAction?: boolean) => Promise<void>|void} [onComplete] - ヒット後処理（miss・死亡に関わらず行動skip判定前に実行）
- * @property {(skillUser: any, skillTarget: any) => number} [damageModifier] - 特殊ダメージ増減算出
+ * @property {(skillUser: any, skillTarget: any, isReflection?: boolean) => number} [damageModifier] - 特殊ダメージ増減算出
  * @property {(skillUser: any, skillTarget: any, isReflection?: boolean) => number} [damageMultiplier] - 特殊ダメージ倍率算出
  * @property {(skillUser: any) => string|undefined} [reviseIf] - 条件分岐によるスキル置換判定 (下位技への変化など)
  *
@@ -1569,7 +1573,7 @@ const skill = [
     MPcost: 0,
     skipDeathCheck: true,
     act: async function (skillUser, skillTarget) {
-      const nerugeru = skillUser.allies.find((member) => member.name === "死を統べる者ネルゲル");
+      const nerugeru = findAllyByName(skillUser, "死を統べる者ネルゲル");
       if (!nerugeru.flags.isDead && !nerugeru.flags.hasTransformed) {
         // 生存かつ未変身の場合、リザオ有無にかわらずネルを一度落とす
         delete nerugeru.buffs.reviveBlock;
@@ -1599,7 +1603,7 @@ const skill = [
     MPcost: 0,
     skipDeathCheck: true,
     act: async function (skillUser, skillTarget) {
-      const nerugeru = skillUser.allies.find((member) => member.name === "死を統べる者ネルゲル");
+      const nerugeru = findAllyByName(skillUser, "死を統べる者ネルゲル");
       if (nerugeru.flags.willTransformNerugeru) {
         delete nerugeru.flags.willTransformNerugeru;
         for (const monster of skillUser.allies) {
