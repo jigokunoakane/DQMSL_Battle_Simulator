@@ -1686,6 +1686,7 @@ function disableSeedSelect(disabled) {
   document.querySelectorAll(".selectSeed, select.changeSkill, #changeDefaultAiType").forEach((element) => {
     element.disabled = disabled;
   });
+  syncSkillPickerTriggers();
 }
 
 function calculateWeight(resolvedParty = resolveParty(getCurrentMembers())) {
@@ -1774,10 +1775,89 @@ function buildOptGroup(label, skillNames) {
   return group;
 }
 
-function addSkillOptions() {
-  const entry = getCurrentMembers()[currentTab];
+const SKILL_TYPE_FILTERS = [
+  { id: "spell", name: "呪文" },
+  { id: "slash", name: "斬撃" },
+  { id: "martial", name: "体技" },
+  { id: "breath", name: "息" },
+  { id: "ritual", name: "儀式" },
+  { id: "dance", name: "踊り" },
+];
+
+const SKILL_ROLE_FILTERS = [
+  { id: "attack", name: "攻撃" },
+  { id: "abnormality", name: "状態異常" },
+  { id: "support", name: "補助" },
+  { id: "heal", name: "回復" },
+  { id: "special", name: "特殊" },
+];
+
+const SKILL_TARGET_FILTERS = [
+  { id: "all", name: "全体" },
+  { id: "random", name: "ランダム" },
+  { id: "single", name: "単体" },
+  { id: "ally", name: "味方" },
+  { id: "revive", name: "蘇生" },
+];
+
+const SKILL_ROLE_NAMES = Object.fromEntries(SKILL_ROLE_FILTERS.map(({ id, name }) => [id, name]));
+const SKILL_TARGET_NAMES = Object.fromEntries(SKILL_TARGET_FILTERS.map(({ id, name }) => [id, name]));
+
+const skillPickerState = {
+  slotIndex: 0,
+  category: "all",
+  role: "all",
+  type: "all",
+  element: "all",
+  target: "all",
+  query: "",
+  filtersOpen: false,
+  categories: [],
+  items: [],
+  uniqueItems: [],
+  initialized: false,
+  dom: null,
+};
+
+function normalizeSearchText(text) {
+  return String(text ?? "")
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[\u30a1-\u30f6]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0x60))
+    .trim();
+}
+
+function getSkillTargetTags(skillInfo) {
+  if (!skillInfo) return [];
+  const tags = [];
+  const isRevive = skillInfo.targetType === "dead" || Boolean(skillInfo.reviveParams) || Boolean(skillInfo.appliedEffect?.autoRevive);
+
+  if (skillInfo.targetType === "all" || (skillInfo.targetType === "field" && isRevive)) {
+    tags.push("all");
+  }
+  if (skillInfo.targetType === "random") {
+    tags.push("random");
+  }
+  if (skillInfo.targetType === "single") {
+    tags.push("single");
+  }
+  if (skillInfo.targetTeam === "ally" || isRevive) {
+    tags.push("ally");
+  }
+  if (isRevive) {
+    tags.push("revive");
+  }
+  return tags;
+}
+
+function getSkillRoleFromIconSrc(iconSrc) {
+  const match = String(iconSrc ?? "").match(/_([a-z]+)\.png$/);
+  return match ? match[1] : "";
+}
+
+function getSkillCategoriesForEntry(entry) {
   const base = entry ? findMonsterById(entry.id) : null;
-  if (!entry || !base) return;
+  if (!entry || !base) return [];
 
   const familySkills = FAMILY_SKILLS[base.race[0]];
   const familySkillsAvailableForRankS = FAMILY_SKILLS_RANK_S[base.race[0]];
@@ -1810,8 +1890,1052 @@ function addSkillOptions() {
     !base.subRace?.includes("FFBE") &&
     base.rank > 7;
 
-  const includeAllSkills = document.getElementById("enableAllSkill").checked;
-  const allSkillNames = includeAllSkills ? getAvailableSkillsForOthers().map((s) => s.name) : null;
+  const includeAllSkills = Boolean(document.getElementById("enableAllSkill")?.checked);
+  const categories = [{ label: "固有特技", shortLabel: "固有", skills: [...base.initialSkill] }];
+
+  if (base.anotherSkills?.length) {
+    categories.push({ label: "その他特技", shortLabel: "その他", skills: [...base.anotherSkills] });
+  }
+  if (familySkillsToUse.length > 0) {
+    categories.push({ label: "系統特技", shortLabel: "系統", skills: familySkillsToUse });
+  }
+  if (targetCollabSkills?.length) {
+    categories.push({ label: "コラボ卵特技", shortLabel: "コラボ", skills: [...targetCollabSkills] });
+  }
+  if (includeSuperSkills) {
+    categories.push({ label: "超マス特技", shortLabel: "超マス", skills: [...SUPER_SKILLS] });
+  }
+  if (includeAllSkills) {
+    categories.push({
+      label: "全特技",
+      shortLabel: "全特技",
+      skills: getAvailableSkillsForOthers().map((s) => s.name),
+    });
+  }
+
+  return categories;
+}
+
+function buildSkillSummary(skillInfo) {
+  if (!skillInfo) return "";
+  const parts = [];
+  const props = skillInfo.description1 || createSDproperties(skillInfo);
+  if (props) parts.push(props);
+  if (skillInfo.description2) {
+    parts.push(skillInfo.description2);
+    if (skillInfo.description3) parts.push(skillInfo.description3);
+  } else {
+    const main = createSDmain(skillInfo);
+    const effect = createSDappliedEffect(skillInfo);
+    if (main) parts.push(main.trim());
+    if (effect) parts.push(effect.trim());
+  }
+  return parts.join(" ").replace(/　+/g, " ").trim();
+}
+
+function formatSkillMpLabel(skillInfo) {
+  if (!skillInfo) return "";
+  if (skillInfo.MPcostRatio) {
+    return `MP${Math.round(skillInfo.MPcostRatio * 100)}%`;
+  }
+  return `MP${skillInfo.MPcost ?? 0}`;
+}
+
+function injectSkillPickerStyles() {
+  if (document.getElementById("skillPickerStyles")) return;
+  const style = document.createElement("style");
+  style.id = "skillPickerStyles";
+  style.textContent = `
+    .changeSkillWrapper::after {
+      content: none;
+    }
+    .changeSkillWrapper .skillEnabledCheckBox {
+      flex-shrink: 0;
+    }
+    .skillPickerTrigger {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      box-sizing: border-box;
+      flex: 1;
+      min-width: 0;
+      width: 100%;
+      height: 2rem;
+      padding: 0 8px;
+      border: 1px solid #aaa;
+      border-radius: 4px;
+      background: #fff;
+      color: #111;
+      font: inherit;
+      font-size: 0.95rem;
+      text-align: left;
+      cursor: pointer;
+      vertical-align: middle;
+    }
+    .skillPickerTrigger:hover:not(:disabled) {
+      border-color: #60a5fa;
+      background: #f5f9ff;
+    }
+    .skillPickerTrigger:active:not(:disabled) {
+      background: #eaf2ff;
+    }
+    .skillPickerTrigger:disabled {
+      background: #f1f1f1;
+      color: #aaa;
+      border-color: #ccc;
+      cursor: not-allowed;
+      pointer-events: none;
+    }
+    .skillPickerTriggerIcon {
+      width: 18px;
+      height: 18px;
+      flex-shrink: 0;
+      object-fit: contain;
+    }
+    .skillPickerTriggerLabel {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .skillPickerTriggerArrow {
+      font-size: 0.65em;
+      color: #333;
+      flex-shrink: 0;
+      margin-left: 2px;
+    }
+    .skillPickerTrigger:disabled .skillPickerTriggerArrow {
+      color: #aaa;
+    }
+    #skillPickerOverlay {
+      position: fixed;
+      inset: 0;
+      z-index: 2000;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 12px;
+      visibility: hidden;
+      opacity: 0;
+      transition: opacity 0.12s ease;
+    }
+    #skillPickerOverlay.isOpen {
+      visibility: visible;
+      opacity: 1;
+    }
+    .skillPickerBackdrop {
+      position: absolute;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.65);
+    }
+    .skillPickerDialog {
+      position: relative;
+      z-index: 1;
+      display: flex;
+      flex-direction: column;
+      width: min(680px, 100%);
+      max-height: min(88vh, 760px);
+      max-height: min(88dvh, 760px);
+      border: 1px solid #475569;
+      border-radius: 10px;
+      background: #111827;
+      color: #f3f4f6;
+      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.55);
+      overflow: hidden;
+      font-size: 14px;
+    }
+    .skillPickerHeader {
+      flex: 0 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 12px;
+      background: #1e293b;
+      border-bottom: 1px solid #334155;
+    }
+    .skillPickerTitle {
+      font-weight: bold;
+      font-size: 14px;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .skillPickerCloseBtn {
+      flex-shrink: 0;
+      border: 1px solid #475569;
+      border-radius: 6px;
+      background: #0f172a;
+      color: #f3f4f6;
+      width: 28px;
+      height: 28px;
+      font-size: 17px;
+      line-height: 1;
+      cursor: pointer;
+    }
+    .skillPickerControls {
+      flex: 0 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding: 8px 10px;
+      border-bottom: 1px solid #334155;
+      background: #0f172a;
+    }
+    .skillPickerSearchRow {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
+    .skillPickerSearchInput {
+      flex: 1;
+      min-width: 0;
+      box-sizing: border-box;
+      padding: 6px 10px;
+      border: 1px solid #475569;
+      border-radius: 6px;
+      background: #1e293b;
+      color: #f8fafc;
+      font-size: 14px;
+    }
+    .skillPickerSearchInput:focus {
+      outline: 2px solid #3b82f6;
+      outline-offset: 0;
+    }
+    .skillPickerToggleBtn {
+      flex-shrink: 0;
+      padding: 6px 9px;
+      border: 1px solid #475569;
+      border-radius: 6px;
+      background: #1e293b;
+      color: #e2e8f0;
+      font-size: 12px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .skillPickerToggleBtn:hover {
+      background: #334155;
+    }
+    .skillPickerToggleBtn.isOpen {
+      border-color: #60a5fa;
+      background: #1e3a5f;
+      color: #dbeafe;
+    }
+    .skillPickerToggleBtn.hasActive {
+      border-color: #60a5fa;
+      background: #2563eb;
+      color: #fff;
+      font-weight: bold;
+    }
+    .skillPickerFilterPanel {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding: 7px 8px;
+      border: 1px solid #334155;
+      border-radius: 7px;
+      background: #111827;
+      max-height: 44dvh;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+    }
+    .skillPickerFilterPanel[hidden] {
+      display: none;
+    }
+    .skillPickerFilterRow {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      align-items: center;
+    }
+    .skillPickerFilterLabel {
+      font-size: 11px;
+      color: #94a3b8;
+      margin-right: 2px;
+      min-width: 26px;
+      flex-shrink: 0;
+    }
+    .skillPickerChip {
+      padding: 3px 8px;
+      border: 1px solid #334155;
+      border-radius: 999px;
+      background: #1e293b;
+      color: #cbd5e1;
+      font-size: 11.5px;
+      line-height: 1.3;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .skillPickerChip:hover {
+      background: #334155;
+    }
+    .skillPickerChip.isActive {
+      border-color: #60a5fa;
+      background: #2563eb;
+      color: #ffffff;
+      font-weight: bold;
+    }
+    .skillPickerActiveTags {
+      display: flex;
+      gap: 4px;
+      overflow-x: auto;
+      scrollbar-width: none;
+      padding-bottom: 1px;
+    }
+    .skillPickerActiveTags::-webkit-scrollbar {
+      display: none;
+    }
+    .skillPickerActiveTags[hidden] {
+      display: none;
+    }
+    .skillPickerActiveTag {
+      flex-shrink: 0;
+      padding: 2px 7px;
+      border: 1px solid #3b82f6;
+      border-radius: 999px;
+      background: #1e3a5f;
+      color: #dbeafe;
+      font-size: 11px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .skillPickerActiveTag:hover {
+      background: #2563eb;
+    }
+    .skillPickerMetaRow {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12px;
+      color: #94a3b8;
+    }
+    .skillPickerMetaLeft {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+    .skillPickerResetLink {
+      border: none;
+      background: none;
+      color: #60a5fa;
+      font-size: 11.5px;
+      padding: 0;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .skillPickerResetLink:hover {
+      text-decoration: underline;
+    }
+    .skillPickerResetLink[hidden] {
+      display: none;
+    }
+    .skillPickerAllToggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      color: #e2e8f0;
+      cursor: pointer;
+      user-select: none;
+      white-space: nowrap;
+    }
+    .skillPickerList {
+      flex: 1 1 auto;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 6px 8px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      -webkit-overflow-scrolling: touch;
+    }
+    .skillPickerGroupHeader {
+      position: sticky;
+      top: -6px;
+      z-index: 1;
+      margin: 2px 0 1px;
+      padding: 3px 8px;
+      border-radius: 4px;
+      background: #1e293b;
+      color: #93c5fd;
+      font-size: 11.5px;
+      font-weight: bold;
+    }
+    .skillPickerItem {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      width: 100%;
+      box-sizing: border-box;
+      padding: 7px 9px;
+      border: 1px solid #334155;
+      border-radius: 7px;
+      background: #172033;
+      color: #f8fafc;
+      text-align: left;
+      cursor: pointer;
+    }
+    .skillPickerItem:hover {
+      border-color: #60a5fa;
+      background: #1f2e4a;
+    }
+    .skillPickerItem.isCurrent {
+      border-color: #fbbf24;
+      background: #2b2718;
+    }
+    .skillPickerItemIcon {
+      width: 24px;
+      height: 24px;
+      flex-shrink: 0;
+      object-fit: contain;
+      margin-top: 2px;
+    }
+    .skillPickerItemBody {
+      flex: 1;
+      min-width: 0;
+    }
+    .skillPickerItemTop {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 5px;
+    }
+    .skillPickerItemName {
+      font-weight: bold;
+      font-size: 14px;
+    }
+    .skillPickerBadge {
+      padding: 1px 6px;
+      border-radius: 4px;
+      font-size: 11px;
+      background: #334155;
+      color: #e2e8f0;
+    }
+    .skillPickerBadge.isMp {
+      background: #1e3a5f;
+      color: #bae6fd;
+    }
+    .skillPickerBadge.isCurrent {
+      background: #92400e;
+      color: #fef3c7;
+    }
+    .skillPickerBadge.isAiOff {
+      background: #4c1d1d;
+      color: #fecaca;
+    }
+    .skillPickerItemDesc {
+      margin-top: 3px;
+      font-size: 11px;
+      color: #94a3b8;
+      line-height: 1.35;
+      word-break: break-word;
+    }
+    .skillPickerEmpty {
+      padding: 28px 12px;
+      text-align: center;
+      color: #94a3b8;
+    }
+    @media (max-width: 520px) {
+      #skillPickerOverlay {
+        padding: 4px;
+        align-items: flex-end;
+      }
+      .skillPickerDialog {
+        max-height: 92vh;
+        max-height: 92dvh;
+        border-radius: 12px 12px 6px 6px;
+      }
+      .skillPickerHeader {
+        padding: 7px 10px;
+      }
+      .skillPickerControls {
+        padding: 6px 8px;
+        gap: 5px;
+      }
+      .skillPickerSearchInput {
+        font-size: 16px;
+        padding: 5px 8px;
+      }
+      .skillPickerFilterPanel {
+        max-height: 40dvh;
+        padding: 6px 7px;
+        gap: 5px;
+      }
+      .skillPickerChip {
+        padding: 3px 7px;
+        font-size: 11px;
+      }
+      .skillPickerItem {
+        padding: 6px 8px;
+      }
+    }
+  `;
+  document.head.appendChild(style);
+}
+
+function initSkillPicker() {
+  if (skillPickerState.initialized) return;
+  injectSkillPickerStyles();
+
+  // 各 <select id="skill0..3"> を非表示にし、同位置に白いピッカー起動ボタンを自動生成
+  for (let i = 0; i < SKILL_SLOT_COUNT; i++) {
+    const selectEl = document.getElementById(`skill${i}`);
+    if (!selectEl || document.getElementById(`skillPickerTrigger${i}`)) continue;
+
+    const trigger = document.createElement("button");
+    trigger.type = "button";
+    trigger.id = `skillPickerTrigger${i}`;
+    trigger.className = "skillPickerTrigger";
+
+    const icon = document.createElement("img");
+    icon.className = "skillPickerTriggerIcon";
+    icon.alt = "";
+    icon.style.display = "none";
+
+    const label = document.createElement("span");
+    label.className = "skillPickerTriggerLabel";
+    label.textContent = "選択してください";
+
+    const arrow = document.createElement("span");
+    arrow.className = "skillPickerTriggerArrow";
+    arrow.textContent = "▼";
+
+    trigger.append(icon, label, arrow);
+    trigger.addEventListener("click", () => {
+      if (!selectEl.disabled) openSkillPicker(i);
+    });
+
+    selectEl.style.display = "none";
+    selectEl.insertAdjacentElement("afterend", trigger);
+  }
+
+  // ピッカーモーダル DOM 生成
+  const overlay = document.createElement("div");
+  overlay.id = "skillPickerOverlay";
+
+  const backdrop = document.createElement("div");
+  backdrop.className = "skillPickerBackdrop";
+  backdrop.addEventListener("click", closeSkillPicker);
+
+  const dialog = document.createElement("div");
+  dialog.className = "skillPickerDialog";
+  dialog.setAttribute("role", "dialog");
+  dialog.setAttribute("aria-modal", "true");
+
+  const header = document.createElement("div");
+  header.className = "skillPickerHeader";
+  const title = document.createElement("div");
+  title.className = "skillPickerTitle";
+  const closeBtn = document.createElement("button");
+  closeBtn.type = "button";
+  closeBtn.className = "skillPickerCloseBtn";
+  closeBtn.textContent = "×";
+  closeBtn.setAttribute("aria-label", "閉じる");
+  closeBtn.addEventListener("click", closeSkillPicker);
+  header.append(title, closeBtn);
+
+  const controls = document.createElement("div");
+  controls.className = "skillPickerControls";
+
+  const searchRow = document.createElement("div");
+  searchRow.className = "skillPickerSearchRow";
+  const searchInput = document.createElement("input");
+  searchInput.type = "search";
+  searchInput.className = "skillPickerSearchInput";
+  searchInput.placeholder = "特技名・効果で検索（例: ばぎ 蘇生）";
+  searchInput.addEventListener("input", () => {
+    skillPickerState.query = searchInput.value;
+    renderSkillPickerList();
+  });
+
+  const filterToggleBtn = document.createElement("button");
+  filterToggleBtn.type = "button";
+  filterToggleBtn.className = "skillPickerToggleBtn";
+  filterToggleBtn.addEventListener("click", () => {
+    skillPickerState.filtersOpen = !skillPickerState.filtersOpen;
+    syncSkillPickerFilterUI();
+  });
+
+  searchRow.append(searchInput, filterToggleBtn);
+
+  const filterPanel = document.createElement("div");
+  filterPanel.className = "skillPickerFilterPanel";
+  filterPanel.hidden = true;
+
+  const categoryRow = document.createElement("div");
+  categoryRow.className = "skillPickerFilterRow";
+  const roleRow = document.createElement("div");
+  roleRow.className = "skillPickerFilterRow";
+  const typeRow = document.createElement("div");
+  typeRow.className = "skillPickerFilterRow";
+  const elementRow = document.createElement("div");
+  elementRow.className = "skillPickerFilterRow";
+  const targetRow = document.createElement("div");
+  targetRow.className = "skillPickerFilterRow";
+
+  filterPanel.append(categoryRow, roleRow, typeRow, elementRow, targetRow);
+
+  const activeTagsRow = document.createElement("div");
+  activeTagsRow.className = "skillPickerActiveTags";
+  activeTagsRow.hidden = true;
+
+  const metaRow = document.createElement("div");
+  metaRow.className = "skillPickerMetaRow";
+  const metaLeft = document.createElement("div");
+  metaLeft.className = "skillPickerMetaLeft";
+  const countLabel = document.createElement("span");
+  const resetBtn = document.createElement("button");
+  resetBtn.type = "button";
+  resetBtn.className = "skillPickerResetLink";
+  resetBtn.textContent = "条件クリア";
+  resetBtn.hidden = true;
+  resetBtn.addEventListener("click", () => {
+    skillPickerState.category = "all";
+    skillPickerState.role = "all";
+    skillPickerState.type = "all";
+    skillPickerState.element = "all";
+    skillPickerState.target = "all";
+    skillPickerState.query = "";
+    searchInput.value = "";
+    renderSkillPickerFilters();
+    renderSkillPickerList();
+  });
+  metaLeft.append(countLabel, resetBtn);
+
+  const allToggleLabel = document.createElement("label");
+  allToggleLabel.className = "skillPickerAllToggle";
+  const allToggleCheckbox = document.createElement("input");
+  allToggleCheckbox.type = "checkbox";
+  allToggleCheckbox.addEventListener("change", () => {
+    const mainCheckbox = document.getElementById("enableAllSkill");
+    if (mainCheckbox) {
+      mainCheckbox.checked = allToggleCheckbox.checked;
+      addSkillOptions();
+    }
+    if (!allToggleCheckbox.checked && skillPickerState.category === "全特技") {
+      skillPickerState.category = "all";
+    }
+    rebuildSkillPickerData();
+    renderSkillPickerFilters();
+    renderSkillPickerList();
+  });
+  const allToggleText = document.createElement("span");
+  allToggleText.textContent = "全特技";
+  allToggleLabel.append(allToggleCheckbox, allToggleText);
+  metaRow.append(metaLeft, allToggleLabel);
+
+  controls.append(searchRow, filterPanel, activeTagsRow, metaRow);
+
+  const listEl = document.createElement("div");
+  listEl.className = "skillPickerList";
+
+  dialog.append(header, controls, listEl);
+  overlay.append(backdrop, dialog);
+  document.body.appendChild(overlay);
+
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && overlay.classList.contains("isOpen")) {
+      closeSkillPicker();
+    }
+  });
+
+  skillPickerState.dom = {
+    overlay,
+    title,
+    searchInput,
+    filterToggleBtn,
+    filterPanel,
+    categoryRow,
+    roleRow,
+    typeRow,
+    elementRow,
+    targetRow,
+    activeTagsRow,
+    resetBtn,
+    countLabel,
+    allToggleCheckbox,
+    listEl,
+  };
+  skillPickerState.initialized = true;
+}
+
+function getActiveSkillFilters() {
+  const active = [];
+  if (skillPickerState.category !== "all") {
+    const cat = skillPickerState.categories.find((c) => c.label === skillPickerState.category);
+    active.push({ key: "category", label: cat?.shortLabel || skillPickerState.category });
+  }
+  if (skillPickerState.role !== "all") {
+    active.push({ key: "role", label: SKILL_ROLE_NAMES[skillPickerState.role] || skillPickerState.role });
+  }
+  if (skillPickerState.type !== "all") {
+    active.push({ key: "type", label: getSkillTypeName(skillPickerState.type) || skillPickerState.type });
+  }
+  if (skillPickerState.element !== "all") {
+    const label = skillPickerState.element === "none" ? "無属性" : ELEMENT_NAMES[skillPickerState.element] || skillPickerState.element;
+    active.push({ key: "element", label });
+  }
+  if (skillPickerState.target !== "all") {
+    active.push({ key: "target", label: SKILL_TARGET_NAMES[skillPickerState.target] || skillPickerState.target });
+  }
+  return active;
+}
+
+function syncSkillPickerFilterUI() {
+  if (!skillPickerState.initialized) return;
+  const { filterToggleBtn, filterPanel, activeTagsRow, resetBtn } = skillPickerState.dom;
+  const activeFilters = getActiveSkillFilters();
+  const hasQuery = skillPickerState.query.trim().length > 0;
+  const isOpen = skillPickerState.filtersOpen;
+
+  filterPanel.hidden = !isOpen;
+  filterToggleBtn.classList.toggle("isOpen", isOpen);
+  filterToggleBtn.classList.toggle("hasActive", activeFilters.length > 0);
+  const countText = activeFilters.length > 0 ? `(${activeFilters.length})` : "";
+  filterToggleBtn.textContent = `絞り込み${countText} ${isOpen ? "▲" : "▼"}`;
+
+  resetBtn.hidden = activeFilters.length === 0 && !hasQuery;
+
+  // 折りたたんでいる時だけ選択中タグを表示して一覧領域を節約しつつ即解除可能にする
+  activeTagsRow.innerHTML = "";
+  if (!isOpen && activeFilters.length > 0) {
+    activeTagsRow.hidden = false;
+    for (const f of activeFilters) {
+      const tagBtn = document.createElement("button");
+      tagBtn.type = "button";
+      tagBtn.className = "skillPickerActiveTag";
+      tagBtn.textContent = `${f.label} ×`;
+      tagBtn.addEventListener("click", () => {
+        skillPickerState[f.key] = "all";
+        renderSkillPickerFilters();
+        renderSkillPickerList();
+      });
+      activeTagsRow.appendChild(tagBtn);
+    }
+  } else {
+    activeTagsRow.hidden = true;
+  }
+}
+
+function syncSkillPickerTriggers() {
+  initSkillPicker();
+  for (let i = 0; i < SKILL_SLOT_COUNT; i++) {
+    const selectEl = document.getElementById(`skill${i}`);
+    const trigger = document.getElementById(`skillPickerTrigger${i}`);
+    if (!selectEl || !trigger) continue;
+
+    trigger.disabled = selectEl.disabled;
+    const icon = trigger.querySelector(".skillPickerTriggerIcon");
+    const label = trigger.querySelector(".skillPickerTriggerLabel");
+    const currentSkill = selectEl.value;
+    const skillInfo = currentSkill ? findSkillByName(currentSkill) : null;
+
+    label.textContent = currentSkill || "選択してください";
+    if (skillInfo) {
+      icon.src = getSkillTypeIcons(skillInfo);
+      icon.style.display = "inline-block";
+    } else {
+      icon.removeAttribute("src");
+      icon.style.display = "none";
+    }
+  }
+}
+
+function rebuildSkillPickerData() {
+  const entry = getCurrentMembers()[currentTab];
+  const categories = getSkillCategoriesForEntry(entry);
+  const currentSkill = entry?.skills[skillPickerState.slotIndex] || "";
+
+  if (currentSkill && !categories.some((cat) => cat.skills.includes(currentSkill))) {
+    categories.push({ label: "追加設定特技", shortLabel: "追加", skills: [currentSkill] });
+  }
+
+  const items = [];
+  const uniqueItems = [];
+  const seenNames = new Set();
+
+  for (const cat of categories) {
+    for (const skillName of cat.skills) {
+      const skillInfo = findSkillByName(skillName);
+      const summary = buildSkillSummary(skillInfo);
+      const typeName = skillInfo ? getSkillTypeName(skillInfo.type) || "" : "";
+      const elementName = skillInfo?.element === "none" ? "無属性" : ELEMENT_NAMES[skillInfo?.element] || "";
+      const iconSrc = skillInfo ? getSkillTypeIcons(skillInfo) : "";
+      const role = getSkillRoleFromIconSrc(iconSrc);
+      const roleName = SKILL_ROLE_NAMES[role] || "";
+      const targetTags = getSkillTargetTags(skillInfo);
+      const targetNames = targetTags.map((id) => SKILL_TARGET_NAMES[id] || "").join(" ");
+
+      const item = {
+        name: skillName,
+        displayName: skillInfo?.displayName || skillName,
+        categoryLabel: cat.label,
+        categoryShort: cat.shortLabel,
+        role,
+        type: skillInfo?.type || "",
+        element: skillInfo?.element || "",
+        targetTags,
+        mpLabel: formatSkillMpLabel(skillInfo),
+        iconSrc,
+        summary,
+        isAiUnavailable: isSkillUnavailableForAI(skillName),
+        searchText: normalizeSearchText(`${skillName} ${skillInfo?.displayName || ""} ${cat.label} ${roleName} ${typeName} ${elementName} ${targetNames} ${summary}`),
+      };
+      items.push(item);
+      if (!seenNames.has(skillName)) {
+        seenNames.add(skillName);
+        uniqueItems.push(item);
+      }
+    }
+  }
+
+  skillPickerState.categories = categories;
+  skillPickerState.items = items;
+  skillPickerState.uniqueItems = uniqueItems;
+}
+
+function createFilterChip(text, isActive, onClick) {
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = `skillPickerChip${isActive ? " isActive" : ""}`;
+  btn.textContent = text;
+  btn.addEventListener("click", onClick);
+  return btn;
+}
+
+function renderFilterRow(rowEl, labelText, options, stateKey, toggleOff = true) {
+  rowEl.innerHTML = "";
+  const label = document.createElement("span");
+  label.className = "skillPickerFilterLabel";
+  label.textContent = labelText;
+  rowEl.appendChild(label);
+
+  rowEl.appendChild(
+    createFilterChip("すべて", skillPickerState[stateKey] === "all", () => {
+      skillPickerState[stateKey] = "all";
+      renderSkillPickerFilters();
+      renderSkillPickerList();
+    }),
+  );
+
+  for (const opt of options) {
+    const isActive = skillPickerState[stateKey] === opt.id;
+    rowEl.appendChild(
+      createFilterChip(opt.name, isActive, () => {
+        skillPickerState[stateKey] = toggleOff && isActive ? "all" : opt.id;
+        renderSkillPickerFilters();
+        renderSkillPickerList();
+      }),
+    );
+  }
+}
+
+function renderSkillPickerFilters() {
+  const { categoryRow, roleRow, typeRow, elementRow, targetRow } = skillPickerState.dom;
+
+  renderFilterRow(
+    categoryRow,
+    "区分",
+    skillPickerState.categories.map((cat) => ({ id: cat.label, name: cat.shortLabel })),
+    "category",
+  );
+  renderFilterRow(roleRow, "分類", SKILL_ROLE_FILTERS, "role");
+  renderFilterRow(typeRow, "種別", SKILL_TYPE_FILTERS, "type");
+  renderFilterRow(elementRow, "属性", [{ id: "none", name: "無" }, ...ELEMENTS], "element");
+  renderFilterRow(targetRow, "対象", SKILL_TARGET_FILTERS, "target");
+
+  syncSkillPickerFilterUI();
+}
+
+function createSkillPickerItemButton(item, currentSkill) {
+  const isCurrent = item.name === currentSkill;
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = `skillPickerItem${isCurrent ? " isCurrent" : ""}`;
+  btn.addEventListener("click", () => {
+    const entry = getCurrentMembers()[currentTab];
+    const slotIndex = skillPickerState.slotIndex;
+    if (entry) {
+      const selectEl = document.getElementById(`skill${slotIndex}`);
+      if (selectEl) {
+        if (!Array.from(selectEl.options).some((opt) => opt.value === item.name)) {
+          selectEl.appendChild(buildOptGroup("追加設定特技", [item.name]));
+        }
+        selectEl.value = item.name;
+      }
+      changeDefaultSkill(entry, slotIndex, item.name);
+      syncSkillPickerTriggers();
+    }
+    closeSkillPicker();
+  });
+
+  if (item.iconSrc) {
+    const img = document.createElement("img");
+    img.className = "skillPickerItemIcon";
+    img.src = item.iconSrc;
+    img.alt = "";
+    img.loading = "lazy";
+    btn.appendChild(img);
+  }
+
+  const body = document.createElement("div");
+  body.className = "skillPickerItemBody";
+
+  const top = document.createElement("div");
+  top.className = "skillPickerItemTop";
+
+  const nameSpan = document.createElement("span");
+  nameSpan.className = "skillPickerItemName";
+  nameSpan.textContent = item.displayName;
+  top.appendChild(nameSpan);
+
+  if (item.mpLabel) {
+    const mpBadge = document.createElement("span");
+    mpBadge.className = "skillPickerBadge isMp";
+    mpBadge.textContent = item.mpLabel;
+    top.appendChild(mpBadge);
+  }
+
+  const catBadge = document.createElement("span");
+  catBadge.className = "skillPickerBadge";
+  catBadge.textContent = item.categoryShort;
+  top.appendChild(catBadge);
+
+  if (isCurrent) {
+    const curBadge = document.createElement("span");
+    curBadge.className = "skillPickerBadge isCurrent";
+    curBadge.textContent = "セット中";
+    top.appendChild(curBadge);
+  }
+
+  if (item.isAiUnavailable) {
+    const aiBadge = document.createElement("span");
+    aiBadge.className = "skillPickerBadge isAiOff";
+    aiBadge.textContent = "AI不可";
+    top.appendChild(aiBadge);
+  }
+
+  body.appendChild(top);
+
+  if (item.summary) {
+    const desc = document.createElement("div");
+    desc.className = "skillPickerItemDesc";
+    desc.textContent = item.summary;
+    body.appendChild(desc);
+  }
+
+  btn.appendChild(body);
+  return btn;
+}
+
+function renderSkillPickerList() {
+  const { listEl, countLabel } = skillPickerState.dom;
+  const entry = getCurrentMembers()[currentTab];
+  const currentSkill = entry?.skills[skillPickerState.slotIndex] || "";
+  const tokens = normalizeSearchText(skillPickerState.query).split(/\s+/).filter(Boolean);
+
+  const source = skillPickerState.category === "all" ? skillPickerState.uniqueItems : skillPickerState.items.filter((item) => item.categoryLabel === skillPickerState.category);
+
+  const filtered = source.filter((item) => {
+    if (skillPickerState.role !== "all" && item.role !== skillPickerState.role) return false;
+    if (skillPickerState.type !== "all" && item.type !== skillPickerState.type) return false;
+    if (skillPickerState.element !== "all" && item.element !== skillPickerState.element) return false;
+    if (skillPickerState.target !== "all" && !item.targetTags.includes(skillPickerState.target)) return false;
+    if (tokens.length > 0 && !tokens.every((token) => item.searchText.includes(token))) return false;
+    return true;
+  });
+
+  countLabel.textContent = `${filtered.length}件`;
+  syncSkillPickerFilterUI();
+  listEl.innerHTML = "";
+
+  if (filtered.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "skillPickerEmpty";
+    empty.textContent = "条件に一致する特技がありません";
+    listEl.appendChild(empty);
+    return;
+  }
+
+  const fragment = document.createDocumentFragment();
+  const showGroupHeaders =
+    skillPickerState.category === "all" &&
+    skillPickerState.role === "all" &&
+    skillPickerState.type === "all" &&
+    skillPickerState.element === "all" &&
+    skillPickerState.target === "all" &&
+    tokens.length === 0;
+
+  if (showGroupHeaders) {
+    let lastCategory = null;
+    for (const item of filtered) {
+      if (item.categoryLabel !== lastCategory) {
+        const header = document.createElement("div");
+        header.className = "skillPickerGroupHeader";
+        header.textContent = item.categoryLabel;
+        fragment.appendChild(header);
+        lastCategory = item.categoryLabel;
+      }
+      fragment.appendChild(createSkillPickerItemButton(item, currentSkill));
+    }
+  } else {
+    for (const item of filtered) {
+      fragment.appendChild(createSkillPickerItemButton(item, currentSkill));
+    }
+  }
+
+  listEl.appendChild(fragment);
+  listEl.scrollTop = 0;
+}
+
+function openSkillPicker(slotIndex) {
+  const entry = getCurrentMembers()[currentTab];
+  if (!entry) return;
+  const base = findMonsterById(entry.id);
+  initSkillPicker();
+
+  skillPickerState.slotIndex = slotIndex;
+  skillPickerState.category = "all";
+  skillPickerState.role = "all";
+  skillPickerState.type = "all";
+  skillPickerState.element = "all";
+  skillPickerState.target = "all";
+  skillPickerState.query = "";
+  skillPickerState.filtersOpen = false;
+
+  const { overlay, title, searchInput, allToggleCheckbox } = skillPickerState.dom;
+  title.textContent = `${base?.name || "モンスター"} - 特技${slotIndex + 1}を選択`;
+  searchInput.value = "";
+  allToggleCheckbox.checked = Boolean(document.getElementById("enableAllSkill")?.checked);
+
+  rebuildSkillPickerData();
+  renderSkillPickerFilters();
+  renderSkillPickerList();
+
+  document.body.classList.add("noScroll");
+  overlay.classList.add("isOpen");
+
+  if (window.matchMedia("(pointer: fine)").matches) {
+    requestAnimationFrame(() => searchInput.focus());
+  }
+}
+
+function closeSkillPicker() {
+  if (!skillPickerState.initialized) return;
+  skillPickerState.dom.overlay.classList.remove("isOpen");
+  document.body.classList.remove("noScroll");
+}
+
+function addSkillOptions() {
+  initSkillPicker();
+  const entry = getCurrentMembers()[currentTab];
+  const base = entry ? findMonsterById(entry.id) : null;
+  if (!entry || !base) return;
+
+  const categories = getSkillCategoriesForEntry(entry);
 
   for (let j = 0; j < SKILL_SLOT_COUNT; j++) {
     const selectElement = document.getElementById(`skill${j}`);
@@ -1825,22 +2949,8 @@ function addSkillOptions() {
     placeholder.textContent = "選択してください";
     fragment.appendChild(placeholder);
 
-    fragment.appendChild(buildOptGroup("固有特技", base.initialSkill));
-
-    if (base.anotherSkills) {
-      fragment.appendChild(buildOptGroup("その他特技", base.anotherSkills));
-    }
-    if (familySkillsToUse.length > 0) {
-      fragment.appendChild(buildOptGroup("系統特技", familySkillsToUse));
-    }
-    if (targetCollabSkills) {
-      fragment.appendChild(buildOptGroup("コラボ卵特技", targetCollabSkills));
-    }
-    if (includeSuperSkills) {
-      fragment.appendChild(buildOptGroup("超マス特技", SUPER_SKILLS));
-    }
-    if (allSkillNames) {
-      fragment.appendChild(buildOptGroup("全特技", allSkillNames));
+    for (const cat of categories) {
+      fragment.appendChild(buildOptGroup(cat.label, cat.skills));
     }
 
     selectElement.appendChild(fragment);
@@ -1854,6 +2964,7 @@ function addSkillOptions() {
   }
 
   adjustCheckBox();
+  syncSkillPickerTriggers();
 }
 
 function adjustCheckBox() {
@@ -1920,6 +3031,7 @@ function clearDetailPanel() {
   document.getElementById("changeDefaultAiType").value = DEFAULT_AI_TYPE;
   calculateWeight();
   displayGearIncrement(null);
+  syncSkillPickerTriggers();
 }
 
 function switchTab(tabNumber) {
@@ -2208,6 +3320,7 @@ document.querySelectorAll(".gearList").forEach((img) => {
 for (let i = 0; i < SKILL_SLOT_COUNT; i++) {
   document.getElementById(`skill${i}`).addEventListener("change", (event) => {
     changeDefaultSkill(getCurrentMembers()[currentTab], i, event.target.value);
+    syncSkillPickerTriggers();
   });
 
   document.getElementById(`skillEnabled${i}`).addEventListener("change", (event) => {
@@ -2231,9 +3344,14 @@ for (let i = 0; i < SKILL_SLOT_COUNT; i++) {
 document.getElementById("enableAllSkill").addEventListener("change", () => {
   if (getCurrentMembers()[currentTab]) {
     addSkillOptions();
+    if (skillPickerState.initialized && skillPickerState.dom.overlay.classList.contains("isOpen")) {
+      skillPickerState.dom.allToggleCheckbox.checked = document.getElementById("enableAllSkill").checked;
+      rebuildSkillPickerData();
+      renderSkillPickerFilters();
+      renderSkillPickerList();
+    }
   }
 });
-
 // 種変更
 document.querySelectorAll(".selectSeed").forEach((select) => {
   select.addEventListener("change", changeSeedSelect);
